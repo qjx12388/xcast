@@ -1,13 +1,17 @@
 use anyhow::Result;
 use gpui::{
     div, prelude::*, px, rgb, size, App, Bounds, Context, Entity, Focusable, KeyDownEvent,
-    ScrollHandle, WeakEntity, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions,
+    PathPromptOptions, ScrollHandle, WeakEntity, Window, WindowBounds, WindowHandle, WindowKind,
+    WindowOptions,
 };
+use std::path::PathBuf;
 use std::process::Command;
+use std::time::Duration;
 use xcast_core::{
-    ai as core_ai, auto_quit::AutoQuitConfig, fallback_commands::FallbackCommand,
+    ai as core_ai, ai_cli_providers, auto_quit::AutoQuitConfig,
+    fallback_commands::FallbackCommand,
     sync_config::{SyncCategory, SyncCategorySettings},
-    Entry, EntryKind, LauncherPreference, Store,
+    window_layouts::WindowGaps, Entry, EntryKind, LauncherPreference, Store,
 };
 
 use crate::{
@@ -130,14 +134,133 @@ pub struct SettingsInit {
     pub hotkey_text: String,
     pub launch_at_login: bool,
     pub show_in_dock: bool,
+    pub compact_mode: bool,
     pub pop_to_root_policy: PopToRootPolicy,
     pub ai_usage_menubar_enabled: bool,
+    pub schedule_menubar_enabled: bool,
     pub clipboard_enabled: bool,
+    pub clipboard_max_age_days: u32,
+    pub clipboard_max_count: u32,
+    pub window_gaps: WindowGaps,
+    pub file_search_scope: file_search::SearchScope,
     pub text_expansion_enabled: bool,
     pub online_calc_enabled: bool,
     pub fallback_enabled: bool,
     pub fallback_commands: Vec<FallbackCommand>,
     pub commands: Vec<(Entry, LauncherPreference)>,
+}
+
+fn default_base_url_for_protocol(protocol: &str) -> &'static str {
+    match protocol {
+        "anthropic" => "https://api.anthropic.com/v1",
+        "claude-cli" => "cli://claude",
+        "codex-cli" => "cli://codex",
+        _ => "https://api.openai.com/v1",
+    }
+}
+
+fn default_model_for_protocol(protocol: &str) -> &'static str {
+    match protocol {
+        "anthropic" | "claude-cli" => "claude-sonnet-4-20250514",
+        "codex-cli" => "codex-default",
+        _ => "gpt-4o",
+    }
+}
+
+fn is_cli_protocol(protocol: &str) -> bool {
+    matches!(protocol, "claude-cli" | "codex-cli")
+}
+
+pub(crate) fn slugify_profile_id(name: &str, protocol: &str) -> String {
+    let mut slug = String::new();
+    let mut last_dash = false;
+    for ch in name.trim().chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            slug.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if (ch == '-' || ch.is_whitespace()) && !slug.is_empty() && !last_dash {
+            slug.push('-');
+            last_dash = true;
+        }
+        if slug.len() >= 48 {
+            break;
+        }
+    }
+    let trimmed = slug.trim_matches('-');
+    if !trimmed.is_empty() {
+        return trimmed.to_owned();
+    }
+    match protocol {
+        "anthropic" => "anthropic".to_owned(),
+        "claude-cli" => "claude-cli".to_owned(),
+        "codex-cli" => "codex-cli".to_owned(),
+        _ => "openai-custom".to_owned(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_provider_profile(
+    editing_id: Option<&str>,
+    name: &str,
+    protocol: &str,
+    base_url: &str,
+    model: &str,
+    entered_key: &str,
+    clear_saved_key: bool,
+    reasoning: core_ai::ReasoningEffort,
+    catalog: Option<&core_ai::ProviderCatalog>,
+) -> core_ai::ProviderProfile {
+    let protocol_norm = match protocol.trim() {
+        "anthropic" | "claude-cli" | "codex-cli" => protocol.trim(),
+        _ => "openai",
+    };
+    let id = editing_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| slugify_profile_id(name, protocol_norm));
+    let resolved_url = if is_cli_protocol(protocol_norm) || base_url.trim().is_empty() {
+        default_base_url_for_protocol(protocol_norm).to_owned()
+    } else {
+        base_url.trim().to_owned()
+    };
+    let resolved_key = if is_cli_protocol(protocol_norm) || clear_saved_key && entered_key.trim().is_empty() {
+        String::new()
+    } else if !entered_key.trim().is_empty() {
+        entered_key.trim().to_owned()
+    } else {
+        catalog
+            .and_then(|cat| cat.profiles.iter().find(|p| p.id == id))
+            .map(|p| p.api_key.clone())
+            .unwrap_or_default()
+    };
+    let existing = catalog.and_then(|cat| cat.profiles.iter().find(|p| p.id == id));
+    core_ai::ProviderProfile {
+        id,
+        name: name.trim().to_owned(),
+        protocol: protocol_norm.to_owned(),
+        base_url: resolved_url,
+        model: model.trim().to_owned(),
+        api_key: resolved_key,
+        fast_model: existing.map(|p| p.fast_model.clone()).unwrap_or_default(),
+        reasoning_model: existing.map(|p| p.reasoning_model.clone()).unwrap_or_default(),
+        default_reasoning: reasoning,
+        context_window: existing.and_then(|p| p.context_window),
+    }
+}
+
+pub(crate) fn merge_unique_search_roots(existing: &[PathBuf], added: &[PathBuf]) -> Vec<PathBuf> {
+    let mut merged = existing.to_vec();
+    for path in added {
+        let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if !merged.iter().any(|p| p == &canonical || p == path) {
+            merged.push(canonical);
+        }
+        if merged.len() >= 16 {
+            break;
+        }
+    }
+    merged
 }
 
 pub fn keystroke_to_hotkey_string(key: &gpui::Keystroke) -> Option<String> {
@@ -307,6 +430,10 @@ pub struct SettingsWindow {
     alias_input: Entity<TextInput>,
     cloud_url_input: Entity<TextInput>,
     cloud_key_input: Entity<TextInput>,
+    ai_name_input: Entity<TextInput>,
+    ai_base_url_input: Entity<TextInput>,
+    ai_model_input: Entity<TextInput>,
+    ai_key_input: Entity<TextInput>,
     extension_filter: ExtensionFilter,
     selected_ext_row: usize,
     selected_command_id: Option<String>,
@@ -316,23 +443,40 @@ pub struct SettingsWindow {
     hotkey_text: String,
     launch_at_login: bool,
     show_in_dock: bool,
+    compact_mode: bool,
     pop_to_root_policy: PopToRootPolicy,
     layout: theme::Layout,
     ai_usage_menubar_enabled: bool,
+    schedule_menubar_enabled: bool,
     ai_active_summary: String,
     ai_profiles: Option<core_ai::ProviderCatalog>,
+    ai_editing_id: Option<String>,
+    ai_editing_has_key: bool,
+    ai_clear_saved_key: bool,
+    ai_protocol: String,
+    ai_reasoning: core_ai::ReasoningEffort,
+    ai_testing: bool,
+    ai_discovered_models: Vec<String>,
+    ai_cli_statuses: Option<Vec<ai_cli_providers::CliProviderStatus>>,
+    ai_cli_scanning: bool,
     cloud_url: String,
     cloud_signed_in: bool,
     clipboard_enabled: bool,
+    clipboard_max_age_days: u32,
+    clipboard_max_count: u32,
+    window_gaps: WindowGaps,
     text_expansion_enabled: bool,
     online_calc_enabled: bool,
     fallback_enabled: bool,
     fallback_commands: Vec<FallbackCommand>,
     commands: Vec<(Entry, LauncherPreference)>,
     sync_categories: SyncCategorySettings,
-    file_search_roots_count: usize,
+    file_search_roots: Vec<PathBuf>,
+    file_search_scope: file_search::SearchScope,
     auto_quit_rules_count: usize,
     sign_out_pending: bool,
+    confirm_uninstall_ext: Option<(String, PathBuf)>,
+    ext_uninstall_pending: bool,
 }
 
 impl SettingsWindow {
@@ -410,6 +554,32 @@ impl SettingsWindow {
             }
             input
         });
+        let ai_name_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_placeholder(&i18n::text("e.g. Ollama (Local) or OpenAI"), cx);
+            input
+        });
+        let ai_base_url_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_placeholder("https://api.openai.com/v1", cx);
+            input.set_text("https://api.openai.com/v1", cx);
+            input
+        });
+        let ai_model_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_placeholder("gpt-4o / claude-sonnet-4-20250514 / llama3.2", cx);
+            input
+        });
+        let ai_key_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_masked(true, cx);
+            input.set_placeholder(&i18n::text("API Key (leave empty for local Ollama)"), cx);
+            input
+        });
 
         cx.observe(&extensions_query_input, |this, _, cx| {
             this.selected_ext_row = 0;
@@ -436,6 +606,10 @@ impl SettingsWindow {
             alias_input,
             cloud_url_input,
             cloud_key_input,
+            ai_name_input,
+            ai_base_url_input,
+            ai_model_input,
+            ai_key_input,
             extension_filter: ExtensionFilter::All,
             selected_ext_row: 0,
             selected_command_id: None,
@@ -444,26 +618,47 @@ impl SettingsWindow {
             hotkey_text: init.hotkey_text,
             launch_at_login: init.launch_at_login,
             show_in_dock: init.show_in_dock,
+            compact_mode: init.compact_mode,
             pop_to_root_policy: init.pop_to_root_policy,
             layout: theme::Layout::Standard,
             ai_usage_menubar_enabled: init.ai_usage_menubar_enabled,
+            schedule_menubar_enabled: init.schedule_menubar_enabled,
             ai_active_summary: String::new(),
             ai_profiles: None,
+            ai_editing_id: None,
+            ai_editing_has_key: false,
+            ai_clear_saved_key: false,
+            ai_protocol: "openai".to_owned(),
+            ai_reasoning: core_ai::ReasoningEffort::Off,
+            ai_testing: false,
+            ai_discovered_models: Vec::new(),
+            ai_cli_statuses: None,
+            ai_cli_scanning: false,
             cloud_url: String::new(),
             cloud_signed_in: false,
             clipboard_enabled: init.clipboard_enabled,
+            clipboard_max_age_days: init.clipboard_max_age_days,
+            clipboard_max_count: init.clipboard_max_count,
+            window_gaps: init.window_gaps,
             text_expansion_enabled: init.text_expansion_enabled,
             online_calc_enabled: init.online_calc_enabled,
             fallback_enabled: init.fallback_enabled,
             fallback_commands: init.fallback_commands,
             commands: init.commands,
             sync_categories: SyncCategorySettings::default(),
-            file_search_roots_count: 0,
+            file_search_roots: Vec::new(),
+            file_search_scope: init.file_search_scope,
             auto_quit_rules_count: 0,
             sign_out_pending: false,
+            confirm_uninstall_ext: None,
+            ext_uninstall_pending: false,
         };
         this.refresh_disk_state();
+        this.prefill_active_ai_profile_if_blank(cx);
         this.sync_selected_alias(cx);
+        if tab == SettingsTab::Ai {
+            this.start_cli_scan(cx);
+        }
         window.focus(&focus);
         cx.notify();
         this
@@ -493,9 +688,15 @@ impl SettingsWindow {
         self.hotkey_text = init.hotkey_text;
         self.launch_at_login = init.launch_at_login;
         self.show_in_dock = init.show_in_dock;
+        self.compact_mode = init.compact_mode;
         self.pop_to_root_policy = init.pop_to_root_policy;
         self.ai_usage_menubar_enabled = init.ai_usage_menubar_enabled;
+        self.schedule_menubar_enabled = init.schedule_menubar_enabled;
         self.clipboard_enabled = init.clipboard_enabled;
+        self.clipboard_max_age_days = init.clipboard_max_age_days;
+        self.clipboard_max_count = init.clipboard_max_count;
+        self.window_gaps = init.window_gaps;
+        self.file_search_scope = init.file_search_scope;
         self.text_expansion_enabled = init.text_expansion_enabled;
         self.online_calc_enabled = init.online_calc_enabled;
         self.fallback_enabled = init.fallback_enabled;
@@ -506,6 +707,7 @@ impl SettingsWindow {
     fn set_tab(&mut self, tab: SettingsTab, refresh_launcher: bool, cx: &mut Context<Self>) {
         self.active_tab = tab;
         self.recording = None;
+        self.confirm_uninstall_ext = None;
         self.status = None;
         if refresh_launcher {
             self.refresh_all(cx);
@@ -515,6 +717,12 @@ impl SettingsWindow {
                 self.sync_selected_alias(cx);
             }
             cx.notify();
+        }
+        if tab == SettingsTab::Ai {
+            self.prefill_active_ai_profile_if_blank(cx);
+            if self.ai_cli_statuses.is_none() && !self.ai_cli_scanning {
+                self.start_cli_scan(cx);
+            }
         }
     }
 
@@ -551,7 +759,9 @@ impl SettingsWindow {
                 .is_some();
         self.cloud_url = cfg.url;
         self.sync_categories = SyncCategorySettings::load();
-        self.file_search_roots_count = file_search::roots().map(|r| r.len()).unwrap_or(0);
+        self.file_search_roots = file_search::roots().unwrap_or_default();
+        self.file_search_scope = file_search::load_scope();
+        self.window_gaps = WindowGaps::load_from(&WindowGaps::path()).unwrap_or(self.window_gaps);
         self.auto_quit_rules_count = AutoQuitConfig::load_from(&AutoQuitConfig::default_path())
             .map(|c| c.rules.len())
             .unwrap_or(0);
@@ -572,9 +782,15 @@ impl SettingsWindow {
         let launcher = entity.read(cx);
         self.launch_at_login = launcher.launch_at_login;
         self.show_in_dock = launcher.show_in_dock;
+        self.compact_mode = launcher.compact_mode;
         self.pop_to_root_policy = launcher.pop_to_root_policy;
         self.ai_usage_menubar_enabled = launcher.ai_usage_menubar_enabled;
+        self.schedule_menubar_enabled = launcher.schedule_menubar_enabled;
         self.clipboard_enabled = launcher.clipboard_settings.enabled;
+        self.clipboard_max_age_days = launcher.clipboard_settings.max_age_days;
+        self.clipboard_max_count = launcher.clipboard_settings.max_count;
+        self.window_gaps = launcher.window_gaps;
+        self.file_search_scope = launcher.file_search_scope;
         self.text_expansion_enabled = launcher
             .store
             .text_expansion_settings()
@@ -605,6 +821,7 @@ impl SettingsWindow {
         let (entry, pref) = &self.commands[indices[self.selected_ext_row]];
         if self.selected_command_id.as_deref() != Some(&entry.id) {
             self.selected_command_id = Some(entry.id.clone());
+            self.confirm_uninstall_ext = None;
             let alias = pref.alias.clone();
             self.alias_input.update(cx, |input, cx| input.set_text(&alias, cx));
         }
@@ -656,14 +873,16 @@ impl SettingsWindow {
         }
     }
 
-    fn reveal_ai_provider_file(&mut self, cx: &mut Context<Self>) {
-        let path = core_ai::settings_path();
-        if path.is_file() {
-            if let Err(error) = Command::new("/usr/bin/open").args(["-R"]).arg(&path).spawn() {
-                self.set_err(error);
-            }
+    fn reveal_ai_provider_file(&mut self) {
+        let profiles = core_ai::profiles_path();
+        let target = if profiles.is_file() {
+            profiles
         } else {
-            self.open_in_xcast("xcast:ai-profiles", cx);
+            let _ = core_ai::init();
+            core_ai::settings_path()
+        };
+        if let Err(error) = Command::new("/usr/bin/open").args(["-R"]).arg(&target).spawn() {
+            self.set_err(error);
         }
     }
 
@@ -681,7 +900,14 @@ impl SettingsWindow {
             }
             RecordingTarget::Command(id) => {
                 let alias = self.alias_input.read(cx).text().to_owned();
-                if self.update_launcher(cx, move |launcher, _| launcher.set_command_preference(&id, alias, raw)) {
+                let disabled = self
+                    .commands
+                    .iter()
+                    .find(|(entry, _)| entry.id == id)
+                    .is_some_and(|(_, pref)| pref.disabled);
+                if self.update_launcher(cx, move |launcher, _| {
+                    launcher.set_command_preference(&id, alias, raw, disabled)
+                }) {
                     self.set_ok("Command settings saved on this Mac");
                 }
             }
@@ -766,6 +992,40 @@ impl SettingsWindow {
         cx.notify();
     }
 
+    fn spawn_settings_task<T, F, C>(&mut self, cx: &mut Context<Self>, work: F, on_done: C)
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+        C: FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(work());
+        });
+        cx.spawn(async move |this, cx| {
+            let mut handler = Some(on_done);
+            loop {
+                match rx.try_recv() {
+                    Ok(result) => {
+                        let cb = handler.take();
+                        let _ = this.update(cx, |win, cx| {
+                            if let Some(cb) = cb {
+                                cb(win, result, cx);
+                            }
+                            cx.notify();
+                        });
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        gpui::Timer::after(Duration::from_millis(40)).await;
+                    }
+                    Err(_) => break,
+                }
+            }
+        })
+        .detach();
+    }
+
     fn sign_out_cloud(&mut self, cx: &mut Context<Self>) {
         if self.sign_out_pending {
             return;
@@ -773,33 +1033,410 @@ impl SettingsWindow {
         let _ = self.update_launcher(cx, |launcher, _| launcher.store.set_sync_enabled(false));
         self.sign_out_pending = true;
         self.set_ok("Signing out…");
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let result = Store::open(&xcast_core::default_db_path()).and_then(|store| saas::logout(&store));
-            let _ = tx.send(result);
+        self.spawn_settings_task(
+            cx,
+            || Store::open(&xcast_core::default_db_path()).and_then(|store| saas::logout(&store)),
+            |win, result, _cx| {
+                win.sign_out_pending = false;
+                win.refresh_disk_state();
+                match result {
+                    Ok(()) => win.set_ok("Signed out"),
+                    Err(error) => win.set_err(error),
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    fn prefill_active_ai_profile_if_blank(&mut self, cx: &mut Context<Self>) {
+        if self.ai_editing_id.is_some()
+            || !self.ai_name_input.read(cx).text().trim().is_empty()
+            || !self.ai_model_input.read(cx).text().trim().is_empty()
+        {
+            return;
+        }
+        if let Some(profile) = self
+            .ai_profiles
+            .as_ref()
+            .and_then(|cat| cat.active_profile().cloned())
+        {
+            self.load_profile_into_editor(&profile, cx);
+        }
+    }
+
+    fn load_profile_into_editor(&mut self, profile: &core_ai::ProviderProfile, cx: &mut Context<Self>) {
+        self.ai_editing_id = Some(profile.id.clone());
+        self.ai_editing_has_key = !profile.api_key.is_empty();
+        self.ai_clear_saved_key = false;
+        self.ai_protocol = profile.protocol.clone();
+        self.ai_reasoning = profile.default_reasoning;
+        self.ai_discovered_models.clear();
+        let name = profile.name.clone();
+        let base_url = profile.base_url.clone();
+        let model = profile.model.clone();
+        self.ai_name_input.update(cx, |input, cx| input.set_text(&name, cx));
+        self.ai_base_url_input.update(cx, |input, cx| input.set_text(&base_url, cx));
+        self.ai_model_input.update(cx, |input, cx| input.set_text(&model, cx));
+        self.ai_key_input.update(cx, |input, cx| input.set_text("", cx));
+    }
+
+    fn reset_ai_editor(&mut self, cx: &mut Context<Self>) {
+        self.ai_editing_id = None;
+        self.ai_editing_has_key = false;
+        self.ai_clear_saved_key = false;
+        self.ai_protocol = "openai".to_owned();
+        self.ai_reasoning = core_ai::ReasoningEffort::Off;
+        self.ai_discovered_models.clear();
+        self.ai_name_input.update(cx, |input, cx| input.set_text("", cx));
+        self.ai_base_url_input
+            .update(cx, |input, cx| input.set_text(default_base_url_for_protocol("openai"), cx));
+        self.ai_model_input.update(cx, |input, cx| input.set_text("", cx));
+        self.ai_key_input.update(cx, |input, cx| input.set_text("", cx));
+    }
+
+    fn select_ai_preset(&mut self, preset: core_ai::ProviderProfile, cx: &mut Context<Self>) {
+        let existing = self
+            .ai_profiles
+            .as_ref()
+            .and_then(|cat| cat.profiles.iter().find(|p| p.id == preset.id).cloned());
+        if let Some(saved) = existing {
+            self.load_profile_into_editor(&saved, cx);
+            self.set_ok("Loaded saved preset profile for editing");
+        } else {
+            self.load_profile_into_editor(&preset, cx);
+            self.set_ok("Preset filled — click Save & Activate to apply");
+        }
+        cx.notify();
+    }
+
+    fn set_ai_protocol(&mut self, next: &str, cx: &mut Context<Self>) {
+        let current_url = self.ai_base_url_input.read(cx).text().trim().to_owned();
+        let current_model = self.ai_model_input.read(cx).text().trim().to_owned();
+        self.ai_protocol = next.to_owned();
+        self.ai_discovered_models.clear();
+        if is_cli_protocol(next)
+            || current_url.is_empty()
+            || current_url.starts_with("cli://")
+            || current_url == "https://api.openai.com/v1"
+            || current_url == "https://api.anthropic.com/v1"
+        {
+            let target_url = default_base_url_for_protocol(next);
+            self.ai_base_url_input.update(cx, |input, cx| input.set_text(target_url, cx));
+        }
+        if current_model.is_empty()
+            || current_model == "gpt-4o"
+            || current_model == "claude-sonnet-4-20250514"
+            || current_model == "codex-default"
+        {
+            let target_model = default_model_for_protocol(next);
+            self.ai_model_input.update(cx, |input, cx| input.set_text(target_model, cx));
+        }
+        if self.ai_name_input.read(cx).text().trim().is_empty() {
+            let suggested_name = match next {
+                "anthropic" => "Anthropic",
+                "claude-cli" => "Claude Code CLI (Local Subscription)",
+                "codex-cli" => "Codex CLI (Local Subscription)",
+                _ => "OpenAI",
+            };
+            self.ai_name_input.update(cx, |input, cx| input.set_text(suggested_name, cx));
+        }
+    }
+
+    fn current_editor_profile(&self, cx: &App) -> core_ai::ProviderProfile {
+        build_provider_profile(
+            self.ai_editing_id.as_deref(),
+            self.ai_name_input.read(cx).text(),
+            &self.ai_protocol,
+            self.ai_base_url_input.read(cx).text(),
+            self.ai_model_input.read(cx).text(),
+            self.ai_key_input.read(cx).text(),
+            self.ai_clear_saved_key,
+            self.ai_reasoning,
+            self.ai_profiles.as_ref(),
+        )
+    }
+
+    fn sync_launcher_ai_state(&mut self, cx: &mut Context<Self>) {
+        let _ = self.update_launcher(cx, |launcher, _| {
+            launcher.sync_ai_usage_menubar();
+            launcher.refresh();
+            Ok(())
         });
-        cx.spawn(async move |this, cx| loop {
-            match rx.try_recv() {
-                Ok(result) => {
-                    let _ = this.update(cx, |win, cx| {
-                        win.sign_out_pending = false;
-                        win.refresh_disk_state();
-                        match result {
-                            Ok(()) => win.set_ok("Signed out"),
-                            Err(error) => win.set_err(error),
+    }
+
+    fn save_ai_profile_inline(&mut self, cx: &mut Context<Self>) {
+        let profile = self.current_editor_profile(cx);
+        let saved_id = profile.id.clone();
+        match core_ai::upsert_profile(profile, true) {
+            Ok(catalog) => {
+                self.ai_profiles = Some(catalog.clone());
+                self.refresh_disk_state();
+                self.sync_launcher_ai_state(cx);
+                if let Some(saved) = catalog.profiles.iter().find(|p| p.id == saved_id) {
+                    self.load_profile_into_editor(saved, cx);
+                }
+                self.set_ok("AI provider profile saved");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn delete_ai_profile_inline(&mut self, id: &str, cx: &mut Context<Self>) {
+        match core_ai::delete_profile(id) {
+            Ok(_) => {
+                if self.ai_editing_id.as_deref() == Some(id) {
+                    self.reset_ai_editor(cx);
+                }
+                self.refresh_disk_state();
+                self.sync_launcher_ai_state(cx);
+                self.set_ok("AI provider profile deleted");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn test_ai_profile_inline(&mut self, cx: &mut Context<Self>) {
+        if self.ai_testing {
+            return;
+        }
+        let mut settings = self.current_editor_profile(cx).to_settings();
+        if settings.model.trim().is_empty() {
+            settings.model = default_model_for_protocol(&settings.protocol).to_owned();
+        }
+        if let Err(error) = core_ai::validate(&settings) {
+            self.set_err(error);
+            cx.notify();
+            return;
+        }
+        self.ai_testing = true;
+        self.set_ok("Testing connection & fetching models…");
+        self.spawn_settings_task(
+            cx,
+            move || core_ai::models(&settings),
+            |win, result, cx| {
+                win.ai_testing = false;
+                match result {
+                    Ok(models) => {
+                        let count = models.len();
+                        win.ai_discovered_models = models.iter().take(12).cloned().collect();
+                        if win.ai_model_input.read(cx).text().trim().is_empty() {
+                            if let Some(first) = win.ai_discovered_models.first().cloned() {
+                                win.ai_model_input.update(cx, |input, cx| input.set_text(&first, cx));
+                            }
                         }
+                        win.status = Some((
+                            format!("{}: {count}", i18n::text("Connected — available models")),
+                            false,
+                        ));
+                    }
+                    Err(error) => win.set_err(error),
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    fn start_cli_scan(&mut self, cx: &mut Context<Self>) {
+        if self.ai_cli_scanning {
+            return;
+        }
+        self.ai_cli_scanning = true;
+        self.spawn_settings_task(
+            cx,
+            ai_cli_providers::detect_cli_providers,
+            |win, statuses, _| {
+                win.ai_cli_scanning = false;
+                win.ai_cli_statuses = Some(statuses);
+            },
+        );
+        cx.notify();
+    }
+
+    fn activate_cli_preset_inline(&mut self, preset_id: &str, cx: &mut Context<Self>) {
+        let Some(preset) = core_ai::starter_presets()
+            .into_iter()
+            .find(|p| p.id == preset_id)
+        else {
+            self.set_err("CLI provider preset not found");
+            return;
+        };
+        let name = preset.name.clone();
+        match core_ai::upsert_profile(preset.clone(), true) {
+            Ok(_) => {
+                self.refresh_disk_state();
+                self.sync_launcher_ai_state(cx);
+                self.load_profile_into_editor(&preset, cx);
+                self.status = Some((format!("{}: {name}", i18n::text("Activated AI profile")), false));
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn add_file_search_roots(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: Some(i18n::text("Choose Search Directories…").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let paths = match receiver.await {
+                Ok(Ok(Some(paths))) => paths,
+                Ok(Ok(None)) => return,
+                _ => {
+                    let _ = this.update(cx, |win, cx| {
+                        win.set_err("Could not open folder picker");
                         cx.notify();
                     });
-                    break;
+                    return;
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    gpui::Timer::after(std::time::Duration::from_millis(40)).await;
+            };
+            let _ = this.update(cx, |win, cx| {
+                let updated = merge_unique_search_roots(&win.file_search_roots, &paths);
+                match file_search::save_roots(updated) {
+                    Ok(()) => {
+                        win.refresh_disk_state();
+                        win.set_ok("Search directories updated");
+                    }
+                    Err(error) => win.set_err(error),
                 }
-                Err(_) => break,
-            }
+                cx.notify();
+            });
         })
         .detach();
+    }
+
+    fn uninstall_extension_inline(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        if self.ext_uninstall_pending {
+            return;
+        }
+        self.ext_uninstall_pending = true;
+        self.confirm_uninstall_ext = None;
+        self.set_ok("Uninstalling extension…");
+        self.spawn_settings_task(
+            cx,
+            move || Store::open(&xcast_core::default_db_path()).and_then(|s| crate::extension_store::remove_with_data(&s, &dir)),
+            |win, result, cx| {
+                win.ext_uninstall_pending = false;
+                match result {
+                    Ok(()) => {
+                        let _ = win.update_launcher(cx, |launcher, _| {
+                            launcher.refresh();
+                            Ok(())
+                        });
+                        win.refresh_all(cx);
+                        win.set_ok("Extension and saved data deleted");
+                    }
+                    Err(error) => win.set_err(error),
+                }
+            },
+        );
         cx.notify();
+    }
+
+    fn export_rayconfig_inline(&mut self, cx: &mut Context<Self>) {
+        let directory = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let receiver = cx.prompt_for_new_path(&directory, Some("xcast.rayconfig"));
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(path))) => path,
+                Ok(Ok(None)) => return,
+                _ => {
+                    let _ = this.update(cx, |win, cx| {
+                        win.set_err("Could not open save picker");
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let _ = this.update(cx, |win, cx| {
+                win.set_ok("Exporting .rayconfig bundle…");
+                win.spawn_settings_task(
+                    cx,
+                    move || -> Result<usize> {
+                        let store = Store::open(&xcast_core::default_db_path())?;
+                        let bundle = crate::export_rayconfig_bundle_full(&store)?;
+                        let count = bundle.snippets.len()
+                            + bundle.quicklinks.len()
+                            + bundle.notes.len()
+                            + bundle.preferences.len();
+                        xcast_core::rayconfig::write_rayconfig_file(&bundle, &path)?;
+                        Ok(count)
+                    },
+                    |win, result, _cx| match result {
+                        Ok(count) => {
+                            win.status = Some((
+                                format!("{} ({count})", i18n::text("Exported .rayconfig bundle")),
+                                false,
+                            ));
+                        }
+                        Err(error) => win.set_err(format!("{}: {error:#}", i18n::text("Export failed"))),
+                    },
+                );
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn import_rayconfig_inline(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(i18n::text("Choose .rayconfig or JSON file").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                Ok(Ok(None)) => None,
+                _ => {
+                    let _ = this.update(cx, |win, cx| {
+                        win.set_err("Could not open file picker");
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let Some(path) = path else {
+                return;
+            };
+            let _ = this.update(cx, |win, cx| {
+                win.set_ok("Importing .rayconfig…");
+                win.spawn_settings_task(
+                    cx,
+                    move || -> Result<xcast_core::rayconfig::RayconfigImportReport> {
+                        let (bundle, fmt) = xcast_core::rayconfig::read_rayconfig_file(&path)?;
+                        let report = Store::open(&xcast_core::default_db_path())?
+                            .import_rayconfig(&bundle, &fmt)?;
+                        crate::import_rayconfig_desktop_extras(&bundle)?;
+                        Ok(report)
+                    },
+                    |win, result, cx| match result {
+                        Ok(report) => {
+                            let _ = win.update_launcher(cx, |launcher, cx| {
+                                launcher.sync_after_rayconfig_import(cx);
+                                Ok(())
+                            });
+                            win.refresh_disk_state();
+                            win.refresh_from_launcher(cx);
+                            win.status = Some((
+                                format!("{}: {}", i18n::text("Imported .rayconfig"), report.summary()),
+                                false,
+                            ));
+                        }
+                        Err(error) => win.set_err(format!("{}: {error:#}", i18n::text("Import failed"))),
+                    },
+                );
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn render_toolbar(&self, colors: theme::Palette, cx: &mut Context<Self>) -> gpui::Div {
@@ -910,6 +1547,42 @@ impl SettingsWindow {
                         })
                     }),
                     Some(i18n::text("When disabled, XCast runs in the background without appearing in the Dock")),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("My Schedule Menu Bar"),
+                    toggle_switch("toggle-schedule-menubar", self.schedule_menubar_enabled, colors, {
+                        let next = !self.schedule_menubar_enabled;
+                        cx.listener(move |this, _, _, cx| {
+                            if this.update_launcher(cx, |launcher, cx| launcher.set_schedule_menubar(next, cx)) {
+                                this.set_ok(if next {
+                                    "My Schedule Menu Bar enabled"
+                                } else {
+                                    "My Schedule Menu Bar hidden"
+                                });
+                            }
+                            cx.notify();
+                        })
+                    }),
+                    Some(i18n::text("Show upcoming calendar meeting countdown and 1-click Join in the macOS menu bar")),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("Compact Mode"),
+                    toggle_switch("toggle-compact-mode", self.compact_mode, colors, {
+                        let next = !self.compact_mode;
+                        cx.listener(move |this, _, _, cx| {
+                            if this.update_launcher(cx, |launcher, cx| launcher.set_compact_mode(next, cx)) {
+                                this.set_ok(if next {
+                                    "Compact Mode enabled"
+                                } else {
+                                    "Compact Mode disabled"
+                                });
+                            }
+                            cx.notify();
+                        })
+                    }),
+                    Some(i18n::text("Collapse empty Root Search to a single bar until you start typing or press ↓")),
                     colors,
                 ),
             ],
@@ -1343,6 +2016,7 @@ impl SettingsWindow {
             for (row_pos, &idx) in filtered_indices.iter().take(200).enumerate() {
                 let (entry, pref) = &self.commands[idx];
                 let selected = row_pos == self.selected_ext_row;
+                let disabled = pref.disabled;
                 let has_alias = !pref.alias.trim().is_empty();
                 let alias_text = if has_alias {
                     pref.alias.clone()
@@ -1373,11 +2047,31 @@ impl SettingsWindow {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .font_weight(if selected { gpui::FontWeight::MEDIUM } else { gpui::FontWeight::NORMAL })
-                                .text_color(colors.text)
-                                .child(i18n::entry_title(entry)),
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .font_weight(if selected && !disabled { gpui::FontWeight::MEDIUM } else { gpui::FontWeight::NORMAL })
+                                        .text_color(if disabled { colors.muted } else { colors.text })
+                                        .child(i18n::entry_title(entry)),
+                                )
+                                .when(disabled, |el| {
+                                    el.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .px_1p5()
+                                            .py_0p5()
+                                            .rounded(px(4.))
+                                            .bg(colors.badge)
+                                            .text_size(px(10.))
+                                            .text_color(colors.muted)
+                                            .child(i18n::text("Disabled")),
+                                    )
+                                }),
                         )
                         .child(
                             div()
@@ -1477,11 +2171,28 @@ impl SettingsWindow {
             let current_hotkey_for_alias = pref.hotkey.clone();
             let current_hotkey_for_clear = pref.hotkey.clone();
             let current_alias_for_clear = pref.alias.clone();
+            let current_alias_for_toggle = pref.alias.clone();
+            let current_hotkey_for_toggle = pref.hotkey.clone();
+            let cmd_disabled = pref.disabled;
+            let is_settings_cmd = cmd_id == "xcast:settings";
+            let cmd_id_toggle = cmd_id.clone();
             let cmd_id_apply = cmd_id.clone();
             let cmd_id_clear_alias = cmd_id.clone();
             let cmd_id_record = cmd_id.clone();
             let cmd_id_clear_hotkey = cmd_id.clone();
             let cmd_id_open = cmd_id.clone();
+            let ext_dir = if entry.kind == EntryKind::Extension && !entry.id.starts_with("remote-extension:") {
+                serde_json::from_str::<crate::extension::ExtensionTarget>(&entry.target)
+                    .ok()
+                    .map(|t| t.directory)
+            } else {
+                None
+            };
+            let uninstall_confirming = self
+                .confirm_uninstall_ext
+                .as_ref()
+                .is_some_and(|(id, _)| id == &cmd_id);
+            let cmd_id_uninstall = cmd_id.clone();
 
             div()
                 .w(px(290.))
@@ -1527,6 +2238,61 @@ impl SettingsWindow {
                 })
                 .child(
                     div()
+                        .py_1p5()
+                        .border_t_1()
+                        .border_b_1()
+                        .border_color(colors.subtle_divider)
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(colors.text)
+                                        .child(i18n::text("Enabled")),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(10.))
+                                        .text_color(colors.muted)
+                                        .child(i18n::text("Show this command in XCast launcher")),
+                                ),
+                        )
+                        .child(if is_settings_cmd {
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(5.))
+                                .bg(colors.badge)
+                                .text_size(px(11.))
+                                .text_color(colors.muted)
+                                .child(i18n::text("Always enabled"))
+                                .into_any_element()
+                        } else {
+                            let next_disabled = !cmd_disabled;
+                            toggle_switch("toggle-cmd-enabled", !cmd_disabled, colors, cx.listener(move |this, _, _, cx| {
+                                let id = cmd_id_toggle.clone();
+                                let alias = current_alias_for_toggle.clone();
+                                let hk = current_hotkey_for_toggle.clone();
+                                if this.update_launcher(cx, move |launcher, _| {
+                                    launcher.set_command_preference(&id, alias, hk, next_disabled)
+                                }) {
+                                    this.set_ok(if next_disabled { "Command disabled" } else { "Command enabled" });
+                                }
+                                cx.notify();
+                            }))
+                            .into_any_element()
+                        }),
+                )
+                .child(
+                    div()
                         .flex()
                         .flex_col()
                         .gap_1()
@@ -1550,7 +2316,7 @@ impl SettingsWindow {
                                     let alias = this.alias_input.read(cx).text().to_owned();
                                     let hk = current_hotkey_for_alias.clone();
                                     if this.update_launcher(cx, |launcher, _| {
-                                        launcher.set_command_preference(&cmd_id_apply, alias, hk)
+                                        launcher.set_command_preference(&cmd_id_apply, alias, hk, cmd_disabled)
                                     }) {
                                         this.set_ok("Command settings saved on this Mac");
                                     }
@@ -1561,7 +2327,7 @@ impl SettingsWindow {
                                         this.alias_input.update(cx, |input, cx| input.set_text("", cx));
                                         let hk = current_hotkey_for_clear.clone();
                                         if this.update_launcher(cx, |launcher, _| {
-                                            launcher.set_command_preference(&cmd_id_clear_alias, String::new(), hk)
+                                            launcher.set_command_preference(&cmd_id_clear_alias, String::new(), hk, cmd_disabled)
                                         }) {
                                             this.set_ok("Command settings saved on this Mac");
                                         }
@@ -1616,7 +2382,7 @@ impl SettingsWindow {
                                     el.child(action_button("clear-cmd-hotkey", &i18n::text("Clear"), colors, cx.listener(move |this, _, _, cx| {
                                         let alias = current_alias_for_clear.clone();
                                         if this.update_launcher(cx, |launcher, _| {
-                                            launcher.set_command_preference(&cmd_id_clear_hotkey, alias, String::new())
+                                            launcher.set_command_preference(&cmd_id_clear_hotkey, alias, String::new(), cmd_disabled)
                                         }) {
                                             this.recording = None;
                                             this.set_ok("Command settings saved on this Mac");
@@ -1633,6 +2399,48 @@ impl SettingsWindow {
                         colors,
                         cx.listener(move |this, _, _, cx| this.open_in_xcast(&cmd_id_open, cx)),
                     ))
+                })
+                .when_some(ext_dir, |el, dir| {
+                    let btn_label = if uninstall_confirming {
+                        i18n::text("Confirm Uninstall & Delete Data")
+                    } else {
+                        i18n::text("Uninstall Extension…")
+                    };
+                    el.child(
+                        div()
+                            .id("ext-uninstall-btn")
+                            .px_2p5()
+                            .h(px(28.))
+                            .rounded(px(7.))
+                            .cursor_pointer()
+                            .bg(colors.surface)
+                            .border_1()
+                            .border_color(if uninstall_confirming { colors.danger } else { colors.border })
+                            .hover(|h| h.bg(colors.selected))
+                            .flex()
+                            .items_center()
+                            .text_size(px(12.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(colors.danger)
+                            .child(btn_label)
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    if this
+                                        .confirm_uninstall_ext
+                                        .as_ref()
+                                        .is_some_and(|(id, _)| id == &cmd_id_uninstall)
+                                    {
+                                        this.uninstall_extension_inline(dir.clone(), cx);
+                                    } else {
+                                        this.confirm_uninstall_ext =
+                                            Some((cmd_id_uninstall.clone(), dir.clone()));
+                                        this.set_ok("Click Confirm to uninstall this extension and delete its saved data");
+                                        cx.notify();
+                                    }
+                                }),
+                            ),
+                    )
                 })
         } else {
             div()
@@ -1662,14 +2470,53 @@ impl SettingsWindow {
     fn render_ai_tab(&mut self, colors: theme::Palette, cx: &mut Context<Self>) -> gpui::Div {
         let active_summary = self.ai_active_summary.clone();
         let catalog = self.ai_profiles.clone();
+        let is_cli = is_cli_protocol(&self.ai_protocol);
+
+        let mut preset_pills = div().flex().flex_wrap().gap_1p5();
+        for (idx, preset) in core_ai::starter_presets().into_iter().enumerate() {
+            let label = preset.name.clone();
+            let active = self.ai_editing_id.as_deref() == Some(preset.id.as_str());
+            preset_pills = preset_pills.child(
+                div()
+                    .id(("ai-preset-pill", idx))
+                    .px_2p5()
+                    .h(px(26.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .bg(if active { colors.selected } else { colors.surface })
+                    .border_1()
+                    .border_color(if active { colors.focus } else { colors.border })
+                    .hover(|h| h.bg(colors.selected))
+                    .flex()
+                    .items_center()
+                    .text_size(px(11.))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(colors.text)
+                    .child(label)
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| this.select_ai_preset(preset.clone(), cx)),
+                    ),
+            );
+        }
 
         let status_card = section_card(
             &i18n::text("Local AI Provider"),
             vec![
                 setting_row(
                     &i18n::text("Active Configuration"),
-                    div().text_size(px(12.)).text_color(colors.text).child(active_summary),
-                    Some(i18n::text("Configure local Ollama/LM Studio or OpenAI/Anthropic endpoints without an XCast account")),
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(div().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).text_color(colors.text).child(active_summary))
+                        .child(action_button("ai-json-btn", &i18n::text("Reveal Config File"), colors, cx.listener(|this, _, _, cx| {
+                            this.reveal_ai_provider_file();
+                            cx.notify();
+                        }))),
+                    Some(i18n::text("Configure local Ollama/LM Studio, OpenAI/Anthropic, or CLI subscriptions without an XCast account")),
                     colors,
                 ),
                 setting_row(
@@ -1691,33 +2538,218 @@ impl SettingsWindow {
                     colors,
                 ),
                 setting_row(
-                    &i18n::text("Configuration"),
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(action_button("ai-providers-btn", &i18n::text("Manage Providers…"), colors, cx.listener(|this, _, _, cx| {
-                            this.open_in_xcast("xcast:ai-profiles", cx);
-                        })))
-                        .child(action_button("ai-json-btn", &i18n::text("Reveal ai-provider.json"), colors, cx.listener(|this, _, _, cx| {
-                            this.reveal_ai_provider_file(cx);
-                        }))),
-                    None,
+                    &i18n::text("Quick Presets"),
+                    preset_pills,
+                    Some(i18n::text("Pick a starter template to prefill the provider form below")),
                     colors,
                 ),
             ],
             colors,
         );
 
-        let mut children = vec![status_card];
+        let protocol_seg = segmented_control(
+            "ai-protocol",
+            vec![
+                ("openai", i18n::text("OpenAI"), self.ai_protocol == "openai"),
+                ("anthropic", i18n::text("Anthropic"), self.ai_protocol == "anthropic"),
+                ("claude-cli", i18n::text("Claude CLI"), self.ai_protocol == "claude-cli"),
+                ("codex-cli", i18n::text("Codex CLI"), self.ai_protocol == "codex-cli"),
+            ],
+            colors,
+            cx,
+            |this, id, cx| {
+                this.set_ai_protocol(id, cx);
+                cx.notify();
+            },
+        );
+
+        let reasoning_seg = segmented_control(
+            "ai-reasoning",
+            vec![
+                ("off", i18n::text("Off"), self.ai_reasoning == core_ai::ReasoningEffort::Off),
+                ("low", i18n::text("Low"), self.ai_reasoning == core_ai::ReasoningEffort::Low),
+                ("medium", i18n::text("Medium"), self.ai_reasoning == core_ai::ReasoningEffort::Medium),
+                ("high", i18n::text("High"), self.ai_reasoning == core_ai::ReasoningEffort::High),
+            ],
+            colors,
+            cx,
+            |this, id, cx| {
+                this.ai_reasoning = core_ai::ReasoningEffort::parse_str(id);
+                cx.notify();
+            },
+        );
+
+        let mut model_col = div()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(
+                div()
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded(px(6.))
+                    .bg(colors.input)
+                    .border_1()
+                    .border_color(colors.border)
+                    .child(self.ai_model_input.clone()),
+            );
+        if !self.ai_discovered_models.is_empty() {
+            let mut chips = div().flex().flex_wrap().gap_1();
+            for (idx, m) in self.ai_discovered_models.iter().cloned().enumerate() {
+                chips = chips.child(
+                    div()
+                        .id(("ai-model-chip", idx))
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .bg(colors.badge)
+                        .border_1()
+                        .border_color(colors.border)
+                        .hover(|h| h.bg(colors.selected))
+                        .text_size(px(11.))
+                        .text_color(colors.secondary)
+                        .child(m.clone())
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                this.ai_model_input.update(cx, |input, cx| input.set_text(&m, cx));
+                                cx.notify();
+                            }),
+                        ),
+                );
+            }
+            model_col = model_col.child(chips);
+        }
+
+        let mut editor_rows = vec![
+            setting_row(&i18n::text("Protocol"), protocol_seg, None, colors),
+            setting_row(
+                &i18n::text("Profile Name"),
+                div()
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded(px(6.))
+                    .bg(colors.input)
+                    .border_1()
+                    .border_color(colors.border)
+                    .child(self.ai_name_input.clone()),
+                None,
+                colors,
+            ),
+        ];
+
+        if is_cli {
+            editor_rows.push(setting_row(
+                &i18n::text("Endpoint"),
+                div()
+                    .text_size(px(12.))
+                    .text_color(colors.secondary)
+                    .child(default_base_url_for_protocol(&self.ai_protocol)),
+                Some(i18n::text("Uses the local CLI executable's active session; no API key needed")),
+                colors,
+            ));
+        } else {
+            editor_rows.push(setting_row(
+                &i18n::text("Base URL"),
+                div()
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded(px(6.))
+                    .bg(colors.input)
+                    .border_1()
+                    .border_color(colors.border)
+                    .child(self.ai_base_url_input.clone()),
+                Some(i18n::text("HTTPS or local loopback HTTP (Ollama 127.0.0.1:11434/v1)")),
+                colors,
+            ));
+        }
+
+        editor_rows.push(setting_row(&i18n::text("Model"), model_col, None, colors));
+
+        if !is_cli {
+            let key_desc = if self.ai_editing_has_key {
+                if self.ai_clear_saved_key {
+                    Some(i18n::text("Saved API key will be cleared on Save"))
+                } else {
+                    Some(i18n::text("Leave empty to keep saved API key"))
+                }
+            } else {
+                None
+            };
+            let key_control = div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded(px(6.))
+                        .bg(colors.input)
+                        .border_1()
+                        .border_color(colors.border)
+                        .child(self.ai_key_input.clone()),
+                )
+                .when(self.ai_editing_has_key, |el| {
+                    let clear_label = if self.ai_clear_saved_key {
+                        i18n::text("Keep Saved Key")
+                    } else {
+                        i18n::text("Clear Saved Key")
+                    };
+                    el.child(action_button("ai-clear-key-btn", &clear_label, colors, cx.listener(|this, _, _, cx| {
+                        this.ai_clear_saved_key = !this.ai_clear_saved_key;
+                        cx.notify();
+                    })))
+                });
+            editor_rows.push(setting_row(&i18n::text("API Key"), key_control, key_desc, colors));
+        }
+
+        editor_rows.push(setting_row(&i18n::text("Default Reasoning"), reasoning_seg, None, colors));
+        editor_rows.push(setting_row(
+            &i18n::text("Actions"),
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(primary_action_button("ai-save-profile", &i18n::text("Save & Activate"), colors, cx.listener(|this, _, _, cx| {
+                    this.save_ai_profile_inline(cx);
+                })))
+                .child(action_button(
+                    "ai-test-profile",
+                    &i18n::text(if self.ai_testing { "Testing…" } else { "Test & Fetch Models" }),
+                    colors,
+                    cx.listener(|this, _, _, cx| this.test_ai_profile_inline(cx)),
+                ))
+                .child(action_button("ai-new-profile", &i18n::text("New Profile"), colors, cx.listener(|this, _, _, cx| {
+                    this.reset_ai_editor(cx);
+                    this.set_ok("Ready to configure a new AI profile");
+                    cx.notify();
+                }))),
+            None,
+            colors,
+        ));
+
+        let editor_title = if self.ai_editing_id.is_some() {
+            i18n::text("Configure Provider Profile (Editing)")
+        } else {
+            i18n::text("Configure Provider Profile (New Profile)")
+        };
+
+        let mut children = vec![status_card, section_card(&editor_title, editor_rows, colors)];
+
         if let Some(cat) = catalog {
             if !cat.profiles.is_empty() {
                 let mut rows = Vec::new();
                 for (idx, profile) in cat.profiles.iter().enumerate() {
                     let is_active = cat.active_id.as_deref() == Some(profile.id.as_str());
-                    let id = profile.id.clone();
+                    let id_use = profile.id.clone();
+                    let id_del = profile.id.clone();
+                    let profile_edit = profile.clone();
                     let label = format!("{} · {}", profile.protocol, profile.model);
-                    let btn = if is_active {
+                    let primary_ctl = if is_active {
                         div()
                             .px_2p5()
                             .h(px(26.))
@@ -1734,9 +2766,10 @@ impl SettingsWindow {
                             .into_any_element()
                     } else {
                         action_button(("activate-ai-profile", idx), &i18n::text("Use"), colors, cx.listener(move |this, _, _, cx| {
-                            match core_ai::activate_profile(&id) {
+                            match core_ai::activate_profile(&id_use) {
                                 Ok(_) => {
                                     this.refresh_disk_state();
+                                    this.sync_launcher_ai_state(cx);
                                     this.set_ok("Active AI profile updated");
                                 }
                                 Err(error) => this.set_err(error),
@@ -1745,16 +2778,83 @@ impl SettingsWindow {
                         }))
                         .into_any_element()
                     };
-                    rows.push(setting_row(&profile.name, btn, Some(label), colors));
+                    let row_controls = div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(primary_ctl)
+                        .child(action_button(("edit-ai-profile", idx), &i18n::text("Edit"), colors, cx.listener(move |this, _, _, cx| {
+                            this.load_profile_into_editor(&profile_edit, cx);
+                            this.set_ok("Loaded profile into editor");
+                            cx.notify();
+                        })))
+                        .child(action_button(("delete-ai-profile", idx), &i18n::text("Delete"), colors, cx.listener(move |this, _, _, cx| {
+                            this.delete_ai_profile_inline(&id_del, cx);
+                        })));
+                    rows.push(setting_row(&profile.name, row_controls, Some(label), colors));
                 }
                 children.push(section_card(&i18n::text("Saved Provider Profiles"), rows, colors));
             }
         }
 
+        let mut cli_rows = Vec::new();
+        if let Some(statuses) = &self.ai_cli_statuses {
+            for (idx, st) in statuses.iter().enumerate() {
+                let preset_id = st.kind.protocol();
+                let state_text = if st.installed {
+                    format!(
+                        "{} · {}",
+                        i18n::text("Installed"),
+                        st.version.as_deref().unwrap_or("")
+                    )
+                } else {
+                    i18n::text("Not Installed")
+                };
+                cli_rows.push(setting_row(
+                    st.kind.display_name(),
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(if st.installed { colors.focus } else { colors.muted })
+                                .child(state_text),
+                        )
+                        .child(action_button(("activate-cli-preset", idx), &i18n::text("Enable & Activate"), colors, cx.listener(move |this, _, _, cx| {
+                            this.activate_cli_preset_inline(preset_id, cx);
+                        }))),
+                    Some(st.note.clone()),
+                    colors,
+                ));
+            }
+        } else {
+            cli_rows.push(setting_row(
+                &i18n::text("CLI Detection"),
+                div().text_size(px(12.)).text_color(colors.muted).child(i18n::text("Scanning…")),
+                Some(i18n::text("Checking local Claude Code CLI and Codex CLI binaries")),
+                colors,
+            ));
+        }
+        cli_rows.push(setting_row(
+            &i18n::text("Refresh"),
+            action_button(
+                "rescan-cli-btn",
+                &i18n::text(if self.ai_cli_scanning { "Scanning…" } else { "Re-scan CLIs" }),
+                colors,
+                cx.listener(|this, _, _, cx| this.start_cli_scan(cx)),
+            ),
+            None,
+            colors,
+        ));
+        children.push(section_card(&i18n::text("CLI AI Providers"), cli_rows, colors));
+
         let tool_rows = [
             ("xcast:ai-chat", "AI Chat", "Open floating AI Chat window"),
             ("xcast:ai-library", "Saved AI Commands", "Manage custom and preset AI commands"),
-            ("xcast:cli-providers", "CLI AI Providers", "Detect Claude Code CLI or Codex CLI"),
             ("xcast:ai-agents", "AI Agents", "Configure named agent personas and tool scopes"),
             ("xcast:mcp-servers", "MCP Servers", "Manage Model Context Protocol servers and approvals"),
             ("xcast:ai-memory", "AI Memory & Personalization", "Inspect and manage saved memory facts"),
@@ -1862,8 +2962,8 @@ impl SettingsWindow {
                     .gap_2()
                     .child(action_button("sync-exp-bk", &i18n::text("Export Local Backup…"), colors, cx.listener(|this, _, _, cx| this.open_in_xcast("xcast:backup-export", cx))))
                     .child(action_button("sync-imp-bk", &i18n::text("Import Local Backup…"), colors, cx.listener(|this, _, _, cx| this.open_in_xcast("xcast:backup-import", cx))))
-                    .child(action_button("sync-exp-rc", &i18n::text("Export .rayconfig…"), colors, cx.listener(|this, _, _, cx| this.open_in_xcast("xcast:rayconfig-export", cx))))
-                    .child(action_button("sync-imp-rc", &i18n::text("Import .rayconfig…"), colors, cx.listener(|this, _, _, cx| this.open_in_xcast("xcast:rayconfig-import", cx)))),
+                    .child(action_button("sync-exp-rc", &i18n::text("Export .rayconfig…"), colors, cx.listener(|this, _, _, cx| this.export_rayconfig_inline(cx))))
+                    .child(action_button("sync-imp-rc", &i18n::text("Import .rayconfig…"), colors, cx.listener(|this, _, _, cx| this.import_rayconfig_inline(cx)))),
                 None,
                 colors,
             )],
@@ -1943,11 +3043,35 @@ impl SettingsWindow {
     }
 
     fn render_advanced_tab(&mut self, colors: theme::Palette, cx: &mut Context<Self>) -> gpui::Div {
-        let roots_count = self.file_search_roots_count;
         let auto_quit_count = self.auto_quit_rules_count;
+        let retention_seg = segmented_control(
+            "clipboard-retention",
+            vec![
+                ("1d", "1d / 100".into(), self.clipboard_max_age_days == 1 && self.clipboard_max_count == 100),
+                ("7d", "7d / 250".into(), self.clipboard_max_age_days == 7 && self.clipboard_max_count == 250),
+                ("30d", "30d / 500".into(), self.clipboard_max_age_days == 30 && self.clipboard_max_count == 500),
+                ("90d", "90d / 1000".into(), self.clipboard_max_age_days == 90 && self.clipboard_max_count == 1000),
+            ],
+            colors,
+            cx,
+            |this, id, cx| {
+                let (days, count) = match id {
+                    "1d" => (1, 100),
+                    "7d" => (7, 250),
+                    "90d" => (90, 1000),
+                    _ => (30, 500),
+                };
+                if this.update_launcher(cx, move |launcher, _| launcher.set_clipboard_retention(days, count)) {
+                    this.clipboard_max_age_days = days;
+                    this.clipboard_max_count = count;
+                    this.set_ok("Clipboard retention updated");
+                }
+                cx.notify();
+            },
+        );
 
         let features_card = section_card(
-            &i18n::text("Local Features & Permissions"),
+            &i18n::text("Clipboard & Local Features"),
             vec![
                 setting_row(
                     &i18n::text("Clipboard History Capture"),
@@ -1964,17 +3088,31 @@ impl SettingsWindow {
                     colors,
                 ),
                 setting_row(
+                    &i18n::text("Clipboard Retention"),
+                    retention_seg,
+                    Some(i18n::text("Pinned clipboard items remain exempt from automatic expiration")),
+                    colors,
+                ),
+                setting_row(
                     &i18n::text("Text Expansion"),
-                    toggle_switch("adv-expansion", self.text_expansion_enabled, colors, {
-                        let next = !self.text_expansion_enabled;
-                        cx.listener(move |this, _, _, cx| {
-                            if this.update_launcher(cx, |launcher, _| launcher.set_text_expansion_enabled(next)) {
-                                this.text_expansion_enabled = next;
-                                this.set_ok(if next { "Text Expansion enabled" } else { "Text Expansion disabled" });
-                            }
-                            cx.notify();
-                        })
-                    }),
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(toggle_switch("adv-expansion", self.text_expansion_enabled, colors, {
+                            let next = !self.text_expansion_enabled;
+                            cx.listener(move |this, _, _, cx| {
+                                if this.update_launcher(cx, |launcher, _| launcher.set_text_expansion_enabled(next)) {
+                                    this.text_expansion_enabled = next;
+                                    this.set_ok(if next { "Text Expansion enabled" } else { "Text Expansion disabled" });
+                                }
+                                cx.notify();
+                            })
+                        }))
+                        .child(action_button("adv-open-expansion", &i18n::text("Exclusions & Permissions…"), colors, cx.listener(|this, _, _, cx| {
+                            this.open_in_xcast("xcast:text-expansion", cx);
+                        }))),
                     Some(i18n::text("Requires macOS Accessibility / Input Monitoring permission")),
                     colors,
                 ),
@@ -1996,17 +3134,213 @@ impl SettingsWindow {
             colors,
         );
 
-        let modules = [
-            ("xcast:clipboard-history", "Clipboard History", i18n::text("Configure retention limits and excluded applications")),
-            ("xcast:text-expansion", "Text Expansion", i18n::text("Configure snippet permissions and excluded applications")),
-            ("files", "File Search", format!("{roots_count} {}", i18n::text("indexed directories"))),
+        let gaps = self.window_gaps;
+        let outer_gap_seg = segmented_control(
+            "outer-gap",
+            vec![
+                ("0", "0 px".into(), gaps.outer == 0),
+                ("4", "4 px".into(), gaps.outer == 4),
+                ("8", "8 px".into(), gaps.outer == 8),
+                ("12", "12 px".into(), gaps.outer == 12),
+                ("16", "16 px".into(), gaps.outer == 16),
+                ("24", "24 px".into(), gaps.outer == 24),
+            ],
+            colors,
+            cx,
+            |this, id, cx| {
+                let outer = id.parse::<u32>().unwrap_or(0);
+                let next = WindowGaps {
+                    outer,
+                    inner: this.window_gaps.inner,
+                };
+                if this.update_launcher(cx, move |launcher, _| launcher.set_window_gaps(next)) {
+                    this.window_gaps = next;
+                    this.set_ok("Window gaps saved");
+                }
+                cx.notify();
+            },
+        );
+        let inner_gap_seg = segmented_control(
+            "inner-gap",
+            vec![
+                ("0", "0 px".into(), gaps.inner == 0),
+                ("4", "4 px".into(), gaps.inner == 4),
+                ("8", "8 px".into(), gaps.inner == 8),
+                ("12", "12 px".into(), gaps.inner == 12),
+                ("16", "16 px".into(), gaps.inner == 16),
+                ("24", "24 px".into(), gaps.inner == 24),
+            ],
+            colors,
+            cx,
+            |this, id, cx| {
+                let inner = id.parse::<u32>().unwrap_or(0);
+                let next = WindowGaps {
+                    outer: this.window_gaps.outer,
+                    inner,
+                };
+                if this.update_launcher(cx, move |launcher, _| launcher.set_window_gaps(next)) {
+                    this.window_gaps = next;
+                    this.set_ok("Window gaps saved");
+                }
+                cx.notify();
+            },
+        );
+        let window_card = section_card(
+            &i18n::text("Window Management"),
+            vec![
+                setting_row(&i18n::text("Outer Gap"), outer_gap_seg, None, colors),
+                setting_row(&i18n::text("Inner Gap"), inner_gap_seg, None, colors),
+                setting_row(
+                    &i18n::text("Window Layouts"),
+                    action_button("adv-win-layouts", &i18n::text("Configure…"), colors, cx.listener(|this, _, _, cx| {
+                        this.open_in_xcast("xcast:window-layouts", cx);
+                    })),
+                    Some(i18n::text("Capture and apply multi-app window arrangements")),
+                    colors,
+                ),
+            ],
+            colors,
+        );
+
+        let roots_count = self.file_search_roots.len();
+        let mut root_chips = div().flex().flex_wrap().gap_1p5();
+        for (idx, path) in self.file_search_roots.iter().enumerate() {
+            let label = path.display().to_string();
+            let can_remove = roots_count > 1;
+            let remove_path = path.clone();
+            root_chips = root_chips.child(
+                div()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(5.))
+                    .bg(colors.badge)
+                    .border_1()
+                    .border_color(colors.border)
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .text_size(px(11.))
+                    .text_color(colors.secondary)
+                    .child(label)
+                    .when(can_remove, |el| {
+                        el.child(
+                            div()
+                                .id(("remove-search-root", idx))
+                                .cursor_pointer()
+                                .text_color(colors.muted)
+                                .hover(|h| h.text_color(colors.danger))
+                                .child("×")
+                                .on_mouse_down(
+                                    gpui::MouseButton::Left,
+                                    cx.listener(move |this, _, _, cx| {
+                                        let next: Vec<_> = this
+                                            .file_search_roots
+                                            .iter()
+                                            .filter(|p| *p != &remove_path)
+                                            .cloned()
+                                            .collect();
+                                        match file_search::save_roots(next) {
+                                            Ok(()) => {
+                                                this.refresh_disk_state();
+                                                this.set_ok("Search directories updated");
+                                            }
+                                            Err(error) => this.set_err(error),
+                                        }
+                                        cx.notify();
+                                    }),
+                                ),
+                        )
+                    }),
+            );
+        }
+        let scope_seg = segmented_control(
+            "file-search-scope",
+            vec![
+                (
+                    "roots",
+                    i18n::text("Configured Folders"),
+                    self.file_search_scope == file_search::SearchScope::ConfiguredRoots,
+                ),
+                (
+                    "entire",
+                    i18n::text("Entire Mac"),
+                    self.file_search_scope == file_search::SearchScope::EntireMac,
+                ),
+            ],
+            colors,
+            cx,
+            |this, id, cx| {
+                let next = if id == "entire" {
+                    file_search::SearchScope::EntireMac
+                } else {
+                    file_search::SearchScope::ConfiguredRoots
+                };
+                if this.update_launcher(cx, move |launcher, _| launcher.set_file_search_scope(next)) {
+                    this.file_search_scope = next;
+                    this.set_ok(if next == file_search::SearchScope::EntireMac {
+                        "File Search scope set to Entire Mac"
+                    } else {
+                        "File Search scope set to Configured Folders"
+                    });
+                }
+                cx.notify();
+            },
+        );
+        let file_card = section_card(
+            &i18n::text("File Search"),
+            vec![
+                setting_row(
+                    &i18n::text("Search Scope"),
+                    scope_seg,
+                    Some(i18n::text("Switch between configured folders or Spotlight across your entire Mac (⌘⇧S in File Search)")),
+                    colors,
+                ),
+                setting_row(
+                &i18n::text("Indexed Directories"),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(root_chips)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(action_button("adv-add-root", &i18n::text("Add Folder…"), colors, cx.listener(|this, _, _, cx| {
+                                this.add_file_search_roots(cx);
+                            })))
+                            .child(action_button("adv-reset-roots", &i18n::text("Reset to Home"), colors, cx.listener(|this, _, _, cx| {
+                                let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+                                    this.set_err("Home directory unavailable");
+                                    cx.notify();
+                                    return;
+                                };
+                                match file_search::save_roots(vec![home]) {
+                                    Ok(()) => {
+                                        this.refresh_disk_state();
+                                        this.set_ok("Reset search directories to Home");
+                                    }
+                                    Err(error) => this.set_err(error),
+                                }
+                                cx.notify();
+                            })))
+                            .child(action_button("adv-files-view", &i18n::text("Diagnostics…"), colors, cx.listener(|this, _, _, cx| {
+                                this.open_in_xcast("files", cx);
+                            }))),
+                    ),
+                Some(format!("{roots_count} {} (1–16)", i18n::text("indexed directories"))),
+                colors,
+            )],
+            colors,
+        );
+
+        let mut modules = [
+            ("xcast:clipboard-history", "Clipboard Exclusions & History", i18n::text("Manage excluded apps and browse clipboard items")),
             ("xcast:hyper-key", "Hyper Key", i18n::text("Remap Caps Lock via hidutil with explicit opt-in")),
             ("xcast:auto-quit", "Auto Quit Applications", format!("{auto_quit_count} {}", i18n::text("configured rules"))),
-            ("xcast:win-gaps", "Window Gaps", i18n::text("Outer screen margins and inner tiling spacing")),
-            ("xcast:window-layouts", "Window Layouts", i18n::text("Capture and apply multi-app window arrangements")),
             ("xcast:docker-extensions", "Docker Extensions", i18n::text("Connections, containers, and runtime permissions")),
             ("xcast:backup-schedule", "Scheduled Backups", i18n::text("Automatic daily or weekly local v1 backups")),
-            ("xcast:rayconfig-import", "Import / Export .rayconfig", i18n::text("Import portable Raycast configuration JSON")),
         ]
         .into_iter()
         .enumerate()
@@ -2021,6 +3355,21 @@ impl SettingsWindow {
             )
         })
         .collect::<Vec<_>>();
+        modules.push(setting_row(
+            &i18n::text("Import / Export .rayconfig"),
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .child(action_button("adv-exp-rc", &i18n::text("Export .rayconfig…"), colors, cx.listener(|this, _, _, cx| {
+                    this.export_rayconfig_inline(cx);
+                })))
+                .child(action_button("adv-imp-rc", &i18n::text("Import .rayconfig…"), colors, cx.listener(|this, _, _, cx| {
+                    this.import_rayconfig_inline(cx);
+                }))),
+            Some(i18n::text("Portable JSON bundle for snippets, quicklinks, notes, and aliases")),
+            colors,
+        ));
 
         let data_card = section_card(
             &i18n::text("Storage & Diagnostics"),
@@ -2043,7 +3392,9 @@ impl SettingsWindow {
             .flex_col()
             .gap_4()
             .child(features_card)
-            .child(section_card(&i18n::text("Module Settings"), modules, colors))
+            .child(window_card)
+            .child(file_card)
+            .child(section_card(&i18n::text("Additional Modules & Config"), modules, colors))
             .child(data_card)
     }
 
@@ -2403,6 +3754,31 @@ where
         .on_mouse_down(gpui::MouseButton::Left, on_click)
 }
 
+fn primary_action_button<F>(
+    id: impl Into<gpui::ElementId>,
+    label: &str,
+    colors: theme::Palette,
+    on_click: F,
+) -> gpui::Stateful<gpui::Div>
+where
+    F: Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static,
+{
+    div()
+        .id(id)
+        .px_3()
+        .h(px(28.))
+        .rounded(px(7.))
+        .cursor_pointer()
+        .bg(colors.focus)
+        .flex()
+        .items_center()
+        .text_size(px(12.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(colors.background)
+        .child(label.to_owned())
+        .on_mouse_down(gpui::MouseButton::Left, on_click)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2447,6 +3823,7 @@ mod tests {
                 LauncherPreference {
                     alias: "web".into(),
                     hotkey: "".into(),
+                    disabled: false,
                 },
             ),
             (
@@ -2470,6 +3847,7 @@ mod tests {
                 LauncherPreference {
                     alias: "".into(),
                     hotkey: "Alt+G".into(),
+                    disabled: false,
                 },
             ),
         ];
@@ -2491,5 +3869,81 @@ mod tests {
             vec![0]
         );
         assert!(filter_extension_rows(&rows, ExtensionFilter::Fallbacks, "").is_empty());
+    }
+
+    #[test]
+    fn ai_profile_form_helpers_and_search_roots_behave_cleanly() {
+        assert_eq!(slugify_profile_id("Work OpenAI", "openai"), "work-openai");
+        assert_eq!(slugify_profile_id("   ", "claude-cli"), "claude-cli");
+
+        let catalog = core_ai::ProviderCatalog {
+            active_id: Some("openai".into()),
+            profiles: vec![core_ai::ProviderProfile {
+                id: "openai".into(),
+                name: "OpenAI".into(),
+                protocol: "openai".into(),
+                base_url: "https://api.openai.com/v1".into(),
+                model: "gpt-4o".into(),
+                api_key: "sk-saved-secret".into(),
+                fast_model: "gpt-4o-mini".into(),
+                reasoning_model: "o3-mini".into(),
+                default_reasoning: core_ai::ReasoningEffort::Medium,
+                context_window: Some(128_000),
+            }],
+        };
+
+        // Editing with empty key preserves existing saved API key and fast/reasoning metadata.
+        let preserved = build_provider_profile(
+            Some("openai"),
+            "OpenAI Work",
+            "openai",
+            "https://api.openai.com/v1",
+            "gpt-4o",
+            "",
+            false,
+            core_ai::ReasoningEffort::High,
+            Some(&catalog),
+        );
+        assert_eq!(preserved.id, "openai");
+        assert_eq!(preserved.api_key, "sk-saved-secret");
+        assert_eq!(preserved.fast_model, "gpt-4o-mini");
+        assert_eq!(preserved.default_reasoning, core_ai::ReasoningEffort::High);
+
+        // Explicitly clearing saved key removes it cleanly.
+        let cleared = build_provider_profile(
+            Some("openai"),
+            "OpenAI",
+            "openai",
+            "",
+            "gpt-4o",
+            "",
+            true,
+            core_ai::ReasoningEffort::Off,
+            Some(&catalog),
+        );
+        assert!(cleared.api_key.is_empty());
+        assert_eq!(cleared.base_url, "https://api.openai.com/v1");
+
+        // CLI protocols enforce cli:// endpoint and omit API keys.
+        let cli = build_provider_profile(
+            None,
+            "Claude Code",
+            "claude-cli",
+            "https://ignored.example",
+            "claude-sonnet-4-20250514",
+            "ignored-key",
+            false,
+            core_ai::ReasoningEffort::Off,
+            Some(&catalog),
+        );
+        assert_eq!(cli.id, "claude-code");
+        assert_eq!(cli.base_url, "cli://claude");
+        assert!(cli.api_key.is_empty());
+
+        let merged = merge_unique_search_roots(
+            &[PathBuf::from("/tmp")],
+            &[PathBuf::from("/tmp"), PathBuf::from("/var")],
+        );
+        assert_eq!(merged.len(), 2);
     }
 }

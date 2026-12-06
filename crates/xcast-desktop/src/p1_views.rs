@@ -1,12 +1,16 @@
 use crate::{
+    app_uninstall,
+    browser_data::{BrowserBookmark, BrowserTab},
+    color_picker::SavedColor,
     hyper_key::HyperKeyConfig,
     i18n,
     native_apple::{
-        AudioDevice, AudioInputDevice, CalendarEventRecord, CameraDevice, CameraPreferences,
-        ContactRecord, MenuItemRecord,
+        AppleNoteRecord, AudioDevice, AudioInputDevice, CalendarEventRecord, CameraDevice,
+        CameraPreferences, ContactRecord, MenuItemRecord, ReminderRecord,
     },
     processes::ProcessRecord,
     screenshots::ScreenshotEntry,
+    shortcuts::ShortcutEntry,
 };
 use serde_json::{json, Value};
 use xcast_core::{
@@ -16,7 +20,7 @@ use xcast_core::{
     dictation::{DictationHistory, DictationSettings, DictationStyle},
     quicklink_library::QuicklinkPreset,
     translator::{TranslationEntry, TRANSLATION_LANGUAGES},
-    BackupScheduleConfig, BackupScheduleFrequency,
+    BackupScheduleConfig, BackupScheduleFrequency, Entry,
 };
 
 pub fn translator_form(
@@ -447,11 +451,12 @@ pub fn online_calculator_form(settings: &OnlineCalculatorSettings) -> Value {
     })
 }
 
-pub fn dictation_view(
+pub fn dictation_view_with_streaming(
     settings: &DictationSettings,
     history: &DictationHistory,
     audio_inputs: &[AudioInputDevice],
     transcript_preview: &str,
+    streaming: bool,
 ) -> Value {
     let style_options: Vec<Value> = DictationStyle::ALL
         .into_iter()
@@ -477,9 +482,36 @@ pub fn dictation_view(
             .collect::<Vec<_>>()
             .join("\n")
     };
+    let status_banner = if streaming {
+        format!(
+            "{}\n\n{}: {input_summary}\n\n{history_summary}",
+            i18n::text("Streaming dictation active — speak now, then press Enter or choose Stop & Insert."),
+            i18n::text("Microphones")
+        )
+    } else {
+        format!("{}: {input_summary}\n\n{history_summary}", i18n::text("Microphones"))
+    };
+    let actions = if streaming {
+        vec![
+            json!({"id": "dictate-stream-toggle", "title": i18n::text("Stop & Insert")}),
+            json!({"id": "dictate-stream-cancel", "title": i18n::text("Cancel Streaming Dictation")}),
+            json!({"id": "copy", "title": i18n::text("Copy Formatted Text")}),
+            json!({"id": "save", "title": i18n::text("Save Dictation Settings")}),
+        ]
+    } else {
+        vec![
+            json!({"id": "dictate-stream-toggle", "title": i18n::text("Start Streaming Dictation")}),
+            json!({"id": "dictate-capture", "title": i18n::text("Capture Speech & Format")}),
+            json!({"id": "format-only", "title": i18n::text("Format Draft Text")}),
+            json!({"id": "copy", "title": i18n::text("Copy Formatted Text")}),
+            json!({"id": "save", "title": i18n::text("Save Dictation Settings")}),
+            json!({"id": "clear-history", "title": i18n::text("Clear Dictation History")}),
+        ]
+    };
     json!({
         "kind": "form",
         "xcastLocalSettings": true,
+        "xcastDictationStreaming": streaming,
         "fields": [
             {
                 "id": "style",
@@ -505,23 +537,17 @@ pub fn dictation_view(
             {
                 "id": "draft_text",
                 "kind": "textarea",
-                "title": i18n::text("Transcript / Draft Text"),
+                "title": i18n::text(if streaming { "Live Transcript" } else { "Transcript / Draft Text" }),
                 "placeholder": i18n::text("Click Dictate (Speech) or type/paste speech draft to format…"),
                 "value": transcript_preview
             },
             {
                 "kind": "description",
                 "title": i18n::text("Audio Inputs & Recent History"),
-                "text": format!("{}: {input_summary}\n\n{history_summary}", i18n::text("Microphones"))
+                "text": status_banner
             }
         ],
-        "actions": [
-            {"id": "dictate-capture", "title": i18n::text("Capture Speech & Format")},
-            {"id": "format-only", "title": i18n::text("Format Draft Text")},
-            {"id": "copy", "title": i18n::text("Copy Formatted Text")},
-            {"id": "save", "title": i18n::text("Save Dictation Settings")},
-            {"id": "clear-history", "title": i18n::text("Clear Dictation History")}
-        ]
+        "actions": actions
     })
 }
 
@@ -756,4 +782,750 @@ pub fn file_share_view(path: &str) -> Value {
         "items": rows,
         "empty": i18n::text("No macOS sharing services available")
     })
+}
+
+pub fn uninstall_apps_view(apps: &[Entry]) -> Value {
+    let rows: Vec<Value> = apps
+        .iter()
+        .map(|app| {
+            let parent = std::path::Path::new(&app.target)
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            json!({
+                "id": app.id,
+                "path": app.target,
+                "title": app.title,
+                "subtitle": parent,
+                "icon_file_path": app.target,
+                "icon_fallback": "app-window-16",
+                "icon_mask": "roundedRectangle",
+                "accessories": [{"text": i18n::text("Application")}],
+                "keywords": [app.title, app.target],
+                "actions": [
+                    {"id": "inspect-uninstall", "title": i18n::text("Review & Uninstall…")},
+                    {"id": "reveal-app", "title": i18n::text("Show in Finder"), "shortcut": {"modifiers": ["cmd"], "key": "enter"}},
+                    {"id": "refresh-uninstall-apps", "title": i18n::text("Refresh Applications")}
+                ]
+            })
+        })
+        .collect();
+    json!({
+        "kind": "list",
+        "xcastUninstallApps": true,
+        "items": rows,
+        "empty": i18n::text("No uninstallable applications found in Applications folders"),
+        "actions": [
+            {"id": "refresh-uninstall-apps", "title": i18n::text("Refresh Applications")}
+        ]
+    })
+}
+
+pub fn uninstall_review_view(plan: &app_uninstall::UninstallPlan, from_list: bool) -> Value {
+    let selected = plan.selected_count();
+    let total = plan.artifacts.len();
+    let selected_size = app_uninstall::format_bytes(plan.selected_bytes());
+    let total_size = app_uninstall::format_bytes(plan.total_bytes());
+    let bundle_id_str = plan.bundle_id.as_deref().unwrap_or("—");
+    let version_str = plan.version.as_deref().unwrap_or("—");
+
+    let mut summary_actions = vec![
+        json!({"id": "uninstall-selected", "title": i18n::text("Uninstall (Move to Trash)"), "style": "destructive"}),
+        json!({"id": "delete-selected-permanently", "title": i18n::text("Delete Permanently (Bypass Trash)"), "style": "destructive"}),
+        json!({"id": "select-all-artifacts", "title": i18n::text("Select All Items")}),
+        json!({"id": "select-bundle-only", "title": i18n::text("App Bundle Only")}),
+        json!({"id": "reveal-bundle", "title": i18n::text("Show App in Finder")}),
+    ];
+    if from_list {
+        summary_actions.push(json!({"id": "back-uninstall-apps", "title": i18n::text("Back to Applications")}));
+    }
+
+    let summary_md = format!(
+        "# {}\n\n{}\n\n**{selected}/{total}** · **{}**",
+        plan.app_name,
+        i18n::text("Selected files (the app bundle and its associated data) will be moved to Trash by default so you can restore them, or choose Delete Permanently from the action menu to remove them immediately. Protected macOS apps and XCast itself are never modified."),
+        selected_size,
+    );
+
+    let mut rows = vec![json!({
+        "id": "uninstall-summary",
+        "path": plan.bundle_path.display().to_string(),
+        "title": format!("{} {}", i18n::text("Uninstall"), plan.app_name),
+        "subtitle": format!("{selected}/{total} · {selected_size}"),
+        "icon_file_path": plan.bundle_path.display().to_string(),
+        "icon_fallback": "app-window-16",
+        "icon_mask": "roundedRectangle",
+        "accessories": [{"text": selected_size.clone()}],
+        "actions": summary_actions,
+        "detail": {
+            "markdown": summary_md,
+            "metadata": [
+                {"title": i18n::text("Application"), "text": plan.app_name},
+                {"title": i18n::text("Version"), "text": version_str},
+                {"title": i18n::text("Bundle ID"), "text": bundle_id_str},
+                {"title": i18n::text("Bundle Path"), "text": plan.bundle_path.display().to_string()},
+                {"title": i18n::text("Selected Items"), "text": format!("{selected} / {total}")},
+                {"title": i18n::text("Reclaimable Space"), "text": format!("{selected_size} / {total_size}")}
+            ]
+        }
+    })];
+
+    for (idx, artifact) in plan.artifacts.iter().enumerate() {
+        let name = artifact
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_owned)
+            .unwrap_or_else(|| artifact.path.display().to_string());
+        let size_str = app_uninstall::format_bytes(artifact.size_bytes);
+        let category = i18n::text(artifact.kind.label());
+        let state_label = i18n::text(if artifact.selected { "Included" } else { "Excluded" });
+
+        let mut item_actions = vec![
+            json!({"id": "toggle-artifact", "title": i18n::text(if artifact.selected { "Exclude Item" } else { "Include Item" })}),
+            json!({"id": "uninstall-selected", "title": i18n::text("Uninstall Selected (Move to Trash)"), "style": "destructive"}),
+            json!({"id": "delete-selected-permanently", "title": i18n::text("Delete Selected Permanently"), "style": "destructive"}),
+            json!({"id": "reveal-artifact", "title": i18n::text("Show in Finder")}),
+            json!({"id": "select-all-artifacts", "title": i18n::text("Select All Items")}),
+            json!({"id": "select-bundle-only", "title": i18n::text("App Bundle Only")}),
+        ];
+        if from_list {
+            item_actions.push(json!({"id": "back-uninstall-apps", "title": i18n::text("Back to Applications")}));
+        }
+
+        let artifact_path = artifact.path.display().to_string();
+        let icon_fallback = if artifact.kind == app_uninstall::ArtifactKind::ApplicationBundle {
+            "app-window-16"
+        } else if artifact.path.is_dir() {
+            "folder-16"
+        } else {
+            "blank-document-16"
+        };
+        let icon_mask = if artifact.kind == app_uninstall::ArtifactKind::ApplicationBundle {
+            json!("roundedRectangle")
+        } else {
+            Value::Null
+        };
+
+        rows.push(json!({
+            "id": format!("artifact:{idx}"),
+            "artifactIndex": idx,
+            "path": artifact_path,
+            "title": format!("[{}] {}", if artifact.selected { "✓" } else { " " }, name),
+            "subtitle": format!("{category} · {size_str}"),
+            "icon_file_path": artifact_path,
+            "icon_fallback": icon_fallback,
+            "icon_mask": icon_mask,
+            "accessories": [{"text": size_str.clone()}],
+            "actions": item_actions,
+            "detail": {
+                "markdown": format!("### {name}\n\n`{}`", artifact.path.display()),
+                "metadata": [
+                    {"title": i18n::text("Category"), "text": category},
+                    {"title": i18n::text("Size"), "text": size_str},
+                    {"title": i18n::text("Status"), "text": state_label},
+                    {"title": i18n::text("Path"), "text": artifact.path.display().to_string()}
+                ]
+            }
+        }));
+    }
+
+    let mut view_actions = vec![
+        json!({"id": "uninstall-selected", "title": i18n::text("Uninstall Selected (Move to Trash)"), "style": "destructive"}),
+        json!({"id": "delete-selected-permanently", "title": i18n::text("Delete Permanently (Bypass Trash)"), "style": "destructive"}),
+        json!({"id": "select-all-artifacts", "title": i18n::text("Select All Items")}),
+        json!({"id": "select-bundle-only", "title": i18n::text("App Bundle Only")}),
+    ];
+    if from_list {
+        view_actions.push(json!({"id": "back-uninstall-apps", "title": i18n::text("Back to Applications")}));
+    }
+
+    json!({
+        "kind": "list",
+        "xcastUninstallReview": true,
+        "isShowingDetail": true,
+        "items": rows,
+        "empty": i18n::text("No application items found"),
+        "actions": view_actions
+    })
+}
+
+pub fn shortcuts_view(entries: &[ShortcutEntry]) -> Value {
+    let rows: Vec<Value> = entries
+        .iter()
+        .map(|entry| {
+            json!({
+                "id": entry.name,
+                "name": entry.name,
+                "title": entry.name,
+                "subtitle": i18n::text("Apple Shortcut"),
+                "keywords": [entry.name, "shortcut", "apple"],
+                "actions": [
+                    {"id": "run-shortcut", "title": i18n::text("Run Shortcut")},
+                    {"id": "run-shortcut-input", "title": i18n::text("Run Shortcut with Input…")},
+                    {"id": "edit-shortcut", "title": i18n::text("Edit in Shortcuts App")},
+                    {"id": "open-shortcuts-app", "title": i18n::text("Open Shortcuts App")},
+                    {"id": "refresh-shortcuts", "title": i18n::text("Refresh Shortcuts")}
+                ]
+            })
+        })
+        .collect();
+    json!({
+        "kind": "list",
+        "xcastShortcuts": true,
+        "items": rows,
+        "empty": i18n::text("No macOS Shortcuts found"),
+        "actions": [
+            {"id": "open-shortcuts-app", "title": i18n::text("Open Shortcuts App")},
+            {"id": "refresh-shortcuts", "title": i18n::text("Refresh Shortcuts")}
+        ]
+    })
+}
+
+pub fn shortcut_input_form(name: &str) -> Value {
+    json!({
+        "kind": "form",
+        "xcastLocalSettings": true,
+        "fields": [
+            {
+                "kind": "description",
+                "title": i18n::text("Shortcut"),
+                "text": name
+            },
+            {
+                "id": "input",
+                "kind": "textarea",
+                "title": i18n::text("Input Text"),
+                "value": "",
+                "placeholder": i18n::text("Optional text passed to /usr/bin/shortcuts run -i")
+            }
+        ],
+        "actions": [
+            {"id": "run", "title": i18n::text("Run Shortcut")}
+        ]
+    })
+}
+
+pub fn colors_view(colors: &[SavedColor]) -> Value {
+    let rows: Vec<Value> = colors
+        .iter()
+        .map(|c| {
+            let hex = c.hex();
+            let rgb = c.rgb();
+            let hsl = c.hsl();
+            let css = c.css();
+            let swiftui = c.swiftui();
+            let mut accessories = Vec::new();
+            if c.pinned {
+                accessories.push(json!({"text": i18n::text("Pinned")}));
+            }
+            accessories.push(json!({"text": hex.clone()}));
+            let detail_md = format!(
+                "### {}\n\n- **HEX:** `{hex}`\n- **RGB:** `{rgb}`\n- **HSL:** `{hsl}`\n- **CSS:** `{css}`\n- **SwiftUI:** `{swiftui}`",
+                c.name
+            );
+            json!({
+                "id": c.id,
+                "title": c.name,
+                "subtitle": format!("{hex} · {rgb}"),
+                "colorName": c.name,
+                "swatchRgba": c.rgba_u32(),
+                "hex": hex,
+                "rgb": rgb,
+                "hsl": hsl,
+                "css": css,
+                "swiftui": swiftui,
+                "pinned": c.pinned,
+                "accessories": accessories,
+                "keywords": [c.name, hex, rgb, hsl, css, swiftui],
+                "actions": [
+                    {"id": "copy-hex", "title": i18n::text("Copy HEX")},
+                    {"id": "copy-rgb", "title": i18n::text("Copy RGB")},
+                    {"id": "copy-hsl", "title": i18n::text("Copy HSL")},
+                    {"id": "copy-css", "title": i18n::text("Copy CSS")},
+                    {"id": "copy-swiftui", "title": i18n::text("Copy SwiftUI")},
+                    {"id": "toggle-pin", "title": i18n::text(if c.pinned { "Unpin Color" } else { "Pin Color" })},
+                    {"id": "rename-color", "title": i18n::text("Rename Color…")},
+                    {"id": "pick-color", "title": i18n::text("Pick Color from Screen")},
+                    {"id": "add-color", "title": i18n::text("Add Color Literal…")},
+                    {"id": "delete-color", "title": i18n::text("Delete Color"), "style": "destructive"}
+                ],
+                "detail": {
+                    "markdown": detail_md,
+                    "metadata": [
+                        {"title": "HEX", "text": hex},
+                        {"title": "RGB", "text": rgb},
+                        {"title": "HSL", "text": hsl},
+                        {"title": "CSS", "text": css},
+                        {"title": "SwiftUI", "text": swiftui},
+                        {"title": i18n::text("Status"), "text": i18n::text(if c.pinned { "Pinned" } else { "Saved" })}
+                    ]
+                }
+            })
+        })
+        .collect();
+    json!({
+        "kind": "list",
+        "xcastColors": true,
+        "isShowingDetail": true,
+        "items": rows,
+        "empty": i18n::text("No saved colors yet. Pick a color from screen or add a CSS literal."),
+        "actions": [
+            {"id": "pick-color", "title": i18n::text("Pick Color from Screen")},
+            {"id": "add-color", "title": i18n::text("Add Color Literal…")},
+            {"id": "refresh-colors", "title": i18n::text("Refresh Colors")}
+        ]
+    })
+}
+
+pub fn add_color_form() -> Value {
+    json!({
+        "kind": "form",
+        "xcastLocalSettings": true,
+        "fields": [
+            {
+                "id": "literal",
+                "kind": "textfield",
+                "title": i18n::text("Color Literal"),
+                "value": "",
+                "placeholder": "#007AFF, rgb(0, 122, 255), or hsl(211, 100%, 50%)"
+            },
+            {
+                "id": "name",
+                "kind": "textfield",
+                "title": i18n::text("Name (Optional)"),
+                "value": "",
+                "placeholder": i18n::text("System Blue")
+            }
+        ],
+        "actions": [
+            {"id": "save", "title": i18n::text("Save Color")}
+        ]
+    })
+}
+
+pub fn rename_color_form(current_name: &str, hex: &str) -> Value {
+    json!({
+        "kind": "form",
+        "xcastLocalSettings": true,
+        "fields": [
+            {
+                "id": "name",
+                "kind": "textfield",
+                "title": i18n::text("Color Name"),
+                "value": current_name,
+                "placeholder": hex
+            },
+            {
+                "kind": "description",
+                "title": "HEX",
+                "text": hex
+            }
+        ],
+        "actions": [
+            {"id": "save", "title": i18n::text("Rename Color")}
+        ]
+    })
+}
+
+pub fn reminders_view(reminders: &[ReminderRecord], include_completed: bool) -> Value {
+    let toggle_filter_label = i18n::text(if include_completed {
+        "Hide Completed Reminders"
+    } else {
+        "Show Completed Reminders"
+    });
+    let rows: Vec<Value> = reminders
+        .iter()
+        .map(|r| {
+            let mut sub_parts = Vec::new();
+            if !r.list.is_empty() {
+                sub_parts.push(r.list.clone());
+            }
+            if !r.due_iso.is_empty() {
+                sub_parts.push(r.due_iso.clone());
+            }
+            if !r.notes.is_empty() {
+                let first_line = r.notes.lines().next().unwrap_or("").trim();
+                if !first_line.is_empty() {
+                    sub_parts.push(first_line.to_owned());
+                }
+            }
+            let mut accessories = Vec::new();
+            if !r.due_iso.is_empty() {
+                accessories.push(json!({"text": r.due_iso}));
+            }
+            if r.completed {
+                accessories.push(json!({"text": i18n::text("Completed")}));
+            } else if r.priority > 0 {
+                let label = match r.priority {
+                    1..=4 => i18n::text("High"),
+                    5 => i18n::text("Medium"),
+                    _ => i18n::text("Low"),
+                };
+                accessories.push(json!({"text": label}));
+            }
+            json!({
+                "id": r.id,
+                "reminderId": r.id,
+                "completed": r.completed,
+                "rawTitle": r.title,
+                "notes": r.notes,
+                "title": format!("[{}] {}", if r.completed { "✓" } else { " " }, r.title),
+                "subtitle": if sub_parts.is_empty() { i18n::text("Reminder") } else { sub_parts.join(" · ") },
+                "accessories": accessories,
+                "keywords": [r.title, r.list, r.notes, r.due_iso],
+                "actions": [
+                    {"id": "toggle-reminder", "title": i18n::text(if r.completed { "Mark Incomplete" } else { "Mark Complete" })},
+                    {"id": "copy-reminder", "title": i18n::text("Copy Reminder")},
+                    {"id": "create-reminder", "title": i18n::text("Create Reminder")},
+                    {"id": "toggle-completed-filter", "title": toggle_filter_label},
+                    {"id": "refresh-reminders", "title": i18n::text("Refresh Reminders")}
+                ]
+            })
+        })
+        .collect();
+    json!({
+        "kind": "list",
+        "xcastReminders": true,
+        "includeCompleted": include_completed,
+        "items": rows,
+        "empty": i18n::text("No reminders found"),
+        "actions": [
+            {"id": "create-reminder", "title": i18n::text("Create Reminder")},
+            {"id": "toggle-completed-filter", "title": toggle_filter_label},
+            {"id": "refresh-reminders", "title": i18n::text("Refresh Reminders")}
+        ]
+    })
+}
+
+pub fn create_reminder_form() -> Value {
+    json!({
+        "kind": "form",
+        "xcastLocalSettings": true,
+        "fields": [
+            {
+                "id": "title",
+                "kind": "textfield",
+                "title": i18n::text("Title"),
+                "value": "",
+                "placeholder": i18n::text("Pay electricity bill")
+            },
+            {
+                "id": "due",
+                "kind": "textfield",
+                "title": i18n::text("Due Date (Optional)"),
+                "value": "",
+                "placeholder": "tomorrow 5pm or 2026-12-10T17:00:00Z"
+            },
+            {
+                "id": "list",
+                "kind": "textfield",
+                "title": i18n::text("List (Optional)"),
+                "value": "",
+                "placeholder": i18n::text("Default Reminders list")
+            },
+            {
+                "id": "priority",
+                "kind": "dropdown",
+                "title": i18n::text("Priority"),
+                "value": "0",
+                "options": [
+                    {"value": "0", "title": i18n::text("None")},
+                    {"value": "1", "title": i18n::text("High")},
+                    {"value": "5", "title": i18n::text("Medium")},
+                    {"value": "9", "title": i18n::text("Low")}
+                ]
+            },
+            {
+                "id": "notes",
+                "kind": "textarea",
+                "title": i18n::text("Notes"),
+                "value": "",
+                "placeholder": i18n::text("Optional reminder notes")
+            }
+        ],
+        "actions": [
+            {"id": "save", "title": i18n::text("Create Reminder")}
+        ]
+    })
+}
+
+pub fn apple_notes_view(notes: &[AppleNoteRecord]) -> Value {
+    let rows: Vec<Value> = notes
+        .iter()
+        .map(|n| {
+            let mut sub_parts = Vec::new();
+            if !n.folder.is_empty() {
+                sub_parts.push(n.folder.clone());
+            }
+            if !n.modified.is_empty() {
+                sub_parts.push(n.modified.clone());
+            }
+            let md = if n.snippet.trim().is_empty() {
+                format!("### {}\n\n*{}*", n.name, i18n::text("No text preview"))
+            } else {
+                format!("### {}\n\n{}", n.name, n.snippet.trim())
+            };
+            json!({
+                "id": n.id,
+                "noteId": n.id,
+                "title": n.name,
+                "subtitle": if sub_parts.is_empty() { i18n::text("Apple Notes") } else { sub_parts.join(" · ") },
+                "snippet": n.snippet,
+                "folder": n.folder,
+                "modified": n.modified,
+                "accessories": if n.folder.is_empty() { vec![] } else { vec![json!({"text": n.folder})] },
+                "keywords": [n.name, n.folder, n.snippet],
+                "actions": [
+                    {"id": "open-apple-note", "title": i18n::text("Open in Apple Notes")},
+                    {"id": "copy-note-snippet", "title": i18n::text("Copy Note Excerpt")},
+                    {"id": "refresh-apple-notes", "title": i18n::text("Refresh Apple Notes")}
+                ],
+                "detail": {
+                    "markdown": md,
+                    "metadata": [
+                        {"title": i18n::text("Folder"), "text": if n.folder.is_empty() { "—".to_owned() } else { n.folder.clone() }},
+                        {"title": i18n::text("Modified"), "text": if n.modified.is_empty() { "—".to_owned() } else { n.modified.clone() }}
+                    ]
+                }
+            })
+        })
+        .collect();
+    json!({
+        "kind": "list",
+        "xcastAppleNotes": true,
+        "isShowingDetail": true,
+        "items": rows,
+        "empty": i18n::text("No matching Apple Notes found"),
+        "actions": [
+            {"id": "refresh-apple-notes", "title": i18n::text("Refresh Apple Notes")}
+        ]
+    })
+}
+
+pub fn browser_bookmarks_view(bookmarks: &[BrowserBookmark], warnings: &[String]) -> Value {
+    let rows: Vec<Value> = bookmarks
+        .iter()
+        .map(|b| {
+            let subtitle = if b.folder.is_empty() {
+                format!("{} · {}", b.browser, b.url)
+            } else {
+                format!("{} · {} · {}", b.browser, b.folder, b.url)
+            };
+            json!({
+                "id": b.id,
+                "title": b.title,
+                "subtitle": subtitle,
+                "url": b.url,
+                "browser": b.browser,
+                "folder": b.folder,
+                "accessories": [{"text": b.browser}],
+                "keywords": [b.title, b.url, b.browser, b.folder],
+                "actions": [
+                    {"id": "open-bookmark", "title": i18n::text("Open Bookmark")},
+                    {"id": "copy-bookmark-url", "title": i18n::text("Copy URL")},
+                    {"id": "refresh-bookmarks", "title": i18n::text("Refresh Bookmarks")}
+                ]
+            })
+        })
+        .collect();
+    json!({
+        "kind": "list",
+        "xcastBrowserBookmarks": true,
+        "warnings": warnings,
+        "items": rows,
+        "empty": i18n::text("No matching browser bookmarks found"),
+        "actions": [
+            {"id": "refresh-bookmarks", "title": i18n::text("Refresh Bookmarks")}
+        ]
+    })
+}
+
+pub fn browser_tabs_view(tabs: &[BrowserTab]) -> Value {
+    let rows: Vec<Value> = tabs
+        .iter()
+        .map(|t| {
+            let mut accessories = vec![json!({"text": t.browser})];
+            if t.active {
+                accessories.push(json!({"text": i18n::text("Active")}));
+            }
+            json!({
+                "id": t.id,
+                "title": t.title,
+                "subtitle": format!("{} · {}", t.browser, t.url),
+                "url": t.url,
+                "browser": t.browser,
+                "tab": t,
+                "accessories": accessories,
+                "keywords": [t.title, t.url, t.browser],
+                "actions": [
+                    {"id": "focus-tab", "title": i18n::text("Switch to Tab")},
+                    {"id": "copy-tab-url", "title": i18n::text("Copy Tab URL")},
+                    {"id": "refresh-tabs", "title": i18n::text("Refresh Tabs")}
+                ]
+            })
+        })
+        .collect();
+    json!({
+        "kind": "list",
+        "xcastBrowserTabs": true,
+        "items": rows,
+        "empty": i18n::text("No open browser tabs detected"),
+        "actions": [
+            {"id": "refresh-tabs", "title": i18n::text("Refresh Tabs")}
+        ]
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn uninstall_views_include_app_and_artifact_icon_metadata() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app_dir = tmp.path().join("Demo.app");
+        let support_dir = tmp.path().join("Support");
+        let plist_file = tmp.path().join("com.example.demo.plist");
+        fs::create_dir_all(&app_dir).unwrap();
+        fs::create_dir_all(&support_dir).unwrap();
+        fs::write(&plist_file, b"plist").unwrap();
+
+        let entry = Entry {
+            id: "app:/Applications/Demo.app".into(),
+            kind: xcast_core::EntryKind::Application,
+            title: "Demo".into(),
+            subtitle: "Application".into(),
+            target: "/Applications/Demo.app".into(),
+        };
+        let apps_view = uninstall_apps_view(&[entry]);
+        assert_eq!(apps_view["items"][0]["icon_file_path"], "/Applications/Demo.app");
+        assert_eq!(apps_view["items"][0]["icon_fallback"], "app-window-16");
+        assert_eq!(apps_view["items"][0]["icon_mask"], "roundedRectangle");
+
+        let plan = app_uninstall::UninstallPlan {
+            app_name: "Demo".into(),
+            bundle_path: app_dir.clone(),
+            bundle_id: Some("com.example.demo".into()),
+            version: Some("1.0".into()),
+            artifacts: vec![
+                app_uninstall::UninstallArtifact {
+                    path: app_dir.clone(),
+                    kind: app_uninstall::ArtifactKind::ApplicationBundle,
+                    size_bytes: 100,
+                    selected: true,
+                },
+                app_uninstall::UninstallArtifact {
+                    path: support_dir.clone(),
+                    kind: app_uninstall::ArtifactKind::ApplicationSupport,
+                    size_bytes: 50,
+                    selected: true,
+                },
+                app_uninstall::UninstallArtifact {
+                    path: plist_file.clone(),
+                    kind: app_uninstall::ArtifactKind::Preferences,
+                    size_bytes: 5,
+                    selected: true,
+                },
+            ],
+        };
+        let review = uninstall_review_view(&plan, true);
+        let items = review["items"].as_array().unwrap();
+        assert_eq!(items[0]["id"], "uninstall-summary");
+        assert_eq!(items[0]["icon_file_path"], app_dir.display().to_string());
+        assert_eq!(items[0]["icon_fallback"], "app-window-16");
+        assert_eq!(items[0]["icon_mask"], "roundedRectangle");
+
+        assert_eq!(items[1]["icon_file_path"], app_dir.display().to_string());
+        assert_eq!(items[1]["icon_fallback"], "app-window-16");
+        assert_eq!(items[1]["icon_mask"], "roundedRectangle");
+
+        assert_eq!(items[2]["icon_file_path"], support_dir.display().to_string());
+        assert_eq!(items[2]["icon_fallback"], "folder-16");
+        assert!(items[2]["icon_mask"].is_null());
+
+        assert_eq!(items[3]["icon_file_path"], plist_file.display().to_string());
+        assert_eq!(items[3]["icon_fallback"], "blank-document-16");
+        assert!(items[3]["icon_mask"].is_null());
+    }
+
+    #[test]
+    fn phase1_views_emit_expected_markers_swatches_and_actions() {
+        let color = SavedColor::new("System Blue", 0, 122, 255, 255);
+        let cv = colors_view(std::slice::from_ref(&color));
+        assert_eq!(cv["xcastColors"], true);
+        assert_eq!(cv["isShowingDetail"], true);
+        assert_eq!(cv["items"][0]["swatchRgba"], color.rgba_u32());
+        assert_eq!(cv["items"][0]["hex"], "#007AFF");
+        let action_ids: Vec<&str> = cv["items"][0]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(action_ids.contains(&"copy-hex"));
+        assert!(action_ids.contains(&"copy-rgb"));
+        assert!(action_ids.contains(&"copy-hsl"));
+        assert!(action_ids.contains(&"copy-css"));
+        assert!(action_ids.contains(&"copy-swiftui"));
+        assert!(action_ids.contains(&"toggle-pin"));
+        assert!(action_ids.contains(&"delete-color"));
+
+        let sv = shortcuts_view(&[ShortcutEntry { name: "Morning Routine".into() }]);
+        assert_eq!(sv["xcastShortcuts"], true);
+        assert_eq!(sv["items"][0]["name"], "Morning Routine");
+
+        let rv = reminders_view(
+            &[ReminderRecord {
+                id: "rem-1".into(),
+                title: "Buy milk".into(),
+                notes: "2%".into(),
+                list: "Groceries".into(),
+                completed: false,
+                priority: 1,
+                due_unix: None,
+                due_iso: "2026-12-10T17:00:00Z".into(),
+            }],
+            false,
+        );
+        assert_eq!(rv["xcastReminders"], true);
+        assert_eq!(rv["items"][0]["title"], "[ ] Buy milk");
+
+        let nv = apple_notes_view(&[AppleNoteRecord {
+            id: "note-1".into(),
+            name: "Project Ideas".into(),
+            folder: "Notes".into(),
+            snippet: "Build XCast".into(),
+            modified: "2026-12-05".into(),
+        }]);
+        assert_eq!(nv["xcastAppleNotes"], true);
+        assert_eq!(nv["isShowingDetail"], true);
+
+        let bv = browser_bookmarks_view(
+            &[BrowserBookmark {
+                id: "bm-1".into(),
+                title: "Rust".into(),
+                url: "https://www.rust-lang.org".into(),
+                browser: "Safari".into(),
+                folder: "Favorites".into(),
+            }],
+            &["Safari Full Disk Access needed".into()],
+        );
+        assert_eq!(bv["xcastBrowserBookmarks"], true);
+        assert_eq!(bv["warnings"][0], "Safari Full Disk Access needed");
+
+        let tv = browser_tabs_view(&[BrowserTab {
+            id: "tab-1".into(),
+            title: "Docs".into(),
+            url: "https://docs.rs".into(),
+            browser: "Google Chrome".into(),
+            window_index: Some(1),
+            tab_index: Some(2),
+            bridge_tab_id: None,
+            active: true,
+        }]);
+        assert_eq!(tv["xcastBrowserTabs"], true);
+        assert_eq!(tv["items"][0]["tab"]["browser"], "Google Chrome");
+    }
 }

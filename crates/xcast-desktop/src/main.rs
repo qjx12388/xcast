@@ -48,14 +48,18 @@ mod cloud;
 mod i18n;
 mod app_catalog;
 mod app_actions;
+mod app_uninstall;
 mod browser_bridge;
+mod browser_data;
 mod clipboard;
+mod color_picker;
 mod container_runtime;
 mod crypto;
 mod currency;
 mod date_picker;
 mod deeplink;
 mod extension;
+mod extension_community;
 mod extension_http;
 mod extension_process;
 mod extension_schedule;
@@ -92,8 +96,10 @@ mod saas_ui;
 mod script_commands;
 mod session;
 mod sharing;
+mod shortcuts;
 mod snippet_json;
 mod system_commands;
+mod system_settings;
 mod quicklink_json;
 mod sync;
 mod text_expansion;
@@ -363,6 +369,7 @@ fn settings_view() -> serde_json::Value {
         ("xcast:fallback-commands", "Fallback Commands", "Configure Root Search fallback web searches", "magnifying-glass-16"),
         ("xcast:launch-at-login", "Start at Login", "Automatically launch XCast when you log in to macOS", "cog-16"),
         ("xcast:dock-visibility", "Show XCast in Dock", "Run in background without a Dock icon, or show XCast in the Dock", "app-window-16"),
+        ("xcast:compact-mode", "Compact Mode", "Collapse empty Root Search to a single bar until you type or press ↓", "app-window-16"),
         ("xcast:docker-extensions", "Docker Extensions", "Connections · containers · permissions", "box-16"),
         ("xcast:automatic-updates", "Automatic Updates", "Signed updates · installation preferences", "arrow-clockwise-16"),
         ("xcast:private-sync", "Private Sync", "Optional account sync · local features work offline", "cloud-16"),
@@ -388,11 +395,19 @@ fn settings_view() -> serde_json::Value {
         ("xcast:translate", "Translator", "Translate text between languages using your AI provider", "text-16"),
         ("xcast:contacts", "Search Contacts", "Search macOS Contacts for emails and phone numbers", "magnifying-glass-16"),
         ("xcast:calendar", "My Schedule", "View upcoming Calendar events and join meetings", "clock-16"),
+        ("xcast:schedule-menubar", "My Schedule Menu Bar", "Show upcoming meeting countdown and 1-click Join in the macOS menu bar", "clock-16"),
+        ("xcast:reminders", "Reminders", "View, complete, and create macOS Reminders", "check-circle-16"),
+        ("xcast:apple-notes", "Search Apple Notes", "Search local Apple Notes and open directly in Notes.app", "blank-document-16"),
+        ("xcast:shortcuts", "Search Shortcuts", "Discover and run macOS Apple Shortcuts", "terminal-16"),
+        ("xcast:organize-colors", "Organize Colors", "Browse saved colors, preview swatches, and copy HEX/RGB/HSL/CSS/SwiftUI", "brush-16"),
+        ("xcast:browser-bookmarks", "Search Browser Bookmarks", "Search local bookmarks across Chrome, Arc, Brave, Edge, Vivaldi, Safari, and Firefox", "magnifying-glass-16"),
+        ("xcast:browser-tabs", "Search Browser Tabs", "Search and switch to open browser tabs", "app-window-list-16"),
         ("xcast:screenshots", "Search Screenshots", "Browse screenshots, extract text/QR (OCR), copy or trash", "copy-clipboard-16"),
         ("xcast:open-camera", "Open Camera", "Inspect video cameras, remember preference and launch preview", "app-window-grid-2x2-16"),
         ("xcast:menu-items", "Search Menu Items", "Search and trigger menu bar commands of the frontmost app", "app-window-list-16"),
         ("xcast:define-word", "Define Word", "Look up definitions in macOS Dictionary offline", "blank-document-16"),
         ("xcast:processes", "Kill Process", "Inspect running processes and quit or force-kill safely", "terminal-16"),
+        ("xcast:uninstall-applications", "Uninstall Applications", "Uninstall macOS apps and move related support files to Trash", "trash-16"),
         ("xcast:audio-devices", "Switch Audio Device", "Select macOS default audio output or input device", "cog-16"),
         ("xcast:auto-quit", "Auto Quit Applications", "Automatically quit idle applications except XCast and Finder", "cog-16"),
         ("xcast:hyper-key", "Hyper Key", "Remap Caps Lock via hidutil with explicit opt-in and restore", "keyboard-16"),
@@ -416,6 +431,7 @@ fn settings_view() -> serde_json::Value {
             "xcast:fallback-commands" => "fallback web search google github wikipedia duckduckgo youtube 回退 搜索 後備 搜尋 フォールバック",
             "xcast:launch-at-login" => "login startup autostart launch agent 开机 启动 登录 開機 啟動 自動起動 ログイン",
             "xcast:dock-visibility" => "dock background menu bar tray accessory 程序坞 后台 菜单栏 背景 選單列 バックグラウンド メニューバー",
+            "xcast:compact-mode" => "compact mode bar minimal height collapse 紧凑 模式 精简 收起 精簡 緊湊 コンパクト モード",
             "xcast:docker-extensions" => "docker container extension 容器 扩展 容器 擴展 コンテナ 拡張",
             "xcast:automatic-updates" => "version update 版本 更新 アップデート",
             "xcast:private-sync" => "sync backup 同步 备份 備份 同期 バックアップ",
@@ -441,11 +457,19 @@ fn settings_view() -> serde_json::Value {
             "xcast:translate" => "translate language dictionary 翻译 语言 翻譯 語言 翻訳 言語",
             "xcast:contacts" => "contact phone email address book 联系人 电话 邮箱 聯絡人 電話 連絡先",
             "xcast:calendar" => "calendar schedule meeting event zoom meet 日历 日程 会议 行事曆 會議 カレンダー 予定",
+            "xcast:schedule-menubar" => "schedule calendar menu bar tray meeting countdown join 日程 菜单栏 会议 選單列 會議 メニューバー 予定",
+            "xcast:reminders" => "reminder todo task checklist due 提醒事项 待办 任务 提醒事項 待辦 リマインダー",
+            "xcast:apple-notes" => "apple notes note search macos 备忘录 苹果笔记 備忘錄 メモ",
+            "xcast:shortcuts" => "shortcut apple automation workflow 快捷指令 捷徑 ショートカット",
+            "xcast:organize-colors" => "color picker hex rgb hsl css swiftui swatch 取色 颜色 色板 顏色 色彩 カラーピッカー",
+            "xcast:browser-bookmarks" => "bookmark chrome arc brave edge vivaldi safari firefox 书签 浏览器 書籤 ブックマーク",
+            "xcast:browser-tabs" => "tab browser window switch safari chrome arc 标签页 分頁 タブ",
             "xcast:screenshots" => "screenshot ocr qr image picture capture 截图 截屏 识别 截圖 辨識 スクリーンショット",
             "xcast:open-camera" => "camera video webcam photo booth facetime 相机 摄像头 相機 攝影機 カメラ",
             "xcast:menu-items" => "menu bar shortcut command window 菜单栏 菜单 選單列 選單 メニューバー",
             "xcast:define-word" => "dictionary define word lookup meaning 词典 定义 单词 詞典 定義 辞書 意味",
             "xcast:processes" => "process kill force quit activity monitor cpu 进程 杀进程 程序 行程 終止 プロセス",
+            "xcast:uninstall-applications" => "uninstall remove delete app application trash cleanup 卸载 删除 应用 卸載 移除 應用程式 アンインストール 削除 アプリ",
             "xcast:audio-devices" => "audio output input speaker headphone microphone sound 音频 扬声器 耳机 麥克風 音訊 オーディオ",
             "xcast:auto-quit" => "auto quit idle app close terminate 自动退出 空闲 自動結束 自動終了",
             "xcast:hyper-key" => "hyper key capslock hidutil remap shortcut 超级键 大写锁定 鍵位",
@@ -1182,6 +1206,51 @@ fn should_pop_to_root_on_activate(
 struct WindowSettings {
     pop_to_root_policy: PopToRootPolicy,
     show_in_dock: bool,
+    compact_mode: bool,
+}
+
+fn compact_launcher_height(
+    compact_mode: bool,
+    compact_expanded: bool,
+    is_search_mode: bool,
+    query_empty: bool,
+    action_panel_open: bool,
+    has_inline_args: bool,
+) -> f64 {
+    if compact_mode
+        && !compact_expanded
+        && is_search_mode
+        && query_empty
+        && !action_panel_open
+        && !has_inline_args
+    {
+        68.0
+    } else {
+        520.0
+    }
+}
+
+fn next_inline_arg_focus(
+    current: Option<usize>,
+    count: usize,
+    reverse: bool,
+) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    if reverse {
+        match current {
+            None => Some(count - 1),
+            Some(0) => None,
+            Some(idx) => Some(idx - 1),
+        }
+    } else {
+        match current {
+            None => Some(0),
+            Some(idx) if idx + 1 < count => Some(idx + 1),
+            Some(_) => None,
+        }
+    }
 }
 
 fn pop_to_root_settings_path() -> PathBuf {
@@ -1200,9 +1269,11 @@ fn load_window_settings(path: &Path) -> WindowSettings {
         .map(PopToRootPolicy::from_str_value)
         .unwrap_or_default();
     let show_in_dock = value["showInDock"].as_bool().unwrap_or(false);
+    let compact_mode = value["compactMode"].as_bool().unwrap_or(false);
     WindowSettings {
         pop_to_root_policy,
         show_in_dock,
+        compact_mode,
     }
 }
 
@@ -1213,6 +1284,7 @@ fn save_window_settings(path: &Path, settings: WindowSettings) -> Result<()> {
     let value = serde_json::json!({
         "popToRootType": settings.pop_to_root_policy.as_str(),
         "showInDock": settings.show_in_dock,
+        "compactMode": settings.compact_mode,
     });
     std::fs::write(&temporary, serde_json::to_vec_pretty(&value)?)?;
     std::fs::rename(temporary, path)?;
@@ -1310,6 +1382,240 @@ fn format_ai_usage_menubar(
         parts.push(summary.to_owned());
     }
     (title, parts.join(" · "))
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct ScheduleMenubarSettings {
+    #[serde(default)]
+    enabled: bool,
+}
+
+fn schedule_menubar_settings_path() -> PathBuf {
+    default_db_path().with_file_name("schedule-menubar.json")
+}
+
+fn load_schedule_menubar_enabled_from(path: &Path) -> bool {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<ScheduleMenubarSettings>(&bytes).ok())
+        .is_some_and(|settings| settings.enabled)
+}
+
+fn save_schedule_menubar_enabled_to(path: &Path, enabled: bool) -> Result<()> {
+    let parent = path.parent().context("Schedule menu bar settings directory")?;
+    std::fs::create_dir_all(parent)?;
+    let temporary = parent.join(format!("schedule-menubar-{}.tmp", std::process::id()));
+    std::fs::write(
+        &temporary,
+        serde_json::to_vec_pretty(&ScheduleMenubarSettings { enabled })?,
+    )?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600))?;
+    }
+    std::fs::rename(temporary, path)?;
+    Ok(())
+}
+
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = year - if month <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m = month as u64;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day as u64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe as i64 - 719468
+}
+
+fn parse_iso8601_unix(raw: &str) -> Option<i64> {
+    let s = raw.trim();
+    if s.len() < 19 {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    if bytes[4] != b'-' || bytes[7] != b'-' || (bytes[10] != b'T' && bytes[10] != b' ') || bytes[13] != b':' || bytes[16] != b':' {
+        return None;
+    }
+    let year: i64 = s[0..4].parse().ok()?;
+    let month: u32 = s[5..7].parse().ok()?;
+    let day: u32 = s[8..10].parse().ok()?;
+    let hour: i64 = s[11..13].parse().ok()?;
+    let minute: i64 = s[14..16].parse().ok()?;
+    let second: i64 = s[17..19].parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || !(0..=23).contains(&hour) || !(0..=59).contains(&minute) || !(0..=60).contains(&second) {
+        return None;
+    }
+    let mut rest = &s[19..];
+    if let Some(after_dot) = rest.strip_prefix('.') {
+        let digits = after_dot.bytes().take_while(u8::is_ascii_digit).count();
+        rest = &after_dot[digits..];
+    }
+    let tz_offset: i64 = if rest.is_empty() || rest == "Z" || rest == "z" {
+        0
+    } else if (rest.starts_with('+') || rest.starts_with('-')) && rest.len() >= 5 {
+        let sign = if rest.starts_with('-') { -1 } else { 1 };
+        let body = &rest[1..];
+        let (hh_str, mm_str) = if let Some((h, m)) = body.split_once(':') {
+            (h, m)
+        } else if body.len() >= 4 {
+            (&body[0..2], &body[2..4])
+        } else {
+            return None;
+        };
+        let off_h: i64 = hh_str.parse().ok()?;
+        let off_m: i64 = mm_str.parse().ok()?;
+        sign * (off_h * 3600 + off_m * 60)
+    } else {
+        return None;
+    };
+    let days = days_from_civil(year, month, day);
+    Some(days * 86_400 + hour * 3600 + minute * 60 + second - tz_offset)
+}
+
+fn format_schedule_menubar(
+    events: &[native_apple::CalendarEventRecord],
+    now_unix: i64,
+) -> (String, String, Option<String>) {
+    let mut candidates: Vec<(i64, i64, &native_apple::CalendarEventRecord)> = events
+        .iter()
+        .filter_map(|ev| {
+            let start = parse_iso8601_unix(&ev.start)?;
+            let end = parse_iso8601_unix(&ev.end).unwrap_or(start + 1800);
+            if end <= now_unix {
+                return None;
+            }
+            Some((start, end, ev))
+        })
+        .collect();
+    candidates.sort_by_key(|(start, _, _)| *start);
+    let Some((start, end, next)) = candidates.first().copied() else {
+        return (
+            "Schedule".into(),
+            "XCast My Schedule · No upcoming meetings".into(),
+            None,
+        );
+    };
+    let clean_title = next.title.trim();
+    let short_name = truncate_summary(if clean_title.is_empty() { "Meeting" } else { clean_title }, 16);
+    let title = if start <= now_unix {
+        let rem_min = ((end - now_unix + 59) / 60).max(1);
+        if rem_min < 60 {
+            format!("Now ({rem_min}m) · {short_name}")
+        } else {
+            format!("Now · {short_name}")
+        }
+    } else {
+        let wait_min = ((start - now_unix + 59) / 60).max(1);
+        if wait_min < 60 {
+            format!("In {wait_min}m · {short_name}")
+        } else if wait_min < 24 * 60 {
+            let h = wait_min / 60;
+            let m = wait_min % 60;
+            if m == 0 {
+                format!("In {h}h · {short_name}")
+            } else {
+                format!("In {h}h{m}m · {short_name}")
+            }
+        } else {
+            let days = wait_min / (24 * 60);
+            format!("In {days}d · {short_name}")
+        }
+    };
+    let join_url = (!next.meeting_url.is_empty() && next.meeting_url.starts_with("https://"))
+        .then(|| next.meeting_url.clone());
+    let tooltip = if next.calendar.is_empty() {
+        format!("{} ({} → {})", next.title, next.start, next.end)
+    } else {
+        format!("{} · {} ({} → {})", next.title, next.calendar, next.start, next.end)
+    };
+    (truncate_summary(&title, 28), tooltip, join_url)
+}
+
+pub(crate) fn export_rayconfig_bundle_full(
+    store: &Store,
+) -> Result<xcast_core::rayconfig::RayconfigBundle> {
+    let mut bundle = store.export_rayconfig()?;
+    bundle.colors = color_picker::load_colors()
+        .ok()
+        .filter(|items| !items.is_empty())
+        .and_then(|items| serde_json::to_value(items).ok());
+    bundle.window_gaps = window_workflows::WindowGaps::load_from(&window_workflows::WindowGaps::path())
+        .ok()
+        .and_then(|gaps| serde_json::to_value(gaps).ok());
+    bundle.window_layouts = window_workflows::load_layouts_from(&window_workflows::layouts_path())
+        .ok()
+        .filter(|layouts| !layouts.is_empty())
+        .and_then(|layouts| serde_json::to_value(layouts).ok());
+    let win_settings = load_window_settings(&pop_to_root_settings_path());
+    bundle.compact_mode = Some(win_settings.compact_mode);
+    bundle.schedule_menubar = Some(load_schedule_menubar_enabled_from(
+        &schedule_menubar_settings_path(),
+    ));
+    Ok(bundle)
+}
+
+pub(crate) fn import_rayconfig_desktop_extras(
+    bundle: &xcast_core::rayconfig::RayconfigBundle,
+) -> Result<()> {
+    if let Some(colors_val) = &bundle.colors {
+        if let Ok(incoming) =
+            serde_json::from_value::<Vec<xcast_core::colors::SavedColor>>(colors_val.clone())
+        {
+            if !incoming.is_empty() {
+                let mut existing = color_picker::load_colors().unwrap_or_default();
+                for item in incoming {
+                    if let Some(cur) = existing
+                        .iter_mut()
+                        .find(|c| c.r == item.r && c.g == item.g && c.b == item.b && c.a == item.a)
+                    {
+                        cur.name = item.name;
+                        cur.pinned = cur.pinned || item.pinned;
+                    } else {
+                        existing.push(item);
+                    }
+                }
+                xcast_core::colors::sort_colors(&mut existing);
+                color_picker::save_colors(&existing)?;
+            }
+        }
+    }
+    if let Some(gaps_val) = &bundle.window_gaps {
+        if let Ok(gaps) = serde_json::from_value::<window_workflows::WindowGaps>(gaps_val.clone()) {
+            let _ = gaps.save_to(&window_workflows::WindowGaps::path());
+        }
+    }
+    if let Some(layouts_val) = &bundle.window_layouts {
+        if let Ok(incoming) =
+            serde_json::from_value::<Vec<window_workflows::WindowLayout>>(layouts_val.clone())
+        {
+            if !incoming.is_empty() {
+                let path = window_workflows::layouts_path();
+                let mut existing = window_workflows::load_layouts_from(&path).unwrap_or_default();
+                for layout in incoming {
+                    if let Some(cur) = existing.iter_mut().find(|l| l.id == layout.id) {
+                        *cur = layout;
+                    } else {
+                        existing.push(layout);
+                    }
+                }
+                let _ = window_workflows::save_layouts_to(&path, &existing);
+            }
+        }
+    }
+    if let Some(compact_mode) = bundle.compact_mode {
+        let path = pop_to_root_settings_path();
+        let mut settings = load_window_settings(&path);
+        settings.compact_mode = compact_mode;
+        let _ = save_window_settings(&path, settings);
+    }
+    if let Some(schedule_enabled) = bundle.schedule_menubar {
+        let _ = save_schedule_menubar_enabled_to(
+            &schedule_menubar_settings_path(),
+            schedule_enabled,
+        );
+    }
+    Ok(())
 }
 
 fn macos_launch_agent_path() -> Result<PathBuf> {
@@ -2521,8 +2827,373 @@ fn truncate_summary(text: &str, max_chars: usize) -> String {
     }
 }
 
+fn extension_view_file_icon_paths(view: &serde_json::Value) -> Vec<String> {
+    view["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item["icon_file_path"].as_str())
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn host_list_swatch_rgba(is_host_view: bool, item: &serde_json::Value) -> Option<u32> {
+    if !is_host_view || item["icon_path"].as_str().is_some_and(|p| !p.is_empty()) {
+        return None;
+    }
+    item["swatchRgba"].as_u64().map(|v| v as u32)
+}
+
+fn host_detail_swatch_banner(
+    is_host_view: bool,
+    item: &serde_json::Value,
+) -> Option<(u32, String)> {
+    if !is_host_view {
+        return None;
+    }
+    let rgba_val = item["swatchRgba"].as_u64()? as u32;
+    let color_name = item["colorName"].as_str().unwrap_or("").trim();
+    let hex = item["hex"].as_str().unwrap_or("").trim();
+    let badge = match (color_name.is_empty(), hex.is_empty()) {
+        (false, false) if !color_name.eq_ignore_ascii_case(hex) => format!("{color_name} · {hex}"),
+        (false, _) => color_name.to_owned(),
+        (true, false) => hex.to_owned(),
+        (true, true) => String::new(),
+    };
+    Some((rgba_val, badge))
+}
+
+fn builtin_command_icon_symbol(id: &str) -> &'static str {
+    if system_settings::find(id).is_some()
+        || id.starts_with("xcast:settings-")
+        || id.starts_with("xcast:prefpane:")
+    {
+        return system_settings::icon_for(id);
+    }
+    match id {
+        "xcast:settings"
+        | "xcast:compact-mode"
+        | "xcast:dock-visibility"
+        | "xcast:launch-at-login"
+        | "xcast:window-behavior"
+        | "xcast:hyper-key"
+        | "xcast:auto-quit"
+        | "xcast:launcher-shortcut"
+        | "xcast:automatic-updates" => "cog-16",
+        "xcast:window-switcher" | "xcast:menu-items" => "app-window-list-16",
+        "xcast:window-layouts" | "xcast:win-gaps" => "app-window-grid-2x2-16",
+        _ if id.starts_with("xcast:win-")
+            && (id.contains("quarter")
+                || id.contains("third")
+                || id.contains("sixth")
+                || matches!(
+                    id,
+                    "xcast:win-top-left"
+                        | "xcast:win-top-right"
+                        | "xcast:win-bottom-left"
+                        | "xcast:win-bottom-right"
+                )) =>
+        {
+            "app-window-grid-2x2-16"
+        }
+        _ if id.starts_with("xcast:win-") || id.starts_with("xcast:window-") => "app-window-16",
+        "xcast:pick-color" | "xcast:organize-colors" => "brush-16",
+        "xcast:themes" => "swatch-16",
+        "xcast:calendar" | "xcast:create-event" | "xcast:schedule-menubar" => "calendar-16",
+        "xcast:reminders" | "xcast:create-reminder" => "check-list-16",
+        "xcast:apple-notes" | "xcast:notes" | "xcast:new-note" => "blank-document-16",
+        "xcast:browser-bookmarks" => "bookmark-16",
+        "xcast:browser-tabs" => "compass-16",
+        "xcast:shortcuts" => "bolt-16",
+        "xcast:uninstall-applications" | "xcast:sys-empty-trash" | "xcast:sys-open-trash" => {
+            "trash-16"
+        }
+        "xcast:clipboard-history" => "copy-clipboard-16",
+        "xcast:calculator-history" | "xcast:online-calculator" => "calculator-16",
+        "xcast:capture-area" | "xcast:ocr-screen" => "crop-16",
+        "xcast:screenshots"
+        | "xcast:paste-latest-screenshot"
+        | "xcast:open-camera"
+        | "xcast:capture-window"
+        | "xcast:capture-screen" => "camera-16",
+        "xcast:dictate" => "microphone-16",
+        "xcast:sys-lock-screen" => "lock-16",
+        "xcast:sys-sleep"
+        | "xcast:sys-sleep-displays"
+        | "xcast:sys-screen-saver"
+        | "xcast:sys-night-shift" => "moon-16",
+        "xcast:sys-toggle-appearance" => "contrast-16",
+        "xcast:sys-toggle-bluetooth" => "bluetooth-16",
+        "xcast:sys-toggle-wifi" => "wifi-16",
+        "xcast:sys-toggle-mute" => "speaker-off-16",
+        "xcast:audio-devices" => "speaker-up-16",
+        _ if id.starts_with("xcast:sys-volume-") => "speaker-up-16",
+        "xcast:sys-confetti" => "stars-16",
+        "xcast:sys-logout" => "logout-16",
+        "xcast:sys-restart" => "arrow-clockwise-16",
+        "xcast:sys-shutdown" => "power-16",
+        "xcast:sys-toggle-hidden-files" => "eye-16",
+        "xcast:sys-eject-all-disks" => "eject-16",
+        "xcast:sys-media-play-pause" => "play-16",
+        "xcast:sys-media-next" => "forward-16",
+        "xcast:sys-media-previous" => "rewind-16",
+        "xcast:sys-toggle-dnd" => "bell-disabled-16",
+        "xcast:sys-quit-all-apps" => "x-mark-circle-16",
+        "xcast:sys-toggle-desktop-icons"
+        | "xcast:sys-toggle-dock-autohide"
+        | "xcast:sys-toggle-stage-manager" => "desktop-16",
+        "xcast:sys-brightness-up" | "xcast:sys-brightness-down" => "sun-16",
+        "xcast:sys-low-power-mode" => "battery-16",
+        _ if id.starts_with("xcast:ai-")
+            || matches!(
+                id,
+                "xcast:quick-ai"
+                    | "xcast:generate-image"
+                    | "xcast:cli-providers"
+                    | "xcast:saas-ai"
+                    | "xcast:saas-ai-new"
+            ) =>
+        {
+            "stars-16"
+        }
+        "xcast:emoji-symbols" => "emoji-16",
+        "xcast:extension-store"
+        | "xcast:docker-extensions"
+        | "xcast:docker-diagnostics"
+        | "xcast:docker-refresh" => "box-16",
+        "xcast:search-files" => "finder-16",
+        "xcast:diagnostics" => "bug-16",
+        "xcast:developer-tools" => "hammer-16",
+        "xcast:mcp-servers" => "plug-16",
+        "xcast:quicklink-import"
+        | "xcast:quicklink-export"
+        | "xcast:quicklink-library"
+        | "xcast:quicklink-from-tab" => "quicklink-16",
+        "xcast:snippet-import" | "xcast:snippet-export" | "xcast:text-expansion" => "snippets-16",
+        "xcast:browse-tags" => "tag-16",
+        "xcast:enterprise-policy" => "shield-01-16",
+        "xcast:backup-export"
+        | "xcast:backup-import"
+        | "xcast:backup-schedule"
+        | "xcast:rayconfig-export"
+        | "xcast:rayconfig-import" => "save-document-16",
+        "xcast:fallback-commands" => "magnifying-glass-16",
+        _ if id.starts_with("xcast:fallback:") => "magnifying-glass-16",
+        "xcast:keep-awake" | "xcast:keep-awake-toggle" => "clock-16",
+        "xcast:focus-start"
+        | "xcast:focus-status"
+        | "xcast:focus-toggle-pause"
+        | "xcast:focus-stop" => "bulls-eye-16",
+        "xcast:games" => "game-controller-16",
+        "xcast:translate" => "globe-01-16",
+        "xcast:contacts" | "xcast:create-contact" => "person-16",
+        "xcast:define-word" => "book-16",
+        "xcast:processes" => "computer-chip-16",
+        "xcast:device-sessions" => "devices-16",
+        "xcast:private-sync" => "cloud-16",
+        "xcast:sharing" | "xcast:saas-teams" => "two-people-16",
+        "xcast:saas-account" => "person-circle-16",
+        "xcast:saas-billing" => "credit-card-16",
+        "xcast:oauth-accounts" => "key-16",
+        _ => "terminal-16",
+    }
+}
+
 #[cfg(test)]
 mod action_tests {
+    #[test]
+    fn host_color_swatch_helpers_gate_on_host_view_and_icon_path() {
+        let item = serde_json::json!({
+            "colorName": "Coral",
+            "hex": "#FF6B6B",
+            "swatchRgba": 0xFF6B6BFF_u64,
+        });
+        assert_eq!(super::host_list_swatch_rgba(true, &item), Some(0xFF6B6BFF));
+        assert_eq!(super::host_list_swatch_rgba(false, &item), None);
+        assert_eq!(
+            super::host_detail_swatch_banner(true, &item),
+            Some((0xFF6B6BFF, "Coral · #FF6B6B".to_owned()))
+        );
+        assert_eq!(super::host_detail_swatch_banner(false, &item), None);
+
+        let with_icon = serde_json::json!({
+            "icon_path": "/tmp/custom.png",
+            "swatchRgba": 0xFF6B6BFF_u64,
+        });
+        assert_eq!(super::host_list_swatch_rgba(true, &with_icon), None);
+
+        let hex_named = serde_json::json!({
+            "colorName": "#ff6b6b",
+            "hex": "#FF6B6B",
+            "swatchRgba": 0xFF6B6BFF_u64,
+        });
+        assert_eq!(
+            super::host_detail_swatch_banner(true, &hex_named),
+            Some((0xFF6B6BFF, "#ff6b6b".to_owned()))
+        );
+    }
+
+    #[test]
+    fn builtin_command_icon_symbols_all_resolve_to_existing_svg_files() {
+        let icons_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../extensions/bridge/icons");
+        let mut command_ids: Vec<&str> = vec![
+            "xcast:diagnostics",
+            "xcast:developer-tools",
+            "xcast:extension-store",
+            "xcast:mcp-servers",
+            "xcast:clipboard-history",
+            "xcast:emoji-symbols",
+            "xcast:quicklink-import",
+            "xcast:quicklink-export",
+            "xcast:snippet-import",
+            "xcast:snippet-export",
+            "xcast:browse-tags",
+            "xcast:themes",
+            "xcast:enterprise-policy",
+            "xcast:backup-export",
+            "xcast:backup-import",
+            "xcast:rayconfig-export",
+            "xcast:rayconfig-import",
+            "xcast:search-files",
+            "xcast:text-expansion",
+            "xcast:window-behavior",
+            "xcast:launch-at-login",
+            "xcast:dock-visibility",
+            "xcast:fallback-commands",
+            "xcast:keep-awake-toggle",
+            "xcast:run-command",
+            "xcast:keep-awake",
+            "xcast:window-layouts",
+            "xcast:focus-stop",
+            "xcast:focus-toggle-pause",
+            "xcast:focus-status",
+            "xcast:focus-start",
+            "xcast:new-note",
+            "xcast:notes",
+            "xcast:window-switcher",
+            "xcast:win-gaps",
+            "xcast:win-restore",
+            "xcast:ai-chat",
+            "xcast:quick-ai",
+            "xcast:ai-library",
+            "xcast:ai-menubar-usage",
+            "xcast:ai-profiles",
+            "xcast:ai-agents",
+            "xcast:ai-projects",
+            "xcast:ai-memory",
+            "xcast:ai-skills",
+            "xcast:ai-automations",
+            "xcast:ai-conversations",
+            "xcast:ai-cmd:summarize",
+            "xcast:games",
+            "xcast:translate",
+            "xcast:contacts",
+            "xcast:create-contact",
+            "xcast:calendar",
+            "xcast:create-event",
+            "xcast:schedule-menubar",
+            "xcast:compact-mode",
+            "xcast:reminders",
+            "xcast:create-reminder",
+            "xcast:apple-notes",
+            "xcast:shortcuts",
+            "xcast:pick-color",
+            "xcast:organize-colors",
+            "xcast:browser-bookmarks",
+            "xcast:browser-tabs",
+            "xcast:screenshots",
+            "xcast:paste-latest-screenshot",
+            "xcast:open-camera",
+            "xcast:menu-items",
+            "xcast:define-word",
+            "xcast:processes",
+            "xcast:uninstall-applications",
+            "xcast:audio-devices",
+            "xcast:auto-quit",
+            "xcast:hyper-key",
+            "xcast:quicklink-library",
+            "xcast:quicklink-from-tab",
+            "xcast:backup-schedule",
+            "xcast:online-calculator",
+            "xcast:dictate",
+            "xcast:generate-image",
+            "xcast:cli-providers",
+            "xcast:ai-commands",
+            "xcast:calculator-history",
+            "xcast:settings",
+            "xcast:launcher-shortcut",
+            "xcast:docker-extensions",
+            "xcast:docker-diagnostics",
+            "xcast:docker-refresh",
+            "xcast:automatic-updates",
+            "xcast:device-sessions",
+            "xcast:private-sync",
+            "xcast:sharing",
+            "xcast:saas-account",
+            "xcast:saas-teams",
+            "xcast:saas-billing",
+            "xcast:saas-ai",
+            "xcast:saas-ai-new",
+            "xcast:oauth-accounts",
+            "xcast:fallback:google",
+            "xcast:prefpane:unknown",
+            "xcast:unknown-fallback",
+        ];
+        for pane in super::system_settings::catalog() {
+            command_ids.push(pane.id);
+        }
+        for spec in super::system_commands::catalog() {
+            command_ids.push(spec.id);
+        }
+        for preset in super::window_workflows::WindowPreset::ALL {
+            command_ids.push(preset.id());
+        }
+        for id in command_ids {
+            let icon = super::builtin_command_icon_symbol(id);
+            let svg_path = icons_dir.join(format!("{icon}.svg"));
+            assert!(
+                svg_path.is_file(),
+                "Built-in command {id} mapped to missing icon {icon} ({})",
+                svg_path.display()
+            );
+            assert!(
+                super::resolve_quicklink_icon(Some(icon)).is_some(),
+                "Built-in command {id} icon {icon} failed resolve_quicklink_icon"
+            );
+        }
+        assert_eq!(super::builtin_command_icon_symbol("xcast:settings-wifi"), "wifi-16");
+        assert_eq!(super::builtin_command_icon_symbol("xcast:settings"), "cog-16");
+        assert_eq!(super::builtin_command_icon_symbol("xcast:organize-colors"), "brush-16");
+        assert_eq!(super::builtin_command_icon_symbol("xcast:window-behavior"), "cog-16");
+        assert_eq!(super::builtin_command_icon_symbol("xcast:window-switcher"), "app-window-list-16");
+        assert_eq!(super::builtin_command_icon_symbol("xcast:dictate"), "microphone-16");
+    }
+
+    #[test]
+    fn extension_view_file_icon_paths_extracts_uninstall_app_paths() {
+        let entry = super::Entry {
+            id: "app:/Applications/Notes.app".into(),
+            kind: xcast_core::EntryKind::Application,
+            title: "Notes".into(),
+            subtitle: "Application".into(),
+            target: "/Applications/Notes.app".into(),
+        };
+        let mut view = super::p1_views::uninstall_apps_view(&[entry]);
+        view["items"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"id": "no-icon", "title": "Plain"}));
+        view["items"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"id": "empty-icon", "icon_file_path": ""}));
+        assert_eq!(
+            super::extension_view_file_icon_paths(&view),
+            vec!["/Applications/Notes.app".to_owned()]
+        );
+    }
     #[test]
     fn emoji_ai_requests_only_opted_in_finished_searches_without_matches_or_with_alternatives() {
         assert!(!super::emoji_ai_should_request(false, "thoughtful mood", false, true, false));
@@ -3072,6 +3743,40 @@ mod action_tests {
             let idx = super::launcher_action_shortcut_index(&file_actions, &ks(shortcut), false)
                 .expect(shortcut);
             assert_eq!(file_actions[idx]["id"], expected);
+        }
+
+        let uninstallable_app = xcast_core::Entry {
+            id: "app:/Applications/Demo.app".into(),
+            kind: xcast_core::EntryKind::Application,
+            title: "Demo".into(),
+            subtitle: "Application".into(),
+            target: "/Applications/Demo.app".into(),
+        };
+        let uninstallable_actions = super::search_actions(&uninstallable_app, false);
+        assert_eq!(uninstallable_actions[0]["id"], "open");
+        assert_eq!(uninstallable_actions[1]["id"], "favorite");
+        assert_eq!(uninstallable_actions[2]["id"], "preferences");
+        let idx = super::launcher_action_shortcut_index(&uninstallable_actions, &ks("ctrl-x"), false)
+            .expect("ctrl-x uninstall_app");
+        assert_eq!(uninstallable_actions[idx]["id"], "uninstall_app");
+
+        for protected_path in ["/System/Applications/Safari.app", "/Applications/XCast.app"] {
+            let protected = xcast_core::Entry {
+                id: format!("app:{protected_path}"),
+                kind: xcast_core::EntryKind::Application,
+                title: "Protected".into(),
+                subtitle: "Application".into(),
+                target: protected_path.into(),
+            };
+            let actions = super::search_actions(&protected, false);
+            assert!(
+                !actions
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|a| a["id"] == "uninstall_app"),
+                "protected app must not expose uninstall_app: {protected_path}"
+            );
         }
     }
 
@@ -3913,12 +4618,14 @@ mod action_tests {
             WindowSettings {
                 pop_to_root_policy: PopToRootPolicy::After5Minutes,
                 show_in_dock: false,
+                compact_mode: false,
             }
         );
 
         let updated = WindowSettings {
             pop_to_root_policy: PopToRootPolicy::After1Minute,
             show_in_dock: true,
+            compact_mode: true,
         };
         save_window_settings(&path, updated).unwrap();
         assert_eq!(load_window_settings(&path), updated);
@@ -3929,6 +4636,7 @@ mod action_tests {
             WindowSettings {
                 pop_to_root_policy: PopToRootPolicy::Immediate,
                 show_in_dock: true,
+                compact_mode: true,
             }
         );
 
@@ -3938,8 +4646,22 @@ mod action_tests {
             WindowSettings {
                 pop_to_root_policy: PopToRootPolicy::After5Minutes,
                 show_in_dock: false,
+                compact_mode: false,
             }
         );
+
+        assert_eq!(super::compact_launcher_height(true, false, true, true, false, false), 68.0);
+        assert_eq!(super::compact_launcher_height(true, true, true, true, false, false), 520.0);
+        assert_eq!(super::compact_launcher_height(true, false, true, false, false, false), 520.0);
+        assert_eq!(super::compact_launcher_height(true, false, true, true, true, false), 520.0);
+        assert_eq!(super::compact_launcher_height(true, false, true, true, false, true), 520.0);
+        assert_eq!(super::compact_launcher_height(false, false, true, true, false, false), 520.0);
+
+        assert_eq!(super::next_inline_arg_focus(None, 3, false), Some(0));
+        assert_eq!(super::next_inline_arg_focus(Some(0), 3, false), Some(1));
+        assert_eq!(super::next_inline_arg_focus(Some(2), 3, false), None);
+        assert_eq!(super::next_inline_arg_focus(None, 3, true), Some(2));
+        assert_eq!(super::next_inline_arg_focus(Some(0), 3, true), None);
     }
 
     #[test]
@@ -4016,6 +4738,51 @@ mod action_tests {
         );
         assert!(title_hosted.chars().count() <= 24);
         assert!(tip_hosted.contains("120 / 1000 credits used"));
+    }
+
+    #[test]
+    fn schedule_menubar_settings_and_formatter_work_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("schedule-menubar.json");
+        assert!(!super::load_schedule_menubar_enabled_from(&path));
+        super::save_schedule_menubar_enabled_to(&path, true).unwrap();
+        assert!(super::load_schedule_menubar_enabled_from(&path));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        super::save_schedule_menubar_enabled_to(&path, false).unwrap();
+        assert!(!super::load_schedule_menubar_enabled_from(&path));
+
+        let now = super::parse_iso8601_unix("2026-12-05T10:00:00Z").unwrap();
+        assert_eq!(
+            super::parse_iso8601_unix("2026-12-05T02:00:00-08:00").unwrap(),
+            now
+        );
+        let (empty_title, _, empty_join) = super::format_schedule_menubar(&[], now);
+        assert_eq!(empty_title, "Schedule");
+        assert!(empty_join.is_none());
+
+        let events = vec![super::native_apple::CalendarEventRecord {
+            id: "ev-1".into(),
+            title: "Design Review".into(),
+            start: "2026-12-05T10:15:00Z".into(),
+            end: "2026-12-05T10:45:00Z".into(),
+            calendar: "Work".into(),
+            location: String::new(),
+            notes: String::new(),
+            meeting_url: "https://meet.google.com/abc-defg-hij".into(),
+        }];
+        let (title, tip, join) = super::format_schedule_menubar(&events, now);
+        assert!(title.starts_with("In 15m · Design"));
+        assert!(tip.contains("Design Review"));
+        assert_eq!(join.as_deref(), Some("https://meet.google.com/abc-defg-hij"));
+
+        let now_during = super::parse_iso8601_unix("2026-12-05T10:25:00Z").unwrap();
+        let (live_title, _, _) = super::format_schedule_menubar(&events, now_during);
+        assert!(live_title.starts_with("Now (20m)"));
     }
 }
 
@@ -4450,6 +5217,15 @@ struct EmojiSnippetReturn {
     status: Option<String>,
 }
 
+struct InlineArgsSession {
+    entry_id: String,
+    entry_kind: EntryKind,
+    fields: Vec<Argument>,
+    inputs: Vec<Entity<TextInput>>,
+    focused_index: Option<usize>,
+    pending_focus: Option<Option<usize>>,
+}
+
 struct Launcher {
     pending_layout: Option<theme::Layout>,
     ai_command_draft: Option<ai_views::CommandDraft>,
@@ -4501,6 +5277,8 @@ struct Launcher {
     action_selection: usize,
     action_panel_open: bool,
     app_action_pending: bool,
+    uninstall_review: Option<(app_uninstall::UninstallPlan, bool)>,
+    uninstall_pending: bool,
     emoji_preferences: xcast_core::emoji_symbols::EmojiPreferences,
     emoji_preferences_error: Option<String>,
     emoji_menu: Option<EmojiMenu>,
@@ -4528,6 +5306,8 @@ struct Launcher {
     file_generation: Arc<std::sync::atomic::AtomicU64>,
     file_preview: file_actions::Preview,
     file_browse_dir: Option<PathBuf>,
+    file_search_scope: file_search::SearchScope,
+    file_buffer: Vec<PathBuf>,
     file_sort: file_search::SortOrder,
     file_query: String,
     file_pending_select: Option<String>,
@@ -4547,6 +5327,7 @@ struct Launcher {
     text_expander: text_expansion::Expander,
     keep_awake: keep_awake::KeepAwake,
     window_undo: Arc<Mutex<window_workflows::WindowUndoHistory>>,
+    window_cycle: Arc<Mutex<window_workflows::WindowCycleState>>,
     window_gaps: window_workflows::WindowGaps,
     notes_window: Option<gpui::WindowHandle<notes_window::NotesWindow>>,
     notes_revision: Arc<std::sync::atomic::AtomicU64>,
@@ -4569,6 +5350,11 @@ struct Launcher {
     pop_to_root_policy: PopToRootPolicy,
     pop_to_root_suspended: bool,
     show_in_dock: bool,
+    compact_mode: bool,
+    compact_expanded: bool,
+    compact_height_active: bool,
+    inline_args: Option<InlineArgsSession>,
+    pending_main_input_focus: bool,
     window_was_active: bool,
     inactive_since: Option<std::time::Instant>,
     launch_at_login: bool,
@@ -4585,11 +5371,26 @@ struct Launcher {
     translator_input: String,
     translator_result: String,
     dictation_preview: String,
+    dictation_stream: Option<native_apple::StreamingDictationHandle>,
+    dictation_target_pid: Option<u32>,
+    quick_ai_mentions_catalog: Vec<ai_workspace::MentionCandidate>,
+    quick_ai_mentions_selection: usize,
+    quick_ai_mentions_dismissed_at: Option<usize>,
+    community_preview_from_catalog: bool,
+    community_catalog_cache: Vec<extension_community::CommunityExtensionSummary>,
     last_generated_image_path: Option<String>,
     clipboard_ocr_pending: bool,
+    clipboard_ocr_attempted: HashSet<String>,
     ai_commands_cache: Vec<xcast_core::ai_commands::AiCommand>,
     ai_usage_menubar_enabled: bool,
     ai_usage_tray: Option<TrayIcon>,
+    schedule_menubar_enabled: bool,
+    schedule_tray: Option<TrayIcon>,
+    schedule_menubar_events: Vec<native_apple::CalendarEventRecord>,
+    schedule_menubar_last_check: std::time::Instant,
+    schedule_menubar_inflight: Arc<AtomicBool>,
+    schedule_menubar_join_url: Option<String>,
+    reminders_include_completed: bool,
     main_window: Option<gpui::WindowHandle<Launcher>>,
     settings_window: Option<gpui::WindowHandle<settings_window::SettingsWindow>>,
 }
@@ -4635,6 +5436,10 @@ enum HostForm {
     Translator,
     CreateContact,
     CreateEvent,
+    CreateReminder,
+    ShortcutInput(String),
+    AddColor,
+    RenameColor(String),
     DefineWord,
     HyperKey,
     AutoQuitAdd,
@@ -4643,6 +5448,7 @@ enum HostForm {
     OnlineCalculator,
     Dictation,
     ImageGeneration,
+    CommunityGithubUrl,
     McpOAuth {
         server_name: String,
         pkce: mcp::McpOAuthPkce,
@@ -4720,6 +5526,8 @@ enum ClipboardAction {
     EditItem,
     AskAi,
     Ocr,
+    CopyOcrText,
+    Transform(xcast_core::TextTransform),
     Pin,
     Delete,
     DeleteUnpinned,
@@ -4738,6 +5546,9 @@ impl Drop for Launcher {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if self.focus_owns_keep_awake {
             self.keep_awake.stop();
+        }
+        if let Some(handle) = self.dictation_stream.take() {
+            handle.cancel();
         }
         let _ = std::fs::remove_dir_all(&self.image_cache_dir);
     }
@@ -4760,8 +5571,23 @@ fn expand_home_path(raw: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(trimmed))
 }
 
+#[cfg(test)]
 fn file_search_actions(entry: &Entry, browsing: bool) -> serde_json::Value {
-    let is_dir = Path::new(&entry.target).is_dir();
+    file_search_actions_with_buffer(entry, browsing, 0, false)
+}
+
+fn file_search_actions_with_buffer(
+    entry: &Entry,
+    browsing: bool,
+    buffer_count: usize,
+    is_buffered: bool,
+) -> serde_json::Value {
+    let target_path = Path::new(&entry.target);
+    let is_dir = target_path.is_dir();
+    let is_zip = target_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
     let mut actions = vec![
         serde_json::json!({"id":"open", "title":crate::i18n::text("Open File"), "shortcut":{"modifiers":[],"key":"enter"}}),
         serde_json::json!({"id":"reveal", "title":crate::i18n::text("Show in Finder"), "shortcut":{"modifiers":["cmd"],"key":"enter"}}),
@@ -4769,6 +5595,33 @@ fn file_search_actions(entry: &Entry, browsing: bool) -> serde_json::Value {
     ];
     if is_dir {
         actions.push(serde_json::json!({"id":"browse_folder", "title":crate::i18n::text("Browse Folder")}));
+    }
+    let compress_title = if buffer_count > 0 {
+        format!("{} ({buffer_count})", crate::i18n::text("Compress (.zip)"))
+    } else {
+        crate::i18n::text("Compress (.zip)")
+    };
+    let move_title = if buffer_count > 0 {
+        format!("{} ({buffer_count})", crate::i18n::text("Move to Folder…"))
+    } else {
+        crate::i18n::text("Move to Folder…")
+    };
+    let copy_title = if buffer_count > 0 {
+        format!("{} ({buffer_count})", crate::i18n::text("Copy to Folder…"))
+    } else {
+        crate::i18n::text("Copy to Folder…")
+    };
+    actions.extend([
+        serde_json::json!({"id":"toggle_buffer", "title":crate::i18n::text(if is_buffered { "Remove from Multi-File Buffer" } else { "Add to Multi-File Buffer" }), "shortcut":{"modifiers":["cmd","shift"],"key":"b"}}),
+        serde_json::json!({"id":"compress_zip", "title":compress_title}),
+        serde_json::json!({"id":"move_to_folder", "title":move_title}),
+        serde_json::json!({"id":"copy_to_folder", "title":copy_title}),
+    ]);
+    if is_zip {
+        actions.push(serde_json::json!({"id":"extract_zip", "title":crate::i18n::text("Extract (.zip)")}));
+    }
+    if buffer_count > 0 {
+        actions.push(serde_json::json!({"id":"clear_buffer", "title":crate::i18n::text("Clear Multi-File Buffer")}));
     }
     actions.extend([
         serde_json::json!({"id":"share_file", "title":crate::i18n::text("Share File…")}),
@@ -4782,8 +5635,9 @@ fn file_search_actions(entry: &Entry, browsing: bool) -> serde_json::Value {
         actions.push(serde_json::json!({"id":"ask_ai_file", "title":crate::i18n::text("Ask AI About File")}));
     }
     actions.push(serde_json::json!({"id":"trash_file", "title":crate::i18n::text("Move to Trash"), "style":"destructive", "shortcut":{"modifiers":["ctrl"],"key":"x"}}));
+    actions.push(serde_json::json!({"id":"toggle_scope", "title":crate::i18n::text("Toggle Search Scope"), "section_title":crate::i18n::text("Navigation"), "shortcut":{"modifiers":["cmd","shift"],"key":"s"}}));
     if browsing {
-        actions.push(serde_json::json!({"id":"browse_parent", "title":crate::i18n::text("Go to Parent Folder"), "section_title":crate::i18n::text("Navigation")}));
+        actions.push(serde_json::json!({"id":"browse_parent", "title":crate::i18n::text("Go to Parent Folder")}));
         actions.push(serde_json::json!({"id":"exit_browse", "title":crate::i18n::text("Return to Spotlight Search")}));
     }
     actions.extend([
@@ -4816,6 +5670,14 @@ fn search_actions(entry: &Entry, favorite: bool) -> serde_json::Value {
         actions.push(serde_json::json!({"id":"force_quit_app", "title":crate::i18n::text("Force Quit Application"), "style":"destructive"}));
         actions.push(serde_json::json!({"id":"hide_other_apps", "title":crate::i18n::text("Hide Other Applications")}));
         actions.push(serde_json::json!({"id":"copy_bundle_id", "title":crate::i18n::text("Copy Bundle ID")}));
+        if app_uninstall::is_uninstallable_path(Path::new(&entry.target)) {
+            actions.push(serde_json::json!({
+                "id":"uninstall_app",
+                "title":crate::i18n::text("Uninstall Application"),
+                "style":"destructive",
+                "shortcut":{"modifiers":["ctrl"],"key":"x"}
+            }));
+        }
     }
     if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note) {
         actions.push(serde_json::json!({"id":"edit", "title":crate::i18n::text("Edit"), "shortcut":{"modifiers":["cmd"],"key":"e"}}));
@@ -4846,7 +5708,18 @@ impl Launcher {
             Mode::FileSearch => self
                 .entries
                 .get(self.selected)
-                .map(|entry| file_search_actions(entry, self.file_browse_dir.is_some()))
+                .map(|entry| {
+                    let buffered = self
+                        .file_buffer
+                        .iter()
+                        .any(|p| p.to_string_lossy() == entry.target);
+                    file_search_actions_with_buffer(
+                        entry,
+                        self.file_browse_dir.is_some(),
+                        self.file_buffer.len(),
+                        buffered,
+                    )
+                })
                 .unwrap_or_else(|| serde_json::json!([])),
             Mode::Search => self
                 .entries
@@ -4882,7 +5755,19 @@ impl Launcher {
                         actions.push(serde_json::json!({"id":"ask_ai", "title":crate::i18n::text("Ask AI About Clipboard Item")}));
                     }
                     if item.is_image() {
+                        if item.ocr_text.as_deref().is_some_and(|s| !s.trim().is_empty()) {
+                            actions.push(serde_json::json!({"id":"copy_ocr_text", "title":crate::i18n::text("Copy Extracted Text")}));
+                        }
                         actions.push(serde_json::json!({"id":"ocr", "title":crate::i18n::text("Extract Text / QR (OCR)")}));
+                    }
+                    if clipboard::plain_text_for_item(item).is_ok() {
+                        actions.extend([
+                            serde_json::json!({"id":"transform_uppercase", "title":crate::i18n::text("Uppercase"), "section_title":crate::i18n::text("Transform Text")}),
+                            serde_json::json!({"id":"transform_lowercase", "title":crate::i18n::text("Lowercase")}),
+                            serde_json::json!({"id":"transform_titlecase", "title":crate::i18n::text("Title Case")}),
+                            serde_json::json!({"id":"transform_trim", "title":crate::i18n::text("Trim")}),
+                            serde_json::json!({"id":"transform_pretty_json", "title":crate::i18n::text("Pretty-Print JSON")}),
+                        ]);
                     }
                     actions.push(serde_json::json!({"id":"delete", "title":crate::i18n::text("Delete Item"), "style":"destructive", "shortcut":{"modifiers":["cmd"],"key":"d"}}));
                 }
@@ -5076,6 +5961,7 @@ impl Launcher {
             if !keep_waiting { break; }
         }).detach();
     }
+
 
     fn copy_emoji_section(&mut self, cx: &mut Context<Self>) -> Result<()> {
         if self.emoji_loading_selected() { return Ok(()); }
@@ -5377,6 +6263,7 @@ impl Launcher {
         }).detach();
     }
 
+
     fn duplicate_file_action(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.status = Some(i18n::text("Duplicating…"));
         cx.spawn(async move |this, cx| {
@@ -5526,6 +6413,12 @@ impl Launcher {
                 "edit_item" => ClipboardAction::EditItem,
                 "ask_ai" => ClipboardAction::AskAi,
                 "ocr" => ClipboardAction::Ocr,
+                "copy_ocr_text" => ClipboardAction::CopyOcrText,
+                "transform_uppercase" => ClipboardAction::Transform(xcast_core::TextTransform::Uppercase),
+                "transform_lowercase" => ClipboardAction::Transform(xcast_core::TextTransform::Lowercase),
+                "transform_titlecase" => ClipboardAction::Transform(xcast_core::TextTransform::TitleCase),
+                "transform_trim" => ClipboardAction::Transform(xcast_core::TextTransform::Trim),
+                "transform_pretty_json" => ClipboardAction::Transform(xcast_core::TextTransform::PrettyJson),
                 "pin" => ClipboardAction::Pin,
                 "delete" => ClipboardAction::Delete,
                 "delete_unpinned" => ClipboardAction::DeleteUnpinned,
@@ -5618,6 +6511,31 @@ impl Launcher {
                 self.file_query.clear();
                 self.input.update(cx, |input, cx| input.set_text("", cx));
                 self.request_files(String::new(), cx);
+            }
+            "toggle_scope" if matches!(self.mode, Mode::FileSearch) => {
+                self.toggle_file_search_scope(cx);
+            }
+            "toggle_buffer" if matches!(self.mode, Mode::FileSearch) => {
+                self.toggle_file_buffer_selected(cx);
+            }
+            "clear_buffer" if matches!(self.mode, Mode::FileSearch) => {
+                self.file_buffer.clear();
+                self.status = Some(i18n::text("Cleared multi-file buffer"));
+            }
+            "compress_zip" if matches!(self.mode, Mode::FileSearch) => {
+                let targets = self.file_action_targets(&entry);
+                self.run_file_compress_zip(targets, cx);
+            }
+            "extract_zip" if matches!(self.mode, Mode::FileSearch) => {
+                self.run_file_extract_zip(PathBuf::from(&entry.target), cx);
+            }
+            "move_to_folder" if matches!(self.mode, Mode::FileSearch) => {
+                let targets = self.file_action_targets(&entry);
+                self.prompt_file_transfer(targets, true, cx);
+            }
+            "copy_to_folder" if matches!(self.mode, Mode::FileSearch) => {
+                let targets = self.file_action_targets(&entry);
+                self.prompt_file_transfer(targets, false, cx);
             }
             "file_sort_relevance" | "file_sort_name" | "file_sort_modified" if matches!(self.mode, Mode::FileSearch) => {
                 let sort = match id {
@@ -5857,6 +6775,9 @@ impl Launcher {
                     });
                 })
                 .detach();
+            }
+            "uninstall_app" => {
+                self.begin_uninstall_review(PathBuf::from(&entry.target), false, cx);
             }
             "preferences" => self.open_command_preferences(entry, cx),
             "edit" => self.begin_edit(cx),
@@ -6107,6 +7028,45 @@ impl Launcher {
             && !event.keystroke.modifiers.control
             && !event.keystroke.modifiers.alt
         {
+            if let Some((at_offset, matches)) = self.quick_ai_active_mentions(cx) {
+                match event.keystroke.key.as_str() {
+                    "up" => {
+                        let count = matches.len();
+                        if count > 0 {
+                            self.quick_ai_mentions_selection =
+                                (self.quick_ai_mentions_selection + count - 1) % count;
+                        }
+                        cx.notify();
+                        return;
+                    }
+                    "down" => {
+                        let count = matches.len();
+                        if count > 0 {
+                            self.quick_ai_mentions_selection =
+                                (self.quick_ai_mentions_selection + 1) % count;
+                        }
+                        cx.notify();
+                        return;
+                    }
+                    "tab" | "enter" if !event.keystroke.modifiers.shift => {
+                        let idx = self
+                            .quick_ai_mentions_selection
+                            .min(matches.len().saturating_sub(1));
+                        if let Some(chosen) = matches.get(idx) {
+                            let slug = chosen.slug.clone();
+                            self.accept_quick_ai_mention(at_offset, &slug, cx);
+                            cx.notify();
+                            return;
+                        }
+                    }
+                    "escape" => {
+                        self.quick_ai_mentions_dismissed_at = Some(at_offset);
+                        cx.notify();
+                        return;
+                    }
+                    _ => {}
+                }
+            }
             if let Mode::ExtensionView { view, .. } = &self.mode {
                 let controls = accessibility::view_controls(view, self.selected);
                 let position = controls
@@ -6245,6 +7205,21 @@ impl Launcher {
                 return;
             }
             match event.keystroke.key.as_str() {
+                "s" if matches!(self.mode, Mode::FileSearch) && event.keystroke.modifiers.shift => {
+                    self.toggle_file_search_scope(cx);
+                    cx.notify();
+                    return;
+                }
+                "b" if matches!(self.mode, Mode::FileSearch) && event.keystroke.modifiers.shift => {
+                    self.toggle_file_buffer_selected(cx);
+                    cx.notify();
+                    return;
+                }
+                "up" if matches!(self.mode, Mode::FileSearch) && self.file_browse_dir.is_some() => {
+                    self.navigate_file_browse_parent(cx);
+                    cx.notify();
+                    return;
+                }
                 "enter" if matches!(self.mode, Mode::FileSearch) => {
                     if let Some(entry) = self.entries.get(self.selected) {
                         self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Reveal, cx);
@@ -6466,6 +7441,36 @@ impl Launcher {
             {
                 self.open_form_date_picker(cx);
             }
+            "right"
+                if matches!(self.mode, Mode::FileSearch)
+                    && !event.keystroke.modifiers.platform
+                    && !event.keystroke.modifiers.alt
+                    && !event.keystroke.modifiers.control
+                    && !event.keystroke.modifiers.shift
+                    && self.input.read(cx).text().is_empty() =>
+            {
+                self.enter_selected_file_directory(cx);
+            }
+            "left"
+                if matches!(self.mode, Mode::FileSearch)
+                    && !event.keystroke.modifiers.platform
+                    && !event.keystroke.modifiers.alt
+                    && !event.keystroke.modifiers.control
+                    && !event.keystroke.modifiers.shift
+                    && self.input.read(cx).text().is_empty()
+                    && self.file_browse_dir.is_some() =>
+            {
+                self.navigate_file_browse_parent(cx);
+            }
+            "tab"
+                if matches!(self.mode, Mode::FileSearch)
+                    && !event.keystroke.modifiers.shift
+                    && !event.keystroke.modifiers.platform
+                    && !event.keystroke.modifiers.alt
+                    && !event.keystroke.modifiers.control =>
+            {
+                self.enter_selected_file_directory(cx);
+            }
             "left" | "right" if matches!(self.mode, Mode::EmojiSearch) && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control && !event.keystroke.modifiers.shift => {
                 self.emoji_move_selection(&event.keystroke.key);
             }
@@ -6484,6 +7489,13 @@ impl Launcher {
                 ) =>
             {
                 let down = list_nav_direction(&event.keystroke) == Some("down");
+                if matches!(self.mode, Mode::Search) && down && self.is_compact_collapsed() {
+                    self.compact_expanded = true;
+                    self.selected = 0;
+                    self.sync_inline_args(cx);
+                    cx.notify();
+                    return;
+                }
                 let previous_selection = self.selected;
                 let count = match &self.mode {
                     Mode::ExtensionView { view, .. } => {
@@ -6528,6 +7540,9 @@ impl Launcher {
                 self.show_selected_form_field(cx);
                 self.notify_form_focus();
                 if self.selected != previous_selection {
+                    if matches!(self.mode, Mode::Search) {
+                        self.sync_inline_args(cx);
+                    }
                     self.notify_item_selection();
                     self.refresh_file_inspector(cx);
                 } else if down {
@@ -6536,6 +7551,17 @@ impl Launcher {
                             self.request_load_more();
                         }
                     }
+                }
+            }
+            "tab" if matches!(self.mode, Mode::Search) && self.inline_args.is_some() => {
+                if let Some(session) = self.inline_args.as_mut() {
+                    let next = next_inline_arg_focus(
+                        session.focused_index,
+                        session.inputs.len(),
+                        event.keystroke.modifiers.shift,
+                    );
+                    session.focused_index = next;
+                    session.pending_focus = Some(next);
                 }
             }
             "tab" if matches!(self.mode, Mode::Search)
@@ -7170,6 +8196,7 @@ impl Launcher {
         }).detach();
     }
 
+
     fn docker_runtime_list(&mut self, cx: &mut Context<Self>) -> Result<()> {
         let runtimes = remote_extensions::runtimes()?;
         let overridden = remote_extensions::environment_override();
@@ -7438,11 +8465,12 @@ impl Launcher {
         plain: bool,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        if plain {
-            clipboard::write_item_plain(item)?;
+        let plain_text = if plain {
+            Some(clipboard::plain_text_for_item(item)?)
         } else {
             clipboard::write_item(item)?;
-        }
+            None
+        };
         // Let the main run loop finish hiding before automation sends keys.
         // Waiting for osascript here can deliver Command+V into our search input.
         cx.hide();
@@ -7451,7 +8479,13 @@ impl Launcher {
             Timer::after(Duration::from_millis(50)).await;
             let result = cx
                 .background_executor()
-                .spawn(async { clipboard::paste() })
+                .spawn(async move {
+                    if let Some(text) = plain_text {
+                        clipboard::paste_plain_text(&text)
+                    } else {
+                        clipboard::paste()
+                    }
+                })
                 .await;
             let _ = this.update(cx, |launcher, cx| {
                 launcher.status = Some(match result {
@@ -7463,6 +8497,46 @@ impl Launcher {
         })
         .detach();
         Ok(())
+    }
+
+    fn spawn_background_clipboard_ocr(&mut self, cx: &mut Context<Self>) {
+        let Ok(recent) = self.store.clipboard_history("", 25) else {
+            return;
+        };
+        let mut spawned = 0usize;
+        for item in recent {
+            if spawned >= 2 {
+                break;
+            }
+            if item.ocr_text.is_some() || self.clipboard_ocr_attempted.contains(&item.id) {
+                continue;
+            }
+            let Some(path_str) = item.image_path.clone() else {
+                continue;
+            };
+            let item_id = item.id.clone();
+            self.clipboard_ocr_attempted.insert(item_id.clone());
+            spawned += 1;
+            cx.spawn(async move |this, cx| {
+                let res = cx
+                    .background_executor()
+                    .spawn(async move {
+                        clipboard::run_ocr_for_clipboard_image(Path::new(&path_str))
+                    })
+                    .await;
+                let _ = this.update(cx, |launcher, cx| {
+                    if let Ok(ocr_text) = res {
+                        let _ = launcher.store.set_clipboard_ocr_text(&item_id, &ocr_text);
+                        if matches!(launcher.mode, Mode::ClipboardHistory) {
+                            let q = launcher.clipboard_query.clone();
+                            let _ = launcher.refresh_clipboard(&q);
+                            cx.notify();
+                        }
+                    }
+                });
+            })
+            .detach();
+        }
     }
 
     fn edit_clipboard_item(&mut self, item: &xcast_core::ClipboardItem, cx: &mut Context<Self>) {
@@ -7604,6 +8678,9 @@ impl Launcher {
             }
             ClipboardAction::CaptureCurrent => {
                 let captured = clipboard::capture_once(&default_db_path())?;
+                if captured {
+                    self.spawn_background_clipboard_ocr(cx);
+                }
                 self.status = Some(crate::i18n::text(if captured {
                     "Captured current clipboard item locally"
                 } else {
@@ -7628,6 +8705,7 @@ impl Launcher {
             }
             ClipboardAction::Clear => {
                 self.store.clear_clipboard_history()?;
+                clipboard::prune_orphan_clipboard_images(&self.store);
                 self.clipboard_queue.clear();
                 self.clipboard_confirm_clear = false;
                 self.status =
@@ -7639,6 +8717,7 @@ impl Launcher {
             }
             ClipboardAction::DeleteUnpinned => {
                 let deleted = self.store.delete_unpinned_clipboard_history()?;
+                clipboard::prune_orphan_clipboard_images(&self.store);
                 self.clipboard_confirm_clear_unpinned = false;
                 let remaining: std::collections::HashSet<String> = self
                     .store
@@ -7711,39 +8790,79 @@ impl Launcher {
                         self.ask_ai_clipboard_item(&item, cx)?;
                         return Ok(());
                     }
-                    ClipboardAction::Ocr => {
-                        let b64 = item
-                            .png_base64
+                    ClipboardAction::CopyOcrText => {
+                        let extracted = item
+                            .ocr_text
                             .as_deref()
-                            .context("Select an image clipboard item for OCR")?;
-                        use base64::Engine as _;
-                        let bytes = base64::engine::general_purpose::STANDARD
-                            .decode(b64)
-                            .context("Invalid PNG clipboard payload")?;
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .context("No extracted OCR text on this image")?
+                            .to_owned();
+                        self.copy_text_to_clipboard(extracted, "Copied extracted OCR text", cx);
+                        return Ok(());
+                    }
+                    ClipboardAction::Transform(kind) => {
+                        let source = clipboard::plain_text_for_item(&item)?;
+                        let transformed = xcast_core::transform_clipboard_text(&source, kind)?;
+                        self.store.update_clipboard_item(
+                            &item.id,
+                            item.title.as_deref(),
+                            Some(&transformed),
+                        )?;
+                        clipboard::write_plain_text(&transformed)?;
+                        let msg = i18n::text("Transformed and copied text");
+                        self.status = Some(msg.clone());
+                        self.show_notification(
+                            serde_json::json!({"type": "hud", "title": msg}),
+                            cx,
+                        );
+                    }
+                    ClipboardAction::Ocr => {
+                        if !item.is_image() {
+                            bail!("Select an image clipboard item for OCR");
+                        }
                         if self.clipboard_ocr_pending {
                             self.status = Some(i18n::text("OCR is already running…"));
                             return Ok(());
                         }
+                        let image_path = item.image_path.clone();
+                        let b64 = item.png_base64.clone();
+                        let item_id = item.id.clone();
                         self.clipboard_ocr_pending = true;
                         self.status = Some(i18n::text("Extracting text & QR codes…"));
                         cx.notify();
                         cx.spawn(async move |this, cx| {
                             let res = cx
                                 .background_executor()
-                                .spawn(async move { screenshots::ocr_temp_png_bytes(&bytes) })
+                                .spawn(async move {
+                                    if let Some(path) = image_path {
+                                        return clipboard::run_ocr_for_clipboard_image(Path::new(&path));
+                                    }
+                                    let encoded = b64.context("Image payload missing for OCR")?;
+                                    use base64::Engine as _;
+                                    let bytes = base64::engine::general_purpose::STANDARD
+                                        .decode(encoded)
+                                        .context("Invalid PNG clipboard payload")?;
+                                    let ocr = screenshots::ocr_temp_png_bytes(&bytes)?;
+                                    let mut parts = Vec::new();
+                                    if !ocr.text.trim().is_empty() {
+                                        parts.push(ocr.text.trim().to_owned());
+                                    }
+                                    if !ocr.barcodes.is_empty() {
+                                        parts.push(ocr.barcodes.join("\n"));
+                                    }
+                                    Ok::<String, anyhow::Error>(parts.join("\n"))
+                                })
                                 .await;
                             let _ = this.update(cx, |launcher, cx| {
                                 launcher.clipboard_ocr_pending = false;
                                 match res {
-                                    Ok(ocr) => {
-                                        let mut parts = Vec::new();
-                                        if !ocr.text.trim().is_empty() {
-                                            parts.push(ocr.text.trim().to_owned());
+                                    Ok(combined) => {
+                                        let _ = launcher.store.set_clipboard_ocr_text(&item_id, &combined);
+                                        if matches!(launcher.mode, Mode::ClipboardHistory) {
+                                            let q = launcher.clipboard_query.clone();
+                                            let _ = launcher.refresh_clipboard(&q);
                                         }
-                                        if !ocr.barcodes.is_empty() {
-                                            parts.push(ocr.barcodes.join("\n"));
-                                        }
-                                        let combined = parts.join("\n");
                                         if combined.is_empty() {
                                             launcher.status = Some(i18n::text("No text or QR code recognized in image"));
                                         } else {
@@ -7761,6 +8880,7 @@ impl Launcher {
                     ClipboardAction::Pin => self.store.pin_clipboard(&item.id, !item.pinned)?,
                     ClipboardAction::Delete => {
                         self.store.delete_clipboard(&item.id)?;
+                        clipboard::prune_orphan_clipboard_images(&self.store);
                         self.clipboard_queue.retain(|id| id != &item.id);
                     }
                     _ => unreachable!(),
@@ -8004,18 +9124,40 @@ impl Launcher {
         );
         let search_pool = self.ai_history.search_sources(Some(&id));
         let tool_log = Arc::new(Mutex::new(Vec::<mcp::ToolCallRecord>::new()));
+        let system_instructions = ai_chat_window::inject_mentioned_skills(
+            workspace.system_instructions,
+            &prompt,
+            &skills,
+        );
+        let base_mcp_tools = if chat.tools {
+            workspace.active_mcp_tools
+        } else {
+            Vec::new()
+        };
+        let mcp_tools = ai_chat_window::merge_mentioned_mcp_tools(
+            base_mcp_tools,
+            &prompt,
+            &servers,
+            &approvals,
+        );
+        let (host_tools, host_tool_executor) =
+            ai_chat_window::build_desktop_host_tools_for_prompt(
+                false,
+                false,
+                false,
+                chat.tools,
+                &prompt,
+            );
         let options = core_ai::RunOptions {
             reasoning_effort: core_ai::ReasoningEffort::parse_str(&chat.reasoning_effort),
             compacted_summary: (!chat.compacted_summary.trim().is_empty())
                 .then(|| chat.compacted_summary.clone()),
             search_pool,
-            system_instructions: workspace.system_instructions,
+            system_instructions,
             allow_web_fetch: chat.tools && workspace.allow_web_fetch,
-            mcp_tools: if chat.tools {
-                workspace.active_mcp_tools
-            } else {
-                Vec::new()
-            },
+            mcp_tools,
+            host_tools,
+            host_tool_executor,
             tool_log: Some(tool_log.clone()),
             ..core_ai::RunOptions::default()
         };
@@ -8126,7 +9268,11 @@ impl Launcher {
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let result = if let Some(dir) = &browse_dir {
-                    file_search::list_directory(dir, &query, sort)
+                    if sort == file_search::SortOrder::Relevance {
+                        file_search::list_directory_entries(dir, &query)
+                    } else {
+                        file_search::list_directory(dir, &query, sort)
+                    }
                 } else if recent_mode {
                     file_search::recent(guard, generation).map(|mut items| {
                         if sort != file_search::SortOrder::Relevance {
@@ -8192,6 +9338,221 @@ impl Launcher {
                 }
             }
         }).detach();
+    }
+
+    fn enter_selected_file_directory(&mut self, cx: &mut Context<Self>) {
+        let Some(entry) = self.entries.get(self.selected) else {
+            return;
+        };
+        let target = PathBuf::from(&entry.target);
+        if target.is_dir() {
+            self.file_browse_dir = Some(target);
+            self.file_query.clear();
+            self.input.update(cx, |input, cx| input.set_text("", cx));
+            self.request_files(String::new(), cx);
+        }
+    }
+
+    fn navigate_file_browse_parent(&mut self, cx: &mut Context<Self>) {
+        if let Some(dir) = self.file_browse_dir.take() {
+            let parent = dir
+                .parent()
+                .filter(|p| *p != dir.as_path())
+                .map(Path::to_path_buf);
+            self.file_browse_dir = parent;
+            self.file_query.clear();
+            self.input.update(cx, |input, cx| input.set_text("", cx));
+            self.request_files(String::new(), cx);
+        }
+    }
+
+    pub(crate) fn set_file_search_scope(
+        &mut self,
+        scope: file_search::SearchScope,
+    ) -> Result<()> {
+        file_search::save_scope(scope)?;
+        self.file_search_scope = scope;
+        Ok(())
+    }
+
+    fn toggle_file_search_scope(&mut self, cx: &mut Context<Self>) {
+        let next = match self.file_search_scope {
+            file_search::SearchScope::ConfiguredRoots => file_search::SearchScope::EntireMac,
+            file_search::SearchScope::EntireMac => file_search::SearchScope::ConfiguredRoots,
+        };
+        match self.set_file_search_scope(next) {
+            Ok(()) => {
+                let label = i18n::text(match next {
+                    file_search::SearchScope::ConfiguredRoots => "File Search scope: Configured Folders",
+                    file_search::SearchScope::EntireMac => "File Search scope: Entire Mac",
+                });
+                self.status = Some(label.clone());
+                self.show_notification(serde_json::json!({"type": "hud", "title": label}), cx);
+                let q = self.input.read(cx).text().to_owned();
+                self.request_files(q, cx);
+            }
+            Err(err) => self.status = Some(err.to_string()),
+        }
+    }
+
+    fn toggle_file_buffer_selected(&mut self, _cx: &mut Context<Self>) {
+        let Some(entry) = self.entries.get(self.selected) else {
+            return;
+        };
+        let target = PathBuf::from(&entry.target);
+        if let Some(pos) = self.file_buffer.iter().position(|p| p == &target) {
+            self.file_buffer.remove(pos);
+            self.status = Some(format!(
+                "{} ({})",
+                i18n::text("Removed from multi-file buffer"),
+                self.file_buffer.len()
+            ));
+        } else {
+            self.file_buffer.push(target);
+            self.status = Some(format!(
+                "{} ({})",
+                i18n::text("Added to multi-file buffer"),
+                self.file_buffer.len()
+            ));
+        }
+    }
+
+    fn file_action_targets(&self, selected: &Entry) -> Vec<PathBuf> {
+        if !self.file_buffer.is_empty() {
+            self.file_buffer.clone()
+        } else {
+            vec![PathBuf::from(&selected.target)]
+        }
+    }
+
+    fn run_file_compress_zip(&mut self, targets: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.status = Some(i18n::text("Compressing to .zip…"));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { file_actions::compress_zip(&targets) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match res {
+                    Ok(archive) => {
+                        let name = archive
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("archive.zip");
+                        let msg = format!("{}: {name}", i18n::text("Created archive"));
+                        launcher.file_buffer.clear();
+                        launcher.status = Some(msg.clone());
+                        launcher.show_notification(
+                            serde_json::json!({"type": "hud", "title": msg}),
+                            cx,
+                        );
+                        if matches!(launcher.mode, Mode::FileSearch) {
+                            let q = launcher.input.read(cx).text().to_owned();
+                            launcher.request_files(q, cx);
+                        }
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn run_file_extract_zip(&mut self, archive: PathBuf, cx: &mut Context<Self>) {
+        self.status = Some(i18n::text("Extracting .zip archive…"));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { file_actions::extract_zip(&archive) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match res {
+                    Ok(dest) => {
+                        let name = dest
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("extracted");
+                        let msg = format!("{}: {name}", i18n::text("Extracted archive"));
+                        launcher.status = Some(msg.clone());
+                        launcher.show_notification(
+                            serde_json::json!({"type": "hud", "title": msg}),
+                            cx,
+                        );
+                        if matches!(launcher.mode, Mode::FileSearch) {
+                            let q = launcher.input.read(cx).text().to_owned();
+                            launcher.request_files(q, cx);
+                        }
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn prompt_file_transfer(&mut self, targets: Vec<PathBuf>, is_move: bool, cx: &mut Context<Self>) {
+        let prompt = i18n::text(if is_move {
+            "Move to Folder"
+        } else {
+            "Copy to Folder"
+        });
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(prompt.into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(dest) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |launcher, cx| {
+                launcher.status = Some(i18n::text(if is_move {
+                    "Moving items…"
+                } else {
+                    "Copying items…"
+                }));
+                cx.notify();
+            });
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    if is_move {
+                        file_actions::move_items(&targets, &dest)
+                    } else {
+                        file_actions::copy_items(&targets, &dest)
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match res {
+                    Ok(count) => {
+                        let label = i18n::text(if is_move { "Moved items" } else { "Copied items" });
+                        let msg = format!("{label}: {count}");
+                        launcher.file_buffer.clear();
+                        launcher.status = Some(msg.clone());
+                        launcher.show_notification(
+                            serde_json::json!({"type": "hud", "title": msg}),
+                            cx,
+                        );
+                        if matches!(launcher.mode, Mode::FileSearch) {
+                            let q = launcher.input.read(cx).text().to_owned();
+                            launcher.request_files(q, cx);
+                        }
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn refresh_file_inspector(&mut self, cx: &mut Context<Self>) {
@@ -8340,17 +9701,28 @@ impl Launcher {
             .iter()
             .filter(|entry| matches!(entry.kind, EntryKind::Application | EntryKind::File))
             .map(|entry| entry.target.clone())
-            .filter(|path| !self.entry_icons.contains_key(path))
-            .filter(|path| !self.entry_icon_pending.contains(path))
-            .collect::<Vec<_>>();
-        if paths.is_empty() { return; }
-        self.entry_icon_pending.extend(paths.iter().cloned());
+            .collect();
+        self.request_file_icons(paths, cx);
+    }
+
+    fn request_file_icons(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        let mut queue = Vec::new();
+        for path in paths {
+            if !self.entry_icons.contains_key(&path) && self.entry_icon_pending.insert(path.clone()) {
+                queue.push(path);
+            }
+        }
+        if queue.is_empty() {
+            return;
+        }
         // NSWorkspace can be slow on first use; never resolve icons on the render thread.
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            for path in paths {
+            for path in queue {
                 let icon = resolve_file_icon(&path);
-                if tx.send((path, icon)).is_err() { break; }
+                if tx.send((path, icon)).is_err() {
+                    break;
+                }
             }
         });
         cx.spawn(async move |this, cx| loop {
@@ -8381,6 +9753,7 @@ impl Launcher {
             Timer::after(Duration::from_millis(30)).await;
         }).detach();
     }
+
 
     fn request_remote_image(&mut self, source: String, cx: &mut Context<Self>) {
         if self.image_paths.contains_key(&source)
@@ -9028,6 +10401,7 @@ impl Launcher {
         }).detach();
     }
 
+
     fn mutate_store_package(
         &mut self,
         action: String,
@@ -9125,6 +10499,7 @@ impl Launcher {
         }).detach();
     }
 
+
     fn add_local_extension(&mut self, cx: &mut Context<Self>) {
         if self.store_registration_pending {
             self.status = Some(crate::i18n::text("An extension operation is in progress…"));
@@ -9214,6 +10589,7 @@ impl Launcher {
         }).detach();
     }
 
+
     fn end_remote_extension(&mut self, cx: &mut Context<Self>) {
         if self.remote_permission.is_none() {
             return;
@@ -9251,9 +10627,15 @@ impl Launcher {
             hotkey_text: launcher_hotkey::settings_text().unwrap_or_else(|_| "alt+Space".into()),
             launch_at_login: self.launch_at_login,
             show_in_dock: self.show_in_dock,
+            compact_mode: self.compact_mode,
             pop_to_root_policy: self.pop_to_root_policy,
             ai_usage_menubar_enabled: self.ai_usage_menubar_enabled,
+            schedule_menubar_enabled: self.schedule_menubar_enabled,
             clipboard_enabled: self.clipboard_settings.enabled,
+            clipboard_max_age_days: self.clipboard_settings.max_age_days,
+            clipboard_max_count: self.clipboard_settings.max_count,
+            window_gaps: self.window_gaps,
+            file_search_scope: self.file_search_scope,
             text_expansion_enabled: self
                 .store
                 .text_expansion_settings()
@@ -9428,10 +10810,17 @@ impl Launcher {
         id: &str,
         alias: String,
         hotkey: String,
+        disabled: bool,
     ) -> Result<()> {
+        anyhow::ensure!(
+            !(id == "xcast:settings" && disabled),
+            "{}",
+            crate::i18n::text("XCast Settings cannot be disabled")
+        );
         let preference = xcast_core::LauncherPreference {
             alias: alias.trim().to_owned(),
             hotkey: hotkey.trim().to_owned(),
+            disabled,
         };
         let registry = self
             .hotkeys
@@ -9459,11 +10848,44 @@ impl Launcher {
         Ok(())
     }
 
+    pub(crate) fn set_schedule_menubar(&mut self, enabled: bool, cx: &mut Context<Self>) -> Result<()> {
+        save_schedule_menubar_enabled_to(&schedule_menubar_settings_path(), enabled)?;
+        self.schedule_menubar_enabled = enabled;
+        self.sync_schedule_menubar();
+        if enabled {
+            self.refresh_schedule_menubar(cx);
+        }
+        self.refresh();
+        Ok(())
+    }
+
     pub(crate) fn set_clipboard_capture_enabled(&mut self, enabled: bool) -> Result<()> {
         let mut updated = self.store.clipboard_settings()?;
         updated.enabled = enabled;
         self.store.set_clipboard_settings(&updated)?;
         self.start_clipboard()?;
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn set_clipboard_retention(&mut self, max_age_days: u32, max_count: u32) -> Result<()> {
+        let mut updated = self.store.clipboard_settings()?;
+        updated.max_age_days = max_age_days;
+        updated.max_count = max_count;
+        self.store.set_clipboard_settings(&updated)?;
+        self.clipboard_settings = updated;
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn set_window_gaps(&mut self, gaps: window_workflows::WindowGaps) -> Result<()> {
+        anyhow::ensure!(
+            gaps.outer <= window_workflows::MAX_GAP_PX && gaps.inner <= window_workflows::MAX_GAP_PX,
+            "Window gaps must be between 0 and {} px",
+            window_workflows::MAX_GAP_PX
+        );
+        gaps.save_to(&window_workflows::WindowGaps::path())?;
+        self.window_gaps = gaps;
         self.refresh();
         Ok(())
     }
@@ -9562,12 +10984,67 @@ impl Launcher {
         }
     }
 
+    fn refresh_quick_ai_mentions_catalog(&mut self) {
+        let skills = ai_workspace::discover_skills().unwrap_or_default();
+        let ext_tools = ai_chat_window::discover_extension_tools_detailed();
+        let data_dir = default_db_path()
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let servers = mcp::load_all_servers(&data_dir).unwrap_or_default();
+        let approvals = mcp::load_approvals().unwrap_or_default();
+        self.quick_ai_mentions_catalog =
+            ai_chat_window::collect_mention_candidates(&skills, &ext_tools, &servers, &approvals);
+        self.quick_ai_mentions_selection = 0;
+        self.quick_ai_mentions_dismissed_at = None;
+    }
+
+    fn quick_ai_active_mentions(
+        &self,
+        cx: &App,
+    ) -> Option<(usize, Vec<ai_workspace::MentionCandidate>)> {
+        let Mode::ExtensionView { view, .. } = &self.mode else {
+            return None;
+        };
+        if view["xcastLocalAI"] != true || view["kind"] != "form" {
+            return None;
+        }
+        let field_id = view["fields"][self.selected]["id"].as_str()?;
+        if !matches!(field_id, "prompt" | "input") {
+            return None;
+        }
+        let text = self.input.read(cx).text();
+        let (at_offset, prefix) = ai_workspace::active_at_mention_query(text)?;
+        if self.quick_ai_mentions_dismissed_at == Some(at_offset) {
+            return None;
+        }
+        let mut matches =
+            ai_chat_window::filter_mention_candidates(&self.quick_ai_mentions_catalog, &prefix);
+        if matches.is_empty() {
+            return None;
+        }
+        matches.truncate(6);
+        Some((at_offset, matches))
+    }
+
+    fn accept_quick_ai_mention(&mut self, at_offset: usize, slug: &str, cx: &mut Context<Self>) {
+        let current = self.input.read(cx).text().to_owned();
+        let next = ai_chat_window::insert_mention_completion(&current, at_offset, slug);
+        self.input.update(cx, |input, cx| input.set_text(&next, cx));
+        if let Mode::ExtensionView { view, .. } = &mut self.mode {
+            update_host_form_field(view, self.selected, serde_json::Value::String(next));
+        }
+        self.quick_ai_mentions_selection = 0;
+        self.quick_ai_mentions_dismissed_at = None;
+    }
+
     fn open_local_ai_commands(
         &mut self,
         title: &str,
         prompt: Option<&str>,
         cx: &mut Context<Self>,
     ) {
+        self.refresh_quick_ai_mentions_catalog();
         let settings = core_ai::resolve_active_settings()
             .map(|(s, _)| s)
             .or_else(|_| core_ai::load())
@@ -9604,6 +11081,7 @@ impl Launcher {
         cmd: &xcast_core::ai_commands::AiCommand,
         cx: &mut Context<Self>,
     ) {
+        self.refresh_quick_ai_mentions_catalog();
         let settings = core_ai::resolve_active_settings()
             .map(|(s, _)| s)
             .or_else(|_| core_ai::load())
@@ -9635,6 +11113,7 @@ impl Launcher {
             WindowSettings {
                 pop_to_root_policy: self.pop_to_root_policy,
                 show_in_dock,
+                compact_mode: self.compact_mode,
             },
         )?;
         self.show_in_dock = show_in_dock;
@@ -9645,7 +11124,196 @@ impl Launcher {
         Ok(())
     }
 
-    fn sync_ai_usage_menubar(&mut self) {
+    fn is_compact_collapsed(&self) -> bool {
+        compact_launcher_height(
+            self.compact_mode,
+            self.compact_expanded,
+            matches!(self.mode, Mode::Search),
+            self.query.trim().is_empty(),
+            self.action_panel_open,
+            self.inline_args.is_some(),
+        ) < 100.0
+    }
+
+    pub(crate) fn set_compact_mode(&mut self, compact_mode: bool, cx: &mut Context<Self>) -> Result<()> {
+        save_window_settings(
+            &pop_to_root_settings_path(),
+            WindowSettings {
+                pop_to_root_policy: self.pop_to_root_policy,
+                show_in_dock: self.show_in_dock,
+                compact_mode,
+            },
+        )?;
+        self.compact_mode = compact_mode;
+        if compact_mode {
+            self.compact_expanded = false;
+            self.compact_height_active = true;
+        }
+        let target_height = compact_launcher_height(
+            self.compact_mode,
+            self.compact_expanded,
+            matches!(self.mode, Mode::Search),
+            self.query.trim().is_empty(),
+            self.action_panel_open,
+            self.inline_args.is_some(),
+        );
+        window_lifecycle::set_launcher_height(target_height);
+        self.refresh();
+        cx.notify();
+        Ok(())
+    }
+
+    fn sync_inline_args(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.mode, Mode::Search)
+            || (self.compact_mode && !self.compact_expanded && self.query.trim().is_empty())
+        {
+            if self.inline_args.take().is_some() {
+                self.pending_main_input_focus = true;
+            }
+            return;
+        }
+        let Some(entry) = self.entries.get(self.selected).cloned() else {
+            if self.inline_args.take().is_some() {
+                self.pending_main_input_focus = true;
+            }
+            return;
+        };
+        if self
+            .inline_args
+            .as_ref()
+            .is_some_and(|session| session.entry_id == entry.id)
+        {
+            return;
+        }
+        let had_pill_focus = self
+            .inline_args
+            .as_ref()
+            .is_some_and(|session| session.focused_index.is_some());
+        let extracted: Option<(Vec<Argument>, Vec<bool>)> = match entry.kind {
+            EntryKind::Quicklink => xcast_core::parse_quicklink_arguments(&entry.target)
+                .ok()
+                .filter(|fields| {
+                    !fields.is_empty()
+                        && fields.len() <= 3
+                        && fields.iter().all(|f| f.options.is_empty())
+                })
+                .map(|fields| {
+                    let masks = vec![false; fields.len()];
+                    (fields, masks)
+                }),
+            EntryKind::ScriptCommand => script_commands::load(&self.store, &entry)
+                .ok()
+                .filter(|script| {
+                    !script.fields.is_empty()
+                        && script.fields.len() <= 3
+                        && script
+                            .argument_kinds
+                            .iter()
+                            .all(|k| !matches!(k, script_commands::ScriptArgumentKind::Dropdown(_)))
+                })
+                .map(|script| {
+                    let masks = script
+                        .argument_kinds
+                        .iter()
+                        .map(|k| matches!(k, script_commands::ScriptArgumentKind::Password))
+                        .collect();
+                    (script.fields, masks)
+                }),
+            _ => None,
+        };
+        let Some((fields, masks)) = extracted else {
+            self.inline_args = None;
+            if had_pill_focus {
+                self.pending_main_input_focus = true;
+            }
+            return;
+        };
+        let inputs = fields
+            .iter()
+            .zip(masks)
+            .map(|(field, masked)| {
+                let placeholder = if field.placeholder.is_empty() {
+                    field.name.clone()
+                } else {
+                    field.placeholder.clone()
+                };
+                let default_text = field.default.clone().unwrap_or_default();
+                cx.new(|cx| {
+                    let mut input = TextInput::new(cx);
+                    input.set_compact(true);
+                    input.set_placeholder(&placeholder, cx);
+                    if !default_text.is_empty() {
+                        input.set_text(&default_text, cx);
+                    }
+                    if masked {
+                        input.set_masked(true, cx);
+                    }
+                    input
+                })
+            })
+            .collect();
+        self.inline_args = Some(InlineArgsSession {
+            entry_id: entry.id,
+            entry_kind: entry.kind,
+            fields,
+            inputs,
+            focused_index: None,
+            pending_focus: None,
+        });
+        if had_pill_focus {
+            self.pending_main_input_focus = true;
+        }
+    }
+
+    fn try_submit_inline_args(&mut self, entry: Entry, launch: Option<serde_json::Value>, cx: &mut Context<Self>) -> Result<bool> {
+        let Some(session) = self.inline_args.as_ref() else {
+            return Ok(false);
+        };
+        if session.entry_id != entry.id || session.entry_kind != entry.kind {
+            return Ok(false);
+        }
+        let values: Vec<String> = session
+            .inputs
+            .iter()
+            .map(|input| input.read(cx).text().to_owned())
+            .collect();
+        for (idx, (field, value)) in session.fields.iter().zip(&values).enumerate() {
+            if let Err(err) = field.resolved_value(value) {
+                if let Some(session) = self.inline_args.as_mut() {
+                    session.focused_index = Some(idx);
+                    session.pending_focus = Some(Some(idx));
+                }
+                self.status = Some(err.to_string());
+                cx.notify();
+                return Ok(true);
+            }
+        }
+        match entry.kind {
+            EntryKind::Quicklink => {
+                let prepared = self.store.prepare_snippet(&entry.target)?;
+                let mut rendered = entry;
+                rendered.target = text_expansion::render_quicklink(
+                    &prepared,
+                    &values,
+                    self.selected_text.as_deref(),
+                )?;
+                self.inline_args = None;
+                self.pending_main_input_focus = true;
+                self.execute_entry(rendered, launch, cx)?;
+                Ok(true)
+            }
+            EntryKind::ScriptCommand => {
+                let script = script_commands::load(&self.store, &entry)?;
+                self.inline_args = None;
+                self.pending_main_input_focus = true;
+                self.start_script(script, values, cx)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    pub(crate) fn sync_ai_usage_menubar(&mut self) {
         if !self.ai_usage_menubar_enabled {
             self.ai_usage_tray = None;
             return;
@@ -9736,12 +11404,115 @@ impl Launcher {
         }
     }
 
+    pub(crate) fn sync_schedule_menubar(&mut self) {
+        if !self.schedule_menubar_enabled {
+            self.schedule_tray = None;
+            self.schedule_menubar_join_url = None;
+            return;
+        }
+        let now_unix = xcast_core::focus::unix_now();
+        let (title, tooltip, join_url) =
+            format_schedule_menubar(&self.schedule_menubar_events, now_unix);
+        self.schedule_menubar_join_url = join_url.clone();
+
+        let build_menu = || -> Result<Menu> {
+            let menu = Menu::new();
+            menu.append(&MenuItem::new(&tooltip, false, None))?;
+            menu.append(&PredefinedMenuItem::separator())?;
+            if join_url.is_some() {
+                menu.append(&MenuItem::with_id(
+                    "xcast-schedule:join",
+                    i18n::text("Join Meeting"),
+                    true,
+                    None,
+                ))?;
+            }
+            menu.append(&MenuItem::with_id(
+                "xcast-schedule:open-schedule",
+                i18n::text("Open My Schedule"),
+                true,
+                None,
+            ))?;
+            menu.append(&MenuItem::with_id(
+                "xcast-schedule:refresh",
+                i18n::text("Refresh Schedule"),
+                true,
+                None,
+            ))?;
+            menu.append(&PredefinedMenuItem::separator())?;
+            menu.append(&MenuItem::with_id(
+                "xcast-schedule:hide",
+                i18n::text("Hide My Schedule Menu Bar"),
+                true,
+                None,
+            ))?;
+            Ok(menu)
+        };
+        let menu = match build_menu() {
+            Ok(menu) => menu,
+            Err(error) => {
+                self.status = Some(format!("My Schedule Menu Bar failed: {error}"));
+                return;
+            }
+        };
+        if let Some(tray) = self.schedule_tray.as_ref() {
+            tray.set_menu(Some(Box::new(menu)));
+            tray.set_title(Some(&title));
+            if let Err(error) = tray.set_tooltip(Some(&tooltip)) {
+                self.status = Some(format!("My Schedule Menu Bar failed: {error}"));
+            }
+        } else {
+            match TrayIconBuilder::new()
+                .with_title(&title)
+                .with_tooltip(&tooltip)
+                .with_menu(Box::new(menu))
+                .build()
+            {
+                Ok(tray) => self.schedule_tray = Some(tray),
+                Err(error) => {
+                    self.status = Some(format!("My Schedule Menu Bar failed: {error}"));
+                }
+            }
+        }
+    }
+
+    fn refresh_schedule_menubar(&mut self, cx: &mut Context<Self>) {
+        if !self.schedule_menubar_enabled {
+            return;
+        }
+        if self.schedule_menubar_inflight.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let inflight = self.schedule_menubar_inflight.clone();
+        self.schedule_menubar_last_check = std::time::Instant::now();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let result = native_apple::calendar_upcoming(2);
+                    inflight.store(false, Ordering::Release);
+                    result
+                })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if let Ok(events) = res {
+                    launcher.schedule_menubar_events = events;
+                }
+                launcher.sync_schedule_menubar();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn return_to_search(&mut self, cx: &mut Context<Self>) {
         let (query, selected) = self.search_parent.take().unwrap_or_default();
         self.set_mode(Mode::Search, &query, "Search apps and commands", cx);
         self.query = query;
+        self.compact_expanded = false;
         self.refresh();
         self.selected = selected.and_then(|id| self.entries.iter().position(|entry| entry.id == id)).unwrap_or(0);
+        self.sync_inline_args(cx);
         self.scroll_selected_entry_into_view();
     }
 
@@ -9760,6 +11531,13 @@ impl Launcher {
         self.emoji_menu = None;
         self.clipboard_confirm_clear = false;
         self.clipboard_confirm_clear_unpinned = false;
+        if let Some(handle) = self.dictation_stream.take() {
+            handle.cancel();
+        }
+        self.compact_expanded = false;
+        if self.inline_args.take().is_some() {
+            self.pending_main_input_focus = true;
+        }
         if let Some(control) = self.extension_control.take() {
             let _ = control.send(serde_json::json!({"type":"close"}));
         }
@@ -9772,11 +11550,13 @@ impl Launcher {
         self.query.clear();
         self.selected = 0;
         self.refresh();
+        self.sync_inline_args(cx);
         self.results_scroll.scroll_to_item(0);
     }
 
     fn handle_window_activation(&mut self, active: bool, cx: &mut Context<Self>) {
         if self.window_was_active && !active {
+            self.compact_expanded = false;
             if !has_modal_or_sheet_window() && !self.file_preview.is_active() {
                 self.inactive_since = Some(std::time::Instant::now());
             }
@@ -9851,14 +11631,40 @@ impl Launcher {
             self.open_ai_memory_view(cx);
         } else if matches!(self.host_form, Some(HostForm::AiAutomationEditor(_))) {
             self.open_ai_automations_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::CommunityGithubUrl)) {
+            self.reload_extension_store(cx);
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastCommunityPreview"] == true) {
+            if self.community_preview_from_catalog {
+                self.open_community_catalog_view(false, cx);
+            } else {
+                self.reload_extension_store(cx);
+            }
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastCommunityStore"] == true) {
+            self.reload_extension_store(cx);
+        } else if matches!(self.host_form, Some(HostForm::Dictation)) {
+            if let Some(handle) = self.dictation_stream.take() {
+                handle.cancel();
+            }
+            self.return_to_search(cx);
         } else if matches!(self.host_form, Some(HostForm::CreateContact)) {
             self.open_contacts_view("", cx);
         } else if matches!(self.host_form, Some(HostForm::CreateEvent)) {
             self.open_calendar_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::CreateReminder)) {
+            self.open_reminders_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::ShortcutInput(_))) {
+            self.open_shortcuts_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::AddColor | HostForm::RenameColor(_))) {
+            self.open_colors_view("", cx);
         } else if matches!(self.host_form, Some(HostForm::AutoQuitAdd)) {
             self.open_auto_quit_view(cx);
         } else if matches!(self.host_form, Some(HostForm::FallbackCommand)) {
             self.open_fallback_commands_view(cx);
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastUninstallReview"] == true)
+            && self.uninstall_review.as_ref().is_some_and(|(_, from_list)| *from_list)
+        {
+            self.uninstall_review = None;
+            self.open_uninstall_apps_view(cx);
         } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastTranslationHistory"] == true) {
             self.open_translator_view(cx);
         } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastMcpTools"].is_string()) {
@@ -9895,16 +11701,32 @@ impl Launcher {
                 self.return_to_search(cx);
             }
         } else if matches!(self.mode, Mode::Search) {
+            if let Some(session) = self.inline_args.as_mut() {
+                if session.focused_index.is_some() {
+                    session.focused_index = None;
+                    session.pending_focus = Some(None);
+                    cx.notify();
+                    return;
+                }
+            }
             let current = self.input.read(cx).text().to_owned();
             match root_search_escape_action(&current) {
                 RootEscapeAction::ClearQuery => {
                     self.input.update(cx, |input, cx| input.set_text("", cx));
                     self.query.clear();
+                    self.compact_expanded = false;
                     self.selected = 0;
                     self.refresh();
+                    self.sync_inline_args(cx);
                     self.results_scroll.scroll_to_item(0);
                 }
-                RootEscapeAction::HideWindow => cx.hide(),
+                RootEscapeAction::HideWindow => {
+                    if self.compact_mode && self.compact_expanded {
+                        self.compact_expanded = false;
+                    } else {
+                        cx.hide();
+                    }
+                }
             }
         } else {
             self.return_to_search(cx);
@@ -9969,6 +11791,7 @@ impl Launcher {
                     {"id":"layout","kind":"dropdown","title":i18n::text("Window Size"),"value":theme::Layout::load(),
                      "options":[{"value":"compact","title":i18n::text("Compact")},{"value":"standard","title":i18n::text("Standard")},{"value":"spacious","title":i18n::text("Spacious")}]},
                     {"id":"show_in_dock", "kind":"checkbox", "title":crate::i18n::text("Dock Icon"), "label":crate::i18n::text("Show XCast in Dock"), "value":self.show_in_dock},
+                    {"id":"compact_mode", "kind":"checkbox", "title":crate::i18n::text("Compact Mode"), "label":crate::i18n::text("Collapse empty Root Search to a single bar"), "value":self.compact_mode},
                     {"kind":"description", "title":crate::i18n::text("Make it yours"), "text":crate::i18n::text("Appearance applies immediately after saving. System follows macOS. Animations respect Reduce Motion in System Settings.")},
                     {"kind":"description", "title":crate::i18n::text("Local by default"), "text":crate::i18n::text("These preferences stay on this Mac. No account is required.")}
                 ], "actions":[{"id":"save","title":crate::i18n::text("Save Preferences")}]})
@@ -10078,6 +11901,10 @@ impl Launcher {
             }
         }
         if matches!(self.mode, Mode::Search) && !matches!(mode, Mode::Search) {
+            if self.inline_args.take().is_some() {
+                self.pending_main_input_focus = true;
+            }
+            self.compact_expanded = false;
             self.search_parent = Some((self.input.read(cx).text().to_owned(), self.entries.get(self.selected).map(|entry| entry.id.clone())));
         }
         if let Some(id) = self.expansion_request.take() {
@@ -10093,6 +11920,9 @@ impl Launcher {
         self.ax_focus = None;
         if !matches!(&mode, Mode::ExtensionView { .. }) || self.extension_control.is_none() {
             self.extension_icon = None;
+        }
+        if matches!(self.mode, Mode::FileSearch) && !matches!(mode, Mode::FileSearch) {
+            self.file_buffer.clear();
         }
         if matches!(self.mode, Mode::FileSearch) {
             self.file_preview.close();
@@ -11168,10 +12998,11 @@ impl Launcher {
 
     fn run_window_preset(&mut self, preset: window_workflows::WindowPreset, cx: &mut Context<Self>) {
         let undo = self.window_undo.clone();
+        let cycle = self.window_cycle.clone();
         let gaps = self.window_gaps;
         self.apply_window_action(
             true,
-            move || window_workflows::apply_preset(preset, gaps, &undo),
+            move || window_workflows::apply_preset_with_cycle(preset, gaps, &undo, &cycle),
             cx,
         );
     }
@@ -11662,6 +13493,10 @@ impl Launcher {
                 }
                 match res {
                     Ok(events) => {
+                        if launcher.schedule_menubar_enabled {
+                            launcher.schedule_menubar_events = events.clone();
+                            launcher.sync_schedule_menubar();
+                        }
                         if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
                             *view = p1_views::calendar_view(&events);
                         }
@@ -11670,6 +13505,269 @@ impl Launcher {
                     Err(err) => {
                         launcher.status = Some(err.to_string());
                     }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_shortcuts_view(&mut self, cx: &mut Context<Self>) {
+        self.status = Some(i18n::text("Loading macOS Shortcuts…"));
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Search Shortcuts"),
+                view: p1_views::shortcuts_view(&[]),
+            },
+            "",
+            "Filter Apple Shortcuts",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { shortcuts::list_shortcuts() })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastShortcuts"] == true) {
+                    return;
+                }
+                match res {
+                    Ok(items) => {
+                        let cur_q = launcher.input.read(cx).text().to_owned();
+                        let mut v = p1_views::shortcuts_view(&items);
+                        if !cur_q.trim().is_empty() {
+                            crate::saas_ui::filter(&mut v, &cur_q);
+                        }
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = v;
+                        }
+                        launcher.status = None;
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn run_pick_color(&mut self, open_organizer_after: bool, cx: &mut Context<Self>) {
+        self.status = Some(i18n::text("Pick a color from screen (Esc to cancel)…"));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { color_picker::pick_and_save_color() })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match res {
+                    Ok(Some(saved)) => {
+                        let hex = saved.hex();
+                        let _ = color_picker::copy_color(&saved, color_picker::ColorFormat::Hex);
+                        let msg = format!("{} {hex}", i18n::text("Picked and copied color"));
+                        launcher.status = Some(msg.clone());
+                        launcher.show_notification(
+                            serde_json::json!({"type": "hud", "title": msg}),
+                            cx,
+                        );
+                        if open_organizer_after
+                            || matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastColors"] == true)
+                        {
+                            let q = if matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastColors"] == true) {
+                                launcher.input.read(cx).text().to_owned()
+                            } else {
+                                String::new()
+                            };
+                            launcher.open_colors_view(&q, cx);
+                        }
+                    }
+                    Ok(None) => {
+                        launcher.status = Some(i18n::text("Color picker cancelled"));
+                    }
+                    Err(err) => {
+                        launcher.status = Some(err.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_colors_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        let colors = color_picker::load_colors().unwrap_or_default();
+        let mut view = p1_views::colors_view(&colors);
+        if !query.trim().is_empty() {
+            crate::saas_ui::filter(&mut view, query);
+        }
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Organize Colors"),
+                view,
+            },
+            query,
+            "Filter saved colors by name or HEX",
+            cx,
+        );
+    }
+
+    fn open_reminders_view(&mut self, cx: &mut Context<Self>) {
+        let include_completed = self.reminders_include_completed;
+        self.status = Some(i18n::text("Loading macOS Reminders…"));
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Reminders"),
+                view: p1_views::reminders_view(&[], include_completed),
+            },
+            "",
+            "Filter reminders",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { native_apple::reminders_list(include_completed) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastReminders"] == true) {
+                    return;
+                }
+                match res {
+                    Ok(items) => {
+                        let cur_q = launcher.input.read(cx).text().to_owned();
+                        let mut v = p1_views::reminders_view(&items, launcher.reminders_include_completed);
+                        if !cur_q.trim().is_empty() {
+                            crate::saas_ui::filter(&mut v, &cur_q);
+                        }
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = v;
+                        }
+                        launcher.status = None;
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_apple_notes_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        let q = query.trim().to_owned();
+        self.status = Some(i18n::text("Loading Apple Notes…"));
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Search Apple Notes"),
+                view: p1_views::apple_notes_view(&[]),
+            },
+            &q,
+            "Search Apple Notes",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { native_apple::notes_search(&q) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastAppleNotes"] == true) {
+                    return;
+                }
+                match res {
+                    Ok(notes) => {
+                        let cur_q = launcher.input.read(cx).text().to_owned();
+                        let mut v = p1_views::apple_notes_view(&notes);
+                        if !cur_q.trim().is_empty() {
+                            crate::saas_ui::filter(&mut v, &cur_q);
+                        }
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = v;
+                        }
+                        launcher.status = None;
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_browser_bookmarks_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        let q = query.trim().to_owned();
+        self.status = Some(i18n::text("Scanning browser bookmarks…"));
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Search Browser Bookmarks"),
+                view: p1_views::browser_bookmarks_view(&[], &[]),
+            },
+            &q,
+            "Search browser bookmarks",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { browser_data::list_all_bookmarks() })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastBrowserBookmarks"] == true) {
+                    return;
+                }
+                let cur_q = launcher.input.read(cx).text().to_owned();
+                let mut v = p1_views::browser_bookmarks_view(&res.bookmarks, &res.warnings);
+                if !cur_q.trim().is_empty() {
+                    crate::saas_ui::filter(&mut v, &cur_q);
+                }
+                if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                    *view = v;
+                }
+                launcher.status = if !res.warnings.is_empty() {
+                    Some(res.warnings.join(" · "))
+                } else {
+                    None
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_browser_tabs_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        let q = query.trim().to_owned();
+        self.status = Some(i18n::text("Reading open browser tabs…"));
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Search Browser Tabs"),
+                view: p1_views::browser_tabs_view(&[]),
+            },
+            &q,
+            "Filter open browser tabs",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { browser_data::list_open_tabs("") })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastBrowserTabs"] == true) {
+                    return;
+                }
+                match res {
+                    Ok(tabs) => {
+                        let cur_q = launcher.input.read(cx).text().to_owned();
+                        let mut v = p1_views::browser_tabs_view(&tabs);
+                        if !cur_q.trim().is_empty() {
+                            crate::saas_ui::filter(&mut v, &cur_q);
+                        }
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = v;
+                        }
+                        launcher.status = None;
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
                 }
                 cx.notify();
             });
@@ -11831,6 +13929,279 @@ impl Launcher {
             "Word to look up",
             cx,
         );
+    }
+
+    fn open_uninstall_apps_view(&mut self, cx: &mut Context<Self>) {
+        let mut apps: Vec<Entry> = self
+            .store
+            .list()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|entry| {
+                entry.kind == EntryKind::Application
+                    && app_uninstall::is_uninstallable_path(Path::new(&entry.target))
+            })
+            .collect();
+        apps.sort_by_key(|a| a.title.to_lowercase());
+        self.uninstall_review = None;
+        self.selected = 0;
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Uninstall Applications"),
+                view: p1_views::uninstall_apps_view(&apps),
+            },
+            "",
+            "Search applications to uninstall",
+            cx,
+        );
+    }
+
+    fn begin_uninstall_review(&mut self, bundle_path: PathBuf, from_list: bool, cx: &mut Context<Self>) {
+        self.status = Some(i18n::text("Scanning application and related files…"));
+        let generation = self.script_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { app_uninstall::scan_application(&bundle_path) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if launcher.script_generation.load(Ordering::Relaxed) != generation {
+                    return;
+                }
+                match res {
+                    Ok(plan) => {
+                        let title = format!("{} {}", i18n::text("Uninstall"), plan.app_name);
+                        let view = p1_views::uninstall_review_view(&plan, from_list);
+                        launcher.uninstall_review = Some((plan, from_list));
+                        launcher.selected = 0;
+                        launcher.status = None;
+                        launcher.set_mode(
+                            Mode::ExtensionView { title, view },
+                            "",
+                            "Filter related files or press Enter on items to toggle",
+                            cx,
+                        );
+                    }
+                    Err(err) => {
+                        launcher.status = Some(err.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn update_uninstall_review_view(&mut self, keep_selection: usize, cx: &mut Context<Self>) {
+        let Some((plan, from_list)) = self.uninstall_review.as_ref() else {
+            return;
+        };
+        let query = self.input.read(cx).text().to_owned();
+        let mut view = p1_views::uninstall_review_view(plan, *from_list);
+        if !query.trim().is_empty() {
+            crate::saas_ui::filter(&mut view, &query);
+        }
+        let max_idx = view["items"]
+            .as_array()
+            .map_or(0, |items| items.len().saturating_sub(1));
+        self.selected = keep_selection.min(max_idx);
+        if let Mode::ExtensionView { view: current, .. } = &mut self.mode {
+            *current = view;
+        }
+    }
+
+    fn confirm_and_execute_uninstall(
+        &mut self,
+        mode: app_uninstall::DeletionMode,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if self.uninstall_pending {
+            self.status = Some(i18n::text("An uninstall operation is already in progress"));
+            return Ok(());
+        }
+        let Some((plan, from_list)) = self.uninstall_review.clone() else {
+            bail!("No application selected for uninstall");
+        };
+        let selected_count = plan.selected_count();
+        anyhow::ensure!(selected_count > 0, "Select at least one item to uninstall");
+
+        let window = cx
+            .active_window()
+            .context("No window available for Uninstall confirmation")?;
+        let size_str = app_uninstall::format_bytes(plan.selected_bytes());
+        let (level, title, message, confirm) = match mode {
+            app_uninstall::DeletionMode::MoveToTrash => (
+                PromptLevel::Warning,
+                format!("{} {}?", i18n::text("Uninstall"), plan.app_name),
+                format!(
+                    "{} {selected_count} {} ({size_str}) {}",
+                    i18n::text("Move"),
+                    i18n::text("selected item(s)"),
+                    i18n::text("to Trash? You can restore them from Trash later.")
+                ),
+                i18n::text("Move to Trash"),
+            ),
+            app_uninstall::DeletionMode::PermanentDelete => (
+                PromptLevel::Critical,
+                format!("{} {}?", i18n::text("Permanently Delete"), plan.app_name),
+                format!(
+                    "{} {selected_count} {} ({size_str}) {}",
+                    i18n::text("Permanently delete"),
+                    i18n::text("selected item(s)"),
+                    i18n::text("from disk? This bypasses Trash and cannot be undone.")
+                ),
+                i18n::text("Delete Permanently"),
+            ),
+        };
+        let cancel = i18n::text("Cancel");
+        let bundle_selected = plan
+            .artifacts
+            .iter()
+            .any(|a| a.kind == app_uninstall::ArtifactKind::ApplicationBundle && a.selected);
+
+        self.uninstall_pending = true;
+        cx.spawn(async move |this, cx| {
+            let Ok(answer) = cx.update_window(window, |_, window, cx| {
+                window.prompt(
+                    level,
+                    &title,
+                    Some(&message),
+                    &[PromptButton::ok(confirm), PromptButton::cancel(cancel)],
+                    cx,
+                )
+            }) else {
+                let _ = this.update(cx, |l, cx| {
+                    l.uninstall_pending = false;
+                    cx.notify();
+                });
+                return;
+            };
+            if answer.await != Ok(0) {
+                let _ = this.update(cx, |l, cx| {
+                    l.uninstall_pending = false;
+                    cx.notify();
+                });
+                return;
+            }
+
+            if bundle_selected {
+                let target_str = plan.bundle_path.to_string_lossy().into_owned();
+                let mut quit_sent = false;
+                let mut still_running = false;
+                for attempt in 0..10 {
+                    let check = this.update(cx, |l, cx| {
+                        let live = app_actions::snapshot();
+                        let matches = app_actions::matching(&target_str, live).unwrap_or_default();
+                        if matches.is_empty() {
+                            return anyhow::Ok(false);
+                        }
+                        if attempt == 0 && !quit_sent {
+                            quit_sent = true;
+                            l.status = Some(format!(
+                                "{} {}…",
+                                i18n::text("Quitting"),
+                                plan.app_name
+                            ));
+                            cx.notify();
+                            app_actions::perform(matches, app_actions::Action::Quit)?;
+                        }
+                        anyhow::Ok(true)
+                    });
+                    match check {
+                        Ok(Ok(true)) => {
+                            still_running = true;
+                            Timer::after(Duration::from_millis(150)).await;
+                        }
+                        Ok(Ok(false)) => {
+                            still_running = false;
+                            break;
+                        }
+                        Ok(Err(err)) => {
+                            let _ = this.update(cx, |l, cx| {
+                                l.uninstall_pending = false;
+                                l.status = Some(format!(
+                                    "{} {} ({err}). {}",
+                                    i18n::text("Could not quit"),
+                                    plan.app_name,
+                                    i18n::text("Quit it manually and retry uninstall.")
+                                ));
+                                cx.notify();
+                            });
+                            return;
+                        }
+                        Err(_) => return,
+                    }
+                }
+                if still_running {
+                    let _ = this.update(cx, |l, cx| {
+                        l.uninstall_pending = false;
+                        l.status = Some(format!(
+                            "{} {}",
+                            plan.app_name,
+                            i18n::text("is still running. Quit or Force Quit it first, then retry uninstall.")
+                        ));
+                        cx.notify();
+                    });
+                    return;
+                }
+            }
+
+            let app_name = plan.app_name.clone();
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let result = app_uninstall::execute_uninstall_mode(&plan, mode);
+                    let _ = Store::open(&default_db_path()).and_then(|s| app_catalog::refresh(&s));
+                    result
+                })
+                .await;
+
+            let _ = this.update(cx, |launcher, cx| {
+                launcher.uninstall_pending = false;
+                launcher.uninstall_review = None;
+                launcher.refresh();
+                let removed_n = outcome.removed.len();
+                let freed = app_uninstall::format_bytes(outcome.freed_bytes);
+                let msg = if outcome.failed.is_empty() {
+                    let prefix = match mode {
+                        app_uninstall::DeletionMode::MoveToTrash => i18n::text("Moved to Trash:"),
+                        app_uninstall::DeletionMode::PermanentDelete => {
+                            i18n::text("Permanently deleted:")
+                        }
+                    };
+                    format!(
+                        "{prefix} {app_name} · {removed_n} {} ({freed})",
+                        i18n::text("item(s)")
+                    )
+                } else {
+                    let first_err = outcome
+                        .failed
+                        .first()
+                        .map(|(p, e)| format!("{}: {e}", p.display()))
+                        .unwrap_or_default();
+                    format!(
+                        "{}: {removed_n} ({freed}), {} {} — {first_err}",
+                        i18n::text("Partial uninstall"),
+                        outcome.failed.len(),
+                        i18n::text("failed (may require Finder admin permission)")
+                    )
+                };
+                if from_list {
+                    launcher.open_uninstall_apps_view(cx);
+                } else {
+                    launcher.return_to_search(cx);
+                }
+                launcher.status = Some(msg.clone());
+                launcher.show_notification(
+                    serde_json::json!({"type": "hud", "title": msg}),
+                    cx,
+                );
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(())
     }
 
     fn open_processes_view(&mut self, cx: &mut Context<Self>) {
@@ -12019,20 +14390,386 @@ impl Launcher {
     }
 
     fn open_dictation_view(&mut self, cx: &mut Context<Self>) {
+        if self.dictation_target_pid.is_none() {
+            self.dictation_target_pid = clipboard::last_target_pid();
+        }
         let settings = xcast_core::dictation::load_dictation_settings().unwrap_or_default();
         let history = xcast_core::dictation::load_dictation_history().unwrap_or_default();
         let audio_inputs = native_apple::audio_inputs().unwrap_or_default();
-        self.selected = 0;
+        let streaming = self.dictation_stream.is_some();
+        let preview = self.dictation_preview.clone();
+        self.selected = if streaming { 3 } else { 0 };
         self.set_host_form(
             HostForm::Dictation,
             Mode::ExtensionView {
                 title: i18n::text("Dictate"),
-                view: p1_views::dictation_view(&settings, &history, &audio_inputs, &self.dictation_preview),
+                view: p1_views::dictation_view_with_streaming(
+                    &settings,
+                    &history,
+                    &audio_inputs,
+                    &preview,
+                    streaming,
+                ),
             },
-            "",
+            if streaming { &preview } else { "" },
             "",
             cx,
         );
+    }
+
+    fn finish_streaming_dictation_transcript(
+        &mut self,
+        raw_transcript: String,
+        cx: &mut Context<Self>,
+    ) {
+        let trimmed = raw_transcript.trim().to_owned();
+        if trimmed.is_empty() {
+            self.status = Some(i18n::text("No speech detected during dictation"));
+            if matches!(self.host_form, Some(HostForm::Dictation)) {
+                self.open_dictation_view(cx);
+            }
+            return;
+        }
+        let dict_cfg = xcast_core::dictation::load_dictation_settings().unwrap_or_default();
+        let style = dict_cfg.style;
+        let ai_cleanup = dict_cfg.ai_cleanup;
+        let history_enabled = dict_cfg.history_enabled;
+        let target_pid = self.dictation_target_pid.take().or_else(clipboard::last_target_pid);
+        let active_ai = if ai_cleanup {
+            core_ai::resolve_active_settings().ok().map(|(s, _)| s)
+        } else {
+            None
+        };
+        self.status = Some(i18n::text("Formatting dictation transcript…"));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let formatted_res = cx
+                .background_executor()
+                .spawn(async move {
+                    let (formatted, used_ai) = if let Some(ref settings) = active_ai {
+                        match xcast_core::dictation::post_process_transcript(
+                            settings,
+                            &trimmed,
+                            style,
+                            || true,
+                        ) {
+                            Ok(cleaned) if !cleaned.trim().is_empty() => (cleaned, true),
+                            _ => (
+                                xcast_core::dictation::format_transcript_offline(&trimmed, style),
+                                false,
+                            ),
+                        }
+                    } else {
+                        (
+                            xcast_core::dictation::format_transcript_offline(&trimmed, style),
+                            false,
+                        )
+                    };
+                    if history_enabled {
+                        let _ = xcast_core::dictation::record_dictation(
+                            &trimmed, &formatted, style, used_ai,
+                        );
+                    }
+                    let _ = clipboard::write_plain_text(&formatted);
+                    Ok::<String, anyhow::Error>(formatted)
+                })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match formatted_res {
+                    Ok(formatted) => {
+                        launcher.dictation_preview = formatted.clone();
+                        let msg = i18n::text("Dictation formatted and inserted");
+                        launcher.status = Some(msg.clone());
+                        launcher.show_notification(
+                            serde_json::json!({"type": "hud", "title": msg}),
+                            cx,
+                        );
+                        if matches!(launcher.host_form, Some(HostForm::Dictation)) {
+                            launcher.open_dictation_view(cx);
+                        }
+                        cx.hide();
+                        cx.spawn(async move |this, cx| {
+                            Timer::after(Duration::from_millis(60)).await;
+                            let paste_res = cx
+                                .background_executor()
+                                .spawn(async move {
+                                    if let Some(pid) = target_pid {
+                                        clipboard::paste_to_captured_target(pid)
+                                    } else {
+                                        clipboard::paste()
+                                    }
+                                })
+                                .await;
+                            if let Err(err) = paste_res {
+                                let _ = this.update(cx, |launcher, cx| {
+                                    launcher.status = Some(format!(
+                                        "{} ({err})",
+                                        i18n::text("Copied formatted dictation")
+                                    ));
+                                    cx.notify();
+                                });
+                            }
+                        })
+                        .detach();
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn poll_dictation_stream(&mut self, cx: &mut Context<Self>) {
+        let Some(handle) = self.dictation_stream.as_ref() else {
+            return;
+        };
+        let events = handle.drain_events();
+        if events.is_empty() {
+            return;
+        }
+        let mut final_text: Option<String> = None;
+        let mut stream_err: Option<String> = None;
+        let mut updated_partial = false;
+        for event in events {
+            match event {
+                native_apple::DictationStreamEvent::Ready { on_device } => {
+                    self.status = Some(i18n::text(if on_device {
+                        "Streaming dictation active (on-device)"
+                    } else {
+                        "Streaming dictation active"
+                    }));
+                }
+                native_apple::DictationStreamEvent::Partial { text } => {
+                    if !text.trim().is_empty() {
+                        self.dictation_preview = text;
+                        updated_partial = true;
+                    }
+                }
+                native_apple::DictationStreamEvent::Final { text, .. } => {
+                    final_text = Some(text);
+                }
+                native_apple::DictationStreamEvent::Error { error, .. } => {
+                    stream_err = Some(error);
+                }
+            }
+        }
+        if let Some(err) = stream_err {
+            if let Some(handle) = self.dictation_stream.take() {
+                handle.cancel();
+            }
+            self.status = Some(err);
+            if matches!(self.host_form, Some(HostForm::Dictation)) {
+                self.open_dictation_view(cx);
+            }
+            cx.notify();
+            return;
+        }
+        if let Some(text) = final_text {
+            let _ = self.dictation_stream.take();
+            let chosen = if text.trim().is_empty() {
+                self.dictation_preview.clone()
+            } else {
+                text
+            };
+            self.finish_streaming_dictation_transcript(chosen, cx);
+            cx.notify();
+            return;
+        }
+        if updated_partial && matches!(self.host_form, Some(HostForm::Dictation)) {
+            if let Mode::ExtensionView { view, .. } = &mut self.mode {
+                update_host_form_field(
+                    view,
+                    3,
+                    serde_json::Value::String(self.dictation_preview.clone()),
+                );
+            }
+            if self.selected == 3 {
+                let preview = self.dictation_preview.clone();
+                self.input.update(cx, |input, cx| input.set_text(&preview, cx));
+            }
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn sync_after_rayconfig_import(&mut self, cx: &mut Context<Self>) {
+        self.window_gaps = window_workflows::WindowGaps::load_from(&window_workflows::WindowGaps::path())
+            .unwrap_or(self.window_gaps);
+        let win_settings = load_window_settings(&pop_to_root_settings_path());
+        self.compact_mode = win_settings.compact_mode;
+        self.compact_expanded = false;
+        self.compact_height_active = win_settings.compact_mode;
+        let sched = load_schedule_menubar_enabled_from(&schedule_menubar_settings_path());
+        if self.schedule_menubar_enabled != sched {
+            self.schedule_menubar_enabled = sched;
+            self.sync_schedule_menubar();
+            if sched {
+                self.refresh_schedule_menubar(cx);
+            }
+        }
+        self.refresh();
+        cx.notify();
+    }
+
+    fn open_community_catalog_view(&mut self, force_refresh: bool, cx: &mut Context<Self>) {
+        self.status = Some(i18n::text("Loading community extensions from GitHub…"));
+        let initial = extension_store_ui::community_catalog_view(
+            &self.community_catalog_cache,
+            "",
+            None,
+        );
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Community Extensions (GitHub)"),
+                view: initial,
+            },
+            "",
+            "Filter community extensions",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    if force_refresh {
+                        extension_community::fetch_community_catalog_with_refresh("", true)
+                    } else {
+                        extension_community::fetch_community_catalog("")
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastCommunityStore"] == true) {
+                    return;
+                }
+                let q = launcher.input.read(cx).text().to_owned();
+                match res {
+                    Ok(entries) => {
+                        launcher.community_catalog_cache = entries.clone();
+                        let mut v = extension_store_ui::community_catalog_view(&entries, &q, None);
+                        if !q.trim().is_empty() {
+                            extension_store_ui::filter(&mut v, &q);
+                        }
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = v;
+                        }
+                        launcher.status = None;
+                    }
+                    Err(err) => {
+                        let msg = err.to_string();
+                        let v = extension_store_ui::community_catalog_view::<
+                            extension_community::CommunityExtensionSummary,
+                        >(&[], &q, Some(&msg));
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = v;
+                        }
+                        launcher.status = Some(msg);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_community_github_url_form(&mut self, cx: &mut Context<Self>) {
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::CommunityGithubUrl,
+            Mode::ExtensionView {
+                title: i18n::text("Install from GitHub URL"),
+                view: extension_store_ui::github_url_form_view(),
+            },
+            "",
+            "https://github.com/raycast/extensions/tree/main/extensions/...",
+            cx,
+        );
+    }
+
+    fn open_community_preview_for_ref(
+        &mut self,
+        ext_ref: extension_community::GitHubExtensionRef,
+        from_catalog: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.community_preview_from_catalog = from_catalog;
+        self.status = Some(i18n::text("Fetching extension manifest preview…"));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { extension_community::fetch_extension_preview(&ext_ref) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match res {
+                    Ok(preview) => {
+                        let title = format!(
+                            "{}: {}",
+                            i18n::text("Preview Extension"),
+                            preview.title
+                        );
+                        let view = extension_store_ui::community_preview_view(&preview);
+                        launcher.selected = 0;
+                        launcher.host_form = None;
+                        launcher.set_mode(
+                            Mode::ExtensionView { title, view },
+                            "",
+                            "Review untrusted manifest before installing",
+                            cx,
+                        );
+                        launcher.status = Some(i18n::text(
+                            "Untrusted third-party GitHub extension — review before installing",
+                        ));
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn install_community_preview(
+        &mut self,
+        preview: extension_community::CommunityExtensionPreview,
+        cx: &mut Context<Self>,
+    ) {
+        let ext_title = preview.title.clone();
+        self.status = Some(format!(
+            "{} {ext_title}…",
+            i18n::text("Installing community extension")
+        ));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let store = Store::open(&default_db_path())?;
+                    extension_community::install_community_extension(&store, &preview)
+                })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match res {
+                    Ok(install_dir) => {
+                        let msg = format!(
+                            "{}: {ext_title} ({})",
+                            i18n::text("Installed community extension"),
+                            install_dir.display()
+                        );
+                        launcher.reload_extension_store(cx);
+                        launcher.refresh();
+                        launcher.status = Some(msg.clone());
+                        launcher.show_notification(
+                            serde_json::json!({"type": "hud", "title": msg}),
+                            cx,
+                        );
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn open_image_generation_view(&mut self, cx: &mut Context<Self>) {
@@ -12778,7 +15515,8 @@ impl Launcher {
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let result = (|| -> Result<usize> {
-                    let bundle = Store::open(&default_db_path())?.export_rayconfig()?;
+                    let store = Store::open(&default_db_path())?;
+                    let bundle = export_rayconfig_bundle_full(&store)?;
                     let count = bundle.snippets.len()
                         + bundle.quicklinks.len()
                         + bundle.notes.len()
@@ -12845,7 +15583,9 @@ impl Launcher {
             std::thread::spawn(move || {
                 let result = (|| -> Result<xcast_core::rayconfig::RayconfigImportReport> {
                     let (bundle, fmt) = xcast_core::rayconfig::read_rayconfig_file(&path)?;
-                    Store::open(&default_db_path())?.import_rayconfig(&bundle, &fmt)
+                    let report = Store::open(&default_db_path())?.import_rayconfig(&bundle, &fmt)?;
+                    import_rayconfig_desktop_extras(&bundle)?;
+                    Ok(report)
                 })();
                 let _ = tx.send(result);
             });
@@ -12855,7 +15595,7 @@ impl Launcher {
                         let _ = this.update(cx, |l, cx| {
                             match result {
                                 Ok(report) => {
-                                    l.refresh();
+                                    l.sync_after_rayconfig_import(cx);
                                     l.status = Some(format!(
                                         "{}: {}",
                                         i18n::text("Imported .rayconfig"),
@@ -12990,6 +15730,7 @@ impl Launcher {
         }).detach();
     }
 
+
     fn begin_snippet_export(&mut self, cx: &mut Context<Self>) {
         self.set_mode(Mode::ExtensionView { title:"Export Snippets".into(), view:serde_json::json!({"kind":"detail", "xcastSnippetExport":uuid::Uuid::new_v4().to_string(), "markdown":"Exports unencrypted JSON containing only name, text and requested keyword. Tagged snippets cannot be exported in this format. This is not a full backup; local expansion settings are excluded.", "actions":[{"id":"choose", "title":"Choose Save Location"}, {"id":"cancel", "title":"Cancel"}]}) }, "", "Escape to cancel", cx);
     }
@@ -13025,6 +15766,7 @@ impl Launcher {
             }
         }).detach();
     }
+
 
     fn begin_quicklink_export(&mut self, cx: &mut Context<Self>) {
         self.set_mode(Mode::ExtensionView { title:"Export Quicklinks".into(), view:serde_json::json!({"kind":"detail", "xcastQuicklinkExport":uuid::Uuid::new_v4().to_string(), "markdown":"Exports unencrypted JSON with name, link, icon and application. Tagged Quicklinks or custom subtitles cannot be exported. Alias, hotkey and provenance are excluded; icon and application are device-local.", "actions":[{"id":"choose", "title":"Choose Save Location"}, {"id":"cancel", "title":"Cancel"}]}) }, "", "Escape to cancel", cx);
@@ -13871,6 +16613,7 @@ impl Launcher {
                     let language = view["fields"][2]["value"].as_str().context("Invalid language")?.to_owned();
                     let layout: theme::Layout = serde_json::from_value(view["fields"][3]["value"].clone()).context("Invalid window size")?;
                     let show_in_dock = view["fields"][4]["value"] == true;
+                    let compact_mode = view["fields"][5]["value"] == true;
                     layout.save()?;
                     self.pending_layout = Some(layout);
                     i18n::save(&language)?;
@@ -13880,6 +16623,7 @@ impl Launcher {
                         WindowSettings {
                             pop_to_root_policy: policy,
                             show_in_dock,
+                            compact_mode,
                         },
                     )?;
                     appearance.save(&appearance_settings_path())?;
@@ -13888,6 +16632,11 @@ impl Launcher {
                     if self.show_in_dock != show_in_dock {
                         self.show_in_dock = show_in_dock;
                         window_lifecycle::apply_dock_visibility(show_in_dock);
+                    }
+                    if self.compact_mode != compact_mode {
+                        self.compact_mode = compact_mode;
+                        self.compact_expanded = false;
+                        self.compact_height_active = true;
                     }
                     cx.global_mut::<theme::Theme>().appearance = appearance;
                     self.return_to_settings(cx);
@@ -14463,6 +17212,149 @@ impl Launcher {
                     .detach();
                     return Ok(());
                 }
+                if matches!(self.host_form, Some(HostForm::CreateReminder)) {
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let title = read_text(0);
+                    anyhow::ensure!(!title.trim().is_empty(), "Reminder title is required");
+                    let due_raw = read_text(1);
+                    let due_unix = if due_raw.trim().is_empty() {
+                        None
+                    } else if let Some(ts) = parse_iso8601_unix(&due_raw) {
+                        Some(ts)
+                    } else if let Some(parsed) = xcast_core::calendar_parse::parse_natural_event(
+                        &format!("Reminder {}", due_raw.trim()),
+                        xcast_core::focus::unix_now(),
+                        current_tz_offset_secs(),
+                    ) {
+                        parse_iso8601_unix(&parsed.start_iso)
+                    } else {
+                        bail!("Could not parse reminder due date (use natural language like 'tomorrow 5pm' or ISO-8601)");
+                    };
+                    let list = read_text(2);
+                    let priority: i32 = view["fields"][3]["value"]
+                        .as_str()
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0);
+                    let notes = read_text(4);
+                    let input = native_apple::CreateReminderInput {
+                        title: title.trim().to_owned(),
+                        notes: notes.trim().to_owned(),
+                        list: (!list.trim().is_empty()).then(|| list.trim().to_owned()),
+                        due_unix,
+                        priority: (priority > 0).then_some(priority),
+                    };
+                    self.status = Some(i18n::text("Creating reminder…"));
+                    cx.spawn(async move |this, cx| {
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move { native_apple::reminders_create(&input) })
+                            .await;
+                        let _ = this.update(cx, |launcher, cx| {
+                            match res {
+                                Ok(rec) => {
+                                    launcher.status = Some(format!(
+                                        "{}: {}",
+                                        i18n::text("Created reminder"),
+                                        rec.title
+                                    ));
+                                    launcher.open_reminders_view(cx);
+                                }
+                                Err(err) => launcher.status = Some(err.to_string()),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                    return Ok(());
+                }
+                if let Some(HostForm::ShortcutInput(shortcut_name)) = &self.host_form {
+                    let shortcut_name = shortcut_name.clone();
+                    let input_text = if self.selected == 1 && host_text_editable_form_row(&view["fields"][1]) {
+                        raw_value.clone()
+                    } else {
+                        view["fields"][1]["value"].as_str().unwrap_or("").to_owned()
+                    };
+                    self.status = Some(format!(
+                        "{} {}",
+                        i18n::text("Running shortcut"),
+                        shortcut_name
+                    ));
+                    cx.spawn(async move |this, cx| {
+                        let opt = (!input_text.is_empty()).then_some(input_text);
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move {
+                                shortcuts::run_shortcut(&shortcut_name, opt.as_deref())
+                            })
+                            .await;
+                        let _ = this.update(cx, |launcher, cx| {
+                            match res {
+                                Ok(result) => {
+                                    let msg = if result.output.is_empty() {
+                                        format!("{}: {}", i18n::text("Ran shortcut"), result.name)
+                                    } else {
+                                        launcher.copy_text_to_clipboard(
+                                            result.output.clone(),
+                                            "Ran shortcut and copied output",
+                                            cx,
+                                        );
+                                        format!(
+                                            "{}: {}",
+                                            i18n::text("Ran shortcut"),
+                                            truncate_summary(&result.output, 60)
+                                        )
+                                    };
+                                    launcher.status = Some(msg.clone());
+                                    launcher.show_notification(
+                                        serde_json::json!({"type": "hud", "title": msg}),
+                                        cx,
+                                    );
+                                    launcher.open_shortcuts_view(cx);
+                                }
+                                Err(err) => launcher.status = Some(err.to_string()),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::AddColor)) {
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let literal = read_text(0);
+                    let name = read_text(1);
+                    let saved = color_picker::add_color_from_literal(
+                        &literal,
+                        (!name.trim().is_empty()).then_some(name.trim()),
+                    )?;
+                    self.status = Some(format!("{} {}", i18n::text("Saved color"), saved.hex()));
+                    self.open_colors_view("", cx);
+                    return Ok(());
+                }
+                if let Some(HostForm::RenameColor(color_id)) = &self.host_form {
+                    let color_id = color_id.clone();
+                    let new_name = if self.selected == 0 && host_text_editable_form_row(&view["fields"][0]) {
+                        raw_value.clone()
+                    } else {
+                        view["fields"][0]["value"].as_str().unwrap_or("").to_owned()
+                    };
+                    let renamed = color_picker::rename_color(&color_id, &new_name)?;
+                    self.status = Some(format!("{}: {}", i18n::text("Renamed color"), renamed.name));
+                    self.open_colors_view("", cx);
+                    return Ok(());
+                }
                 if matches!(self.host_form, Some(HostForm::DefineWord)) {
                     let action_id = extension_actions(view, self.selected)
                         .get(action_selection)
@@ -14697,6 +17589,67 @@ impl Launcher {
                     };
                     xcast_core::dictation::save_dictation_settings(&dict_cfg)?;
                     match action_id.as_str() {
+                        "dictate-stream-toggle" => {
+                            if let Some(handle) = self.dictation_stream.take() {
+                                let fallback_preview = self.dictation_preview.clone();
+                                self.status = Some(i18n::text("Stopping streaming dictation…"));
+                                cx.notify();
+                                cx.spawn(async move |this, cx| {
+                                    let res = cx
+                                        .background_executor()
+                                        .spawn(async move {
+                                            handle.stop_and_finish(Duration::from_secs(6))
+                                        })
+                                        .await;
+                                    let _ = this.update(cx, |launcher, cx| {
+                                        match res {
+                                            Ok(text) => {
+                                                let final_text = if text.trim().is_empty() {
+                                                    fallback_preview
+                                                } else {
+                                                    text
+                                                };
+                                                launcher.finish_streaming_dictation_transcript(
+                                                    final_text, cx,
+                                                );
+                                            }
+                                            Err(err) => {
+                                                if !fallback_preview.trim().is_empty() {
+                                                    launcher.finish_streaming_dictation_transcript(
+                                                        fallback_preview,
+                                                        cx,
+                                                    );
+                                                } else {
+                                                    launcher.status = Some(err.to_string());
+                                                    if matches!(
+                                                        launcher.host_form,
+                                                        Some(HostForm::Dictation)
+                                                    ) {
+                                                        launcher.open_dictation_view(cx);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        cx.notify();
+                                    });
+                                })
+                                .detach();
+                            } else {
+                                self.dictation_target_pid = clipboard::last_target_pid();
+                                self.dictation_preview.clear();
+                                let handle = native_apple::start_dictate_stream()?;
+                                self.dictation_stream = Some(handle);
+                                self.status = Some(i18n::text("Streaming dictation active"));
+                                self.open_dictation_view(cx);
+                            }
+                        }
+                        "dictate-stream-cancel" => {
+                            if let Some(handle) = self.dictation_stream.take() {
+                                handle.cancel();
+                            }
+                            self.status = Some(i18n::text("Streaming dictation cancelled"));
+                            self.open_dictation_view(cx);
+                        }
                         "clear-history" => {
                             xcast_core::dictation::clear_dictation_history()?;
                             self.status = Some(i18n::text("Cleared dictation history"));
@@ -15283,9 +18236,14 @@ impl Launcher {
                     return self.execute_entry_inner(entry, None, cx);
                 }
                 if let Some(HostForm::CommandPreferences(entry)) = &self.host_form {
+                    let disabled = self
+                        .launcher_preferences
+                        .get(&entry.id)
+                        .is_some_and(|pref| pref.disabled);
                     let preference = xcast_core::LauncherPreference {
                         alias:view["fields"][0]["value"].as_str().unwrap_or("").trim().to_owned(),
                         hotkey:view["fields"][1]["value"].as_str().unwrap_or("").trim().to_owned(),
+                        disabled,
                     };
                     let registry = self.hotkeys.as_mut().context("Global shortcuts are unavailable")?;
                     registry.set_command(&self.store, &entry.id, &preference)?;
@@ -15669,6 +18627,8 @@ impl Launcher {
                     self.action_selection = 0;
                     match action.as_str() {
                         "store:add-local" => self.add_local_extension(cx),
+                        "store:browse-community" => self.open_community_catalog_view(false, cx),
+                        "store:install-github" => self.open_community_github_url_form(cx),
                         "store:container-install" => {
                             let package: xcast_core::ContainerPackageManifest = serde_json::from_value(item["containerPackage"].clone())?;
                             package.validate()?;
@@ -15704,6 +18664,102 @@ impl Launcher {
                             }
                         }
                         _ => {}
+                    }
+                    cx.notify();
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::CommunityGithubUrl)) {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|v| v["id"].as_str())
+                        .unwrap_or("community:fetch-url")
+                        .to_owned();
+                    let url = if self.selected == 0 && host_text_editable_form_row(&view["fields"][0]) {
+                        raw_value.clone()
+                    } else {
+                        view["fields"][0]["value"].as_str().unwrap_or("").to_owned()
+                    };
+                    match action.as_str() {
+                        "community:browse" => self.open_community_catalog_view(false, cx),
+                        "community:back" => self.reload_extension_store(cx),
+                        _ => {
+                            let ext_ref = extension_community::parse_github_extension_url(&url)?;
+                            self.open_community_preview_for_ref(ext_ref, false, cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastCommunityStore"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|v| v["id"].as_str())
+                        .unwrap_or("community:preview")
+                        .to_owned();
+                    let item = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .cloned()
+                        .unwrap_or_default();
+                    match action.as_str() {
+                        "community:back" => self.reload_extension_store(cx),
+                        "community:refresh" => self.open_community_catalog_view(true, cx),
+                        "community:install-github" => self.open_community_github_url_form(cx),
+                        "community:open-github" => {
+                            let url = item["htmlUrl"]
+                                .as_str()
+                                .or_else(|| item["url"].as_str())
+                                .filter(|u| u.starts_with("https://github.com/"))
+                                .context("Select a community extension")?;
+                            Command::new("/usr/bin/open").arg(url).spawn()?;
+                        }
+                        _ => {
+                            let ext_ref = if let Some(raw_url) = item["htmlUrl"]
+                                .as_str()
+                                .or_else(|| item["url"].as_str())
+                            {
+                                extension_community::parse_github_extension_url(raw_url)?
+                            } else if let Some(summary_val) = item.get("communitySummary") {
+                                let summary: extension_community::CommunityExtensionSummary =
+                                    serde_json::from_value(summary_val.clone())
+                                        .context("Select a community extension")?;
+                                summary.extension_ref()
+                            } else {
+                                bail!("Select a community extension to preview");
+                            };
+                            self.open_community_preview_for_ref(ext_ref, true, cx);
+                        }
+                    }
+                    cx.notify();
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastCommunityPreview"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|v| v["id"].as_str())
+                        .unwrap_or("community:confirm-install")
+                        .to_owned();
+                    let preview_val = view["communityPreview"].clone();
+                    match action.as_str() {
+                        "community:back" => {
+                            if self.community_preview_from_catalog {
+                                self.open_community_catalog_view(false, cx);
+                            } else {
+                                self.reload_extension_store(cx);
+                            }
+                        }
+                        "community:open-github" => {
+                            let preview: extension_community::CommunityExtensionPreview =
+                                serde_json::from_value(preview_val)
+                                    .context("Extension preview payload missing")?;
+                            let url = preview.source.canonical_url();
+                            Command::new("/usr/bin/open").arg(&url).spawn()?;
+                        }
+                        _ => {
+                            let preview: extension_community::CommunityExtensionPreview =
+                                serde_json::from_value(preview_val)
+                                    .context("Extension preview payload missing")?;
+                            self.install_community_preview(preview, cx);
+                        }
                     }
                     cx.notify();
                     return Ok(());
@@ -16542,6 +19598,369 @@ impl Launcher {
                     }
                     return Ok(());
                 }
+                if self.extension_control.is_none() && view["xcastShortcuts"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("run-shortcut")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    match action.as_str() {
+                        "open-shortcuts-app" => {
+                            shortcuts::open_shortcuts_app()?;
+                            self.status = Some(i18n::text("Opened Shortcuts app"));
+                        }
+                        "refresh-shortcuts" => self.open_shortcuts_view(cx),
+                        "edit-shortcut" => {
+                            let name = selected_item
+                                .and_then(|i| i["name"].as_str())
+                                .context("Select a shortcut")?;
+                            shortcuts::open_shortcut_in_app(name)?;
+                            self.status = Some(i18n::text("Opened shortcut in Shortcuts app"));
+                        }
+                        "run-shortcut-input" => {
+                            let name = selected_item
+                                .and_then(|i| i["name"].as_str())
+                                .context("Select a shortcut")?
+                                .to_owned();
+                            self.selected = 1;
+                            self.set_host_form(
+                                HostForm::ShortcutInput(name.clone()),
+                                Mode::ExtensionView {
+                                    title: i18n::text("Run Shortcut with Input"),
+                                    view: p1_views::shortcut_input_form(&name),
+                                },
+                                "",
+                                "Text input for shortcut",
+                                cx,
+                            );
+                        }
+                        _ => {
+                            let name = selected_item
+                                .and_then(|i| i["name"].as_str())
+                                .context("Select a shortcut")?
+                                .to_owned();
+                            self.status = Some(format!("{} {name}", i18n::text("Running shortcut")));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let res = cx
+                                    .background_executor()
+                                    .spawn(async move { shortcuts::run_shortcut(&name, None) })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match res {
+                                        Ok(result) => {
+                                            let msg = if result.output.is_empty() {
+                                                format!("{}: {}", i18n::text("Ran shortcut"), result.name)
+                                            } else {
+                                                launcher.copy_text_to_clipboard(
+                                                    result.output.clone(),
+                                                    "Ran shortcut and copied output",
+                                                    cx,
+                                                );
+                                                format!(
+                                                    "{}: {}",
+                                                    i18n::text("Ran shortcut"),
+                                                    truncate_summary(&result.output, 60)
+                                                )
+                                            };
+                                            launcher.status = Some(msg.clone());
+                                            launcher.show_notification(
+                                                serde_json::json!({"type": "hud", "title": msg}),
+                                                cx,
+                                            );
+                                        }
+                                        Err(err) => launcher.status = Some(err.to_string()),
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastColors"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("copy-hex")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    let cur_q = self.input.read(cx).text().to_owned();
+                    match action.as_str() {
+                        "pick-color" => self.run_pick_color(true, cx),
+                        "add-color" => {
+                            self.selected = 0;
+                            self.set_host_form(
+                                HostForm::AddColor,
+                                Mode::ExtensionView {
+                                    title: i18n::text("Add Color"),
+                                    view: p1_views::add_color_form(),
+                                },
+                                "",
+                                "#007AFF",
+                                cx,
+                            );
+                        }
+                        "refresh-colors" => self.open_colors_view(&cur_q, cx),
+                        "rename-color" => {
+                            let item = selected_item.context("Select a color")?;
+                            let id = item["id"].as_str().context("Select a color")?.to_owned();
+                            let name = item["colorName"].as_str().unwrap_or("").to_owned();
+                            let hex = item["hex"].as_str().unwrap_or("").to_owned();
+                            self.selected = 0;
+                            self.set_host_form(
+                                HostForm::RenameColor(id),
+                                Mode::ExtensionView {
+                                    title: i18n::text("Rename Color"),
+                                    view: p1_views::rename_color_form(&name, &hex),
+                                },
+                                &name,
+                                "Color name",
+                                cx,
+                            );
+                        }
+                        "toggle-pin" => {
+                            let id = selected_item.and_then(|i| i["id"].as_str()).context("Select a color")?.to_owned();
+                            let updated = color_picker::toggle_pin(&id)?;
+                            self.open_colors_view(&cur_q, cx);
+                            self.status = Some(i18n::text(if updated.pinned { "Pinned color" } else { "Unpinned color" }));
+                        }
+                        "delete-color" => {
+                            let id = selected_item.and_then(|i| i["id"].as_str()).context("Select a color")?.to_owned();
+                            color_picker::delete_color(&id)?;
+                            self.open_colors_view(&cur_q, cx);
+                            self.status = Some(i18n::text("Deleted color"));
+                        }
+                        "copy-rgb" => {
+                            let val = selected_item.and_then(|i| i["rgb"].as_str()).context("Select a color")?.to_owned();
+                            self.copy_text_to_clipboard(val, "Copied RGB color", cx);
+                        }
+                        "copy-hsl" => {
+                            let val = selected_item.and_then(|i| i["hsl"].as_str()).context("Select a color")?.to_owned();
+                            self.copy_text_to_clipboard(val, "Copied HSL color", cx);
+                        }
+                        "copy-css" => {
+                            let val = selected_item.and_then(|i| i["css"].as_str()).context("Select a color")?.to_owned();
+                            self.copy_text_to_clipboard(val, "Copied CSS color", cx);
+                        }
+                        "copy-swiftui" => {
+                            let val = selected_item.and_then(|i| i["swiftui"].as_str()).context("Select a color")?.to_owned();
+                            self.copy_text_to_clipboard(val, "Copied SwiftUI color", cx);
+                        }
+                        _ => {
+                            let val = selected_item.and_then(|i| i["hex"].as_str()).context("Select a color")?.to_owned();
+                            self.copy_text_to_clipboard(val, "Copied HEX color", cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastReminders"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("toggle-reminder")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    match action.as_str() {
+                        "create-reminder" => {
+                            self.selected = 0;
+                            self.set_host_form(
+                                HostForm::CreateReminder,
+                                Mode::ExtensionView {
+                                    title: i18n::text("Create Reminder"),
+                                    view: p1_views::create_reminder_form(),
+                                },
+                                "",
+                                "Reminder title",
+                                cx,
+                            );
+                        }
+                        "toggle-completed-filter" => {
+                            self.reminders_include_completed = !self.reminders_include_completed;
+                            self.open_reminders_view(cx);
+                        }
+                        "refresh-reminders" => self.open_reminders_view(cx),
+                        "copy-reminder" => {
+                            let item = selected_item.context("Select a reminder")?;
+                            let title = item["rawTitle"].as_str().unwrap_or("");
+                            let notes = item["notes"].as_str().unwrap_or("");
+                            let text = if notes.trim().is_empty() {
+                                title.to_owned()
+                            } else {
+                                format!("{title}\n{notes}")
+                            };
+                            self.copy_text_to_clipboard(text, "Copied reminder", cx);
+                        }
+                        _ => {
+                            let id = selected_item
+                                .and_then(|i| i["reminderId"].as_str())
+                                .context("Select a reminder")?
+                                .to_owned();
+                            let next_completed = !selected_item
+                                .and_then(|i| i["completed"].as_bool())
+                                .unwrap_or(false);
+                            self.status = Some(i18n::text("Updating reminder…"));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let res = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        native_apple::reminders_toggle(&id, Some(next_completed))
+                                    })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match res {
+                                        Ok(toggled) => {
+                                            let msg = i18n::text(if toggled.completed {
+                                                "Marked reminder complete"
+                                            } else {
+                                                "Marked reminder incomplete"
+                                            });
+                                            launcher.open_reminders_view(cx);
+                                            launcher.status = Some(msg.clone());
+                                            launcher.show_notification(
+                                                serde_json::json!({"type": "hud", "title": msg}),
+                                                cx,
+                                            );
+                                        }
+                                        Err(err) => launcher.status = Some(err.to_string()),
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastAppleNotes"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("open-apple-note")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    match action.as_str() {
+                        "refresh-apple-notes" => {
+                            let q = self.input.read(cx).text().to_owned();
+                            self.open_apple_notes_view(&q, cx);
+                        }
+                        "copy-note-snippet" => {
+                            let item = selected_item.context("Select an Apple Note")?;
+                            let snippet = item["snippet"].as_str().unwrap_or("").trim();
+                            let text = if snippet.is_empty() {
+                                item["title"].as_str().unwrap_or("").to_owned()
+                            } else {
+                                snippet.to_owned()
+                            };
+                            self.copy_text_to_clipboard(text, "Copied Apple Note excerpt", cx);
+                        }
+                        _ => {
+                            let id = selected_item
+                                .and_then(|i| i["noteId"].as_str())
+                                .context("Select an Apple Note")?
+                                .to_owned();
+                            self.status = Some(i18n::text("Opening Apple Note…"));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let res = cx
+                                    .background_executor()
+                                    .spawn(async move { native_apple::notes_open(&id) })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match res {
+                                        Ok(()) => {
+                                            launcher.status = Some(i18n::text("Opened Apple Note"));
+                                        }
+                                        Err(err) => launcher.status = Some(err.to_string()),
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastBrowserBookmarks"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("open-bookmark")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    match action.as_str() {
+                        "refresh-bookmarks" => {
+                            let q = self.input.read(cx).text().to_owned();
+                            self.open_browser_bookmarks_view(&q, cx);
+                        }
+                        "copy-bookmark-url" => {
+                            let url = selected_item
+                                .and_then(|i| i["url"].as_str())
+                                .context("Select a bookmark")?
+                                .to_owned();
+                            self.copy_text_to_clipboard(url, "Copied bookmark URL", cx);
+                        }
+                        _ => {
+                            let url = selected_item
+                                .and_then(|i| i["url"].as_str())
+                                .context("Select a bookmark")?;
+                            browser_data::open_bookmark(url)?;
+                            self.status = Some(i18n::text("Opened bookmark"));
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastBrowserTabs"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("focus-tab")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    match action.as_str() {
+                        "refresh-tabs" => {
+                            let q = self.input.read(cx).text().to_owned();
+                            self.open_browser_tabs_view(&q, cx);
+                        }
+                        "copy-tab-url" => {
+                            let url = selected_item
+                                .and_then(|i| i["url"].as_str())
+                                .context("Select a browser tab")?
+                                .to_owned();
+                            self.copy_text_to_clipboard(url, "Copied tab URL", cx);
+                        }
+                        _ => {
+                            let tab_val = selected_item
+                                .and_then(|i| i.get("tab"))
+                                .context("Select a browser tab")?
+                                .clone();
+                            let tab: browser_data::BrowserTab = serde_json::from_value(tab_val)
+                                .context("Invalid browser tab payload")?;
+                            self.status = Some(i18n::text("Switching to browser tab…"));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let res = cx
+                                    .background_executor()
+                                    .spawn(async move { browser_data::focus_tab(&tab) })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match res {
+                                        Ok(()) => {
+                                            launcher.status = Some(i18n::text("Focused browser tab"));
+                                        }
+                                        Err(err) => launcher.status = Some(err.to_string()),
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                    }
+                    return Ok(());
+                }
                 if self.extension_control.is_none() && view["xcastScreenshots"] == true {
                     let action = extension_actions(view, self.selected)
                         .get(action_selection)
@@ -16794,6 +20213,122 @@ impl Launcher {
                         });
                     })
                     .detach();
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastUninstallApps"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("inspect-uninstall")
+                        .to_owned();
+                    let selected_path = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["path"].as_str())
+                        .map(PathBuf::from);
+                    match action.as_str() {
+                        "refresh-uninstall-apps" => {
+                            self.status = Some(i18n::text("Refreshing applications…"));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let _ = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        Store::open(&default_db_path())
+                                            .and_then(|s| app_catalog::refresh(&s))
+                                    })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    launcher.refresh();
+                                    launcher.open_uninstall_apps_view(cx);
+                                    launcher.status = Some(i18n::text("Applications refreshed"));
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                        "reveal-app" => {
+                            if let Some(path) = selected_path {
+                                Command::new("/usr/bin/open").arg("-R").arg(path).spawn()?;
+                            }
+                        }
+                        _ => {
+                            let path = selected_path.context("Select an application")?;
+                            self.begin_uninstall_review(path, true, cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastUninstallReview"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("toggle-artifact")
+                        .to_owned();
+                    let selected_item = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .cloned();
+                    match action.as_str() {
+                        "back-uninstall-apps" => {
+                            self.uninstall_review = None;
+                            self.open_uninstall_apps_view(cx);
+                        }
+                        "select-all-artifacts" => {
+                            if let Some((plan, _)) = &mut self.uninstall_review {
+                                plan.set_all_selected(true);
+                            }
+                            self.update_uninstall_review_view(self.selected, cx);
+                        }
+                        "select-bundle-only" => {
+                            if let Some((plan, _)) = &mut self.uninstall_review {
+                                plan.select_bundle_only();
+                            }
+                            self.update_uninstall_review_view(self.selected, cx);
+                        }
+                        "reveal-bundle" => {
+                            if let Some((plan, _)) = &self.uninstall_review {
+                                Command::new("/usr/bin/open").arg("-R").arg(&plan.bundle_path).spawn()?;
+                            }
+                        }
+                        "reveal-artifact" => {
+                            if let Some(p) = selected_item
+                                .as_ref()
+                                .and_then(|item| item["path"].as_str())
+                            {
+                                Command::new("/usr/bin/open").args(["-R", p]).spawn()?;
+                            }
+                        }
+                        "uninstall-selected" => {
+                            self.confirm_and_execute_uninstall(
+                                app_uninstall::DeletionMode::MoveToTrash,
+                                cx,
+                            )?;
+                        }
+                        "delete-selected-permanently" => {
+                            self.confirm_and_execute_uninstall(
+                                app_uninstall::DeletionMode::PermanentDelete,
+                                cx,
+                            )?;
+                        }
+                        _ => {
+                            if let Some(idx) = selected_item
+                                .as_ref()
+                                .and_then(|item| item["artifactIndex"].as_u64())
+                                .map(|n| n as usize)
+                            {
+                                if let Some((plan, _)) = &mut self.uninstall_review {
+                                    plan.toggle_at(idx);
+                                }
+                                self.update_uninstall_review_view(self.selected, cx);
+                            } else {
+                                self.confirm_and_execute_uninstall(
+                                    app_uninstall::DeletionMode::MoveToTrash,
+                                    cx,
+                                )?;
+                            }
+                        }
+                    }
                     return Ok(());
                 }
                 if self.extension_control.is_none() && view["xcastProcesses"] == true {
@@ -19638,7 +23173,7 @@ impl Launcher {
         }
     }
 
-    fn refresh(&mut self) {
+    pub(crate) fn refresh(&mut self) {
         if let Ok(usage) = self.store.launcher_usage() {self.launcher_usage = usage;}
         if let Ok(preferences) = self.store.launcher_preferences() {self.launcher_preferences = preferences;}
         if let Ok(tags) = self.store.all_content_tags() {self.content_tags = tags;}
@@ -19853,6 +23388,9 @@ impl Launcher {
         for system_entry in system_commands::entries().into_iter().rev() {
             self.entries.insert(0, system_entry);
         }
+        for settings_pane in system_settings::entries().into_iter().rev() {
+            self.entries.insert(0, settings_pane);
+        }
         self.entries.insert(
             0,
             Entry {
@@ -20004,12 +23542,23 @@ impl Launcher {
             ("xcast:create-contact", "Create Contact", "Add a new contact to macOS Contacts"),
             ("xcast:calendar", "My Schedule", "View upcoming Calendar events and join meetings"),
             ("xcast:create-event", "Create Calendar Event", "Add an event to your default macOS Calendar"),
+            ("xcast:schedule-menubar", "My Schedule Menu Bar", "Show upcoming meeting countdown and 1-click Join in the macOS menu bar"),
+            ("xcast:compact-mode", "Compact Mode", "Collapse empty Root Search to a single bar until you type or press ↓"),
+            ("xcast:reminders", "Reminders", "View, complete, and create macOS Reminders"),
+            ("xcast:create-reminder", "Create Reminder", "Add a new reminder to macOS Reminders"),
+            ("xcast:apple-notes", "Search Apple Notes", "Search local Apple Notes and open directly in Notes.app"),
+            ("xcast:shortcuts", "Search Shortcuts", "Discover and run macOS Apple Shortcuts"),
+            ("xcast:pick-color", "Pick Color", "Sample any pixel on screen and save to Color History"),
+            ("xcast:organize-colors", "Organize Colors", "Browse saved colors, preview swatches, and copy HEX/RGB/HSL/CSS/SwiftUI"),
+            ("xcast:browser-bookmarks", "Search Browser Bookmarks", "Search local bookmarks across Chrome, Arc, Brave, Edge, Vivaldi, Safari, and Firefox"),
+            ("xcast:browser-tabs", "Search Browser Tabs", "Search and switch to open browser tabs"),
             ("xcast:screenshots", "Search Screenshots", "Browse screenshots, extract text/QR (OCR), copy or trash"),
             ("xcast:paste-latest-screenshot", "Paste Latest Screenshot", "Copy and paste the newest screenshot into the active app"),
             ("xcast:open-camera", "Open Camera", "Inspect video cameras, remember preference and launch preview"),
             ("xcast:menu-items", "Search Menu Items", "Search and trigger menu bar commands of the frontmost app"),
             ("xcast:define-word", "Define Word", "Look up definitions in macOS Dictionary offline"),
             ("xcast:processes", "Kill Process", "Inspect running processes and quit or force-kill safely"),
+            ("xcast:uninstall-applications", "Uninstall Applications", "Uninstall macOS apps and move related support files to Trash"),
             ("xcast:audio-devices", "Switch Audio Device", "Select macOS default audio output or input device"),
             ("xcast:auto-quit", "Auto Quit Applications", "Automatically quit idle applications except XCast and Finder"),
             ("xcast:hyper-key", "Hyper Key", "Remap Caps Lock via hidutil with explicit opt-in and restore"),
@@ -20079,6 +23628,16 @@ impl Launcher {
                     "{subtitle} ({})",
                     if self.ai_usage_menubar_enabled { "On" } else { "Off" }
                 )
+            } else if id == "xcast:schedule-menubar" {
+                format!(
+                    "{subtitle} ({})",
+                    if self.schedule_menubar_enabled { "On" } else { "Off" }
+                )
+            } else if id == "xcast:compact-mode" {
+                format!(
+                    "{subtitle} ({})",
+                    if self.compact_mode { "On" } else { "Off" }
+                )
             } else {
                 subtitle.into()
             };
@@ -20099,7 +23658,11 @@ impl Launcher {
         self.search_index.update(std::mem::take(&mut self.entries));
         self.entries = self.search_index.search(&self.query, usize::MAX, &self.launcher_usage, &self.launcher_preferences);
         for entry in i18n::search_entries(self.search_index.entries(), &self.query) {
-            if !self.entries.iter().any(|item| item.id == entry.id) { self.entries.push(entry); }
+            if !self.launcher_preferences.get(&entry.id).is_some_and(|p| p.disabled)
+                && !self.entries.iter().any(|item| item.id == entry.id)
+            {
+                self.entries.push(entry);
+            }
         }
         if self.query.trim().is_empty() {
             rank_launcher_entries(&mut self.entries, &self.launcher_usage);
@@ -20227,6 +23790,11 @@ impl Launcher {
         }
         self.script_generation
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if matches!(self.mode, Mode::Search)
+            && self.try_submit_inline_args(entry.clone(), launch.clone(), cx)?
+        {
+            return Ok(());
+        }
         if entry.kind == EntryKind::ScriptCommand {
             let script = script_commands::load(&self.store, &entry)?;
             if !script.fields.is_empty() {
@@ -20883,6 +24451,98 @@ impl Launcher {
             );
             return Ok(());
         }
+        if let Some(pane) = system_settings::find(&entry.id) {
+            let pane_id = pane.id;
+            self.status = Some(i18n::text("Opening System Settings…"));
+            cx.notify();
+            cx.spawn(async move |this, cx| {
+                let res = cx
+                    .background_executor()
+                    .spawn(async move { system_settings::execute(pane_id) })
+                    .await;
+                let _ = this.update(cx, |launcher, cx| {
+                    match res {
+                        Ok(msg) => {
+                            launcher.status = Some(msg.clone());
+                            launcher.show_notification(
+                                serde_json::json!({"type": "hud", "title": msg}),
+                                cx,
+                            );
+                        }
+                        Err(err) => launcher.status = Some(err.to_string()),
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+            return Ok(());
+        }
+        if entry.id == "xcast:schedule-menubar" {
+            let next_enabled = !self.schedule_menubar_enabled;
+            self.set_schedule_menubar(next_enabled, cx)?;
+            let msg = i18n::text(if next_enabled {
+                "My Schedule Menu Bar enabled"
+            } else {
+                "My Schedule Menu Bar hidden"
+            });
+            self.status = Some(msg.clone());
+            self.show_notification(serde_json::json!({"type": "hud", "title": msg}), cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:compact-mode" {
+            let next = !self.compact_mode;
+            self.set_compact_mode(next, cx)?;
+            let msg = i18n::text(if next {
+                "Compact Mode enabled"
+            } else {
+                "Compact Mode disabled"
+            });
+            self.status = Some(msg.clone());
+            self.show_notification(serde_json::json!({"type": "hud", "title": msg}), cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:shortcuts" {
+            self.open_shortcuts_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:pick-color" {
+            self.run_pick_color(false, cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:organize-colors" {
+            self.open_colors_view("", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:reminders" {
+            self.open_reminders_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:create-reminder" {
+            self.selected = 0;
+            self.set_host_form(
+                HostForm::CreateReminder,
+                Mode::ExtensionView {
+                    title: i18n::text("Create Reminder"),
+                    view: p1_views::create_reminder_form(),
+                },
+                "",
+                "Reminder title",
+                cx,
+            );
+            return Ok(());
+        }
+        if entry.id == "xcast:apple-notes" {
+            self.open_apple_notes_view("", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:browser-bookmarks" {
+            self.open_browser_bookmarks_view("", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:browser-tabs" {
+            self.open_browser_tabs_view("", cx);
+            return Ok(());
+        }
         if entry.id == "xcast:screenshots" {
             self.open_screenshots_view("", cx);
             return Ok(());
@@ -20904,6 +24564,10 @@ impl Launcher {
         }
         if entry.id == "xcast:processes" {
             self.open_processes_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:uninstall-applications" {
+            self.open_uninstall_apps_view(cx);
             return Ok(());
         }
         if entry.id == "xcast:audio-devices" {
@@ -21211,6 +24875,7 @@ impl Launcher {
             );
             self.selected = 0;
             self.refresh_clipboard("")?;
+            self.spawn_background_clipboard_ocr(cx);
             self.status = Some(if self.clipboard_settings.enabled {
                 "Local only · marked sensitive/temporary content is skipped".into()
             } else {
@@ -21933,11 +25598,42 @@ impl Render for Launcher {
             window.focus(&input.read(cx).focus_handle(cx));
             self.action_panel_was_open = self.action_panel_open;
         }
+        if let Some(session) = self.inline_args.as_mut() {
+            if let Some(target) = session.pending_focus.take() {
+                match target {
+                    Some(idx) => {
+                        if let Some(pill) = session.inputs.get(idx) {
+                            window.focus(&pill.read(cx).focus_handle(cx));
+                        }
+                    }
+                    None => {
+                        window.focus(&self.input.read(cx).focus_handle(cx));
+                    }
+                }
+            }
+        }
+        if self.pending_main_input_focus {
+            self.pending_main_input_focus = false;
+            window.focus(&self.input.read(cx).focus_handle(cx));
+        }
+        let compact_collapsed = self.is_compact_collapsed();
+        if self.compact_mode || self.compact_height_active {
+            let target_height = if compact_collapsed { 68.0 } else { 520.0 };
+            window_lifecycle::set_launcher_height(target_height);
+            self.compact_height_active = self.compact_mode;
+        }
         self.input.update(cx, |input, _| input.refresh_inline_emoji(window));
         let mode_label = self.mode_label();
         self.update_accessibility(&mode_label, true, cx);
         if matches!(self.mode, Mode::Search | Mode::FileSearch) {
             self.request_entry_icons(cx);
+        } else if self.extension_control.is_none() {
+            if let Mode::ExtensionView { view, .. } = &self.mode {
+                let paths = extension_view_file_icon_paths(view);
+                if !paths.is_empty() {
+                    self.request_file_icons(paths, cx);
+                }
+            }
         }
         let visible_range = self.visible_entry_range();
         let rows = if matches!(self.mode, Mode::Search | Mode::FileSearch) {
@@ -21952,7 +25648,7 @@ impl Render for Launcher {
                         EntryKind::Quicklink => ("link-16", "Quicklink"),
                         EntryKind::Snippet => ("text-16", "Snippet"),
                         EntryKind::Note => ("pencil-16", "Note"),
-                        EntryKind::Command => ("terminal-16", "Command"),
+                        EntryKind::Command => (builtin_command_icon_symbol(&entry.id), "Command"),
                         EntryKind::Extension => ("box-16", "Extension"),
                         EntryKind::Calculator => ("calculator-16", "Calculator"),
                         EntryKind::File => ("text-16", "File"),
@@ -22110,6 +25806,9 @@ impl Render for Launcher {
                         .when(!selected, |row| row.hover(|row| row.bg(colors.hover)))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             this.selected = index;
+                            if matches!(this.mode, Mode::Search) {
+                                this.sync_inline_args(cx);
+                            }
                             this.refresh_file_inspector(cx);
                             cx.notify();
                         }))
@@ -22133,6 +25832,23 @@ impl Render for Launcher {
                             }
                         })
                         .child(div().min_w_0().flex_1().flex().items_center().gap_2()
+                            .when(
+                                matches!(self.mode, Mode::FileSearch)
+                                    && self.file_buffer.iter().any(|p| p.to_string_lossy() == entry.target),
+                                |row| {
+                                    row.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .px_1()
+                                            .rounded(px(4.))
+                                            .bg(colors.focus)
+                                            .text_size(px(10.))
+                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .text_color(colors.window)
+                                            .child("✓"),
+                                    )
+                                },
+                            )
                             .child(div().min_w_0().overflow_hidden().text_ellipsis()
                                 .font_weight(gpui::FontWeight::MEDIUM).child(i18n::entry_title(entry)))
                             .when(!entry.subtitle.is_empty() && entry.subtitle != kind, |row| row.child(
@@ -22213,6 +25929,128 @@ impl Render for Launcher {
                         }))
                         .child(i18n::text(if self.emoji_preferences.save_ai_keywords { "Save AI-generated keywords: On" } else { "Save AI-generated keywords: Off" })))))
         });
+        let file_search_toolbar = matches!(self.mode, Mode::FileSearch).then(|| {
+            let scope_label = match self.file_search_scope {
+                file_search::SearchScope::ConfiguredRoots => i18n::text("Scope: Configured Folders"),
+                file_search::SearchScope::EntireMac => i18n::text("Scope: Entire Mac"),
+            };
+            let browse_label = self.file_browse_dir.as_ref().map(|dir| {
+                let raw = dir.display().to_string();
+                let short = if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+                    if let Ok(rel) = dir.strip_prefix(&home) {
+                        if rel.as_os_str().is_empty() {
+                            "~".to_owned()
+                        } else {
+                            format!("~/{}", rel.display())
+                        }
+                    } else {
+                        raw
+                    }
+                } else {
+                    raw
+                };
+                truncate_summary(&short, 38)
+            });
+            let buffer_count = self.file_buffer.len();
+            div()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .flex_wrap()
+                .gap_2()
+                .px_4()
+                .py_1p5()
+                .border_b_1()
+                .border_color(colors.subtle_divider)
+                .bg(colors.wash)
+                .child(
+                    div()
+                        .id("file-scope-pill")
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(6.))
+                        .bg(if self.file_search_scope == file_search::SearchScope::EntireMac {
+                            colors.selected
+                        } else {
+                            colors.badge
+                        })
+                        .border_1()
+                        .border_color(colors.border)
+                        .cursor_pointer()
+                        .text_size(px(11.))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(colors.text)
+                        .child(format!("{scope_label} · ⌘⇧S"))
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_file_search_scope(cx);
+                                cx.notify();
+                            }),
+                        ),
+                )
+                .when_some(browse_label, |bar, crumb| {
+                    bar.child(
+                        div()
+                            .id("file-breadcrumb-pill")
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(6.))
+                            .bg(colors.surface)
+                            .border_1()
+                            .border_color(colors.focus)
+                            .cursor_pointer()
+                            .text_size(px(11.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(colors.text)
+                            .child(format!("← {crumb}"))
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    this.navigate_file_browse_parent(cx);
+                                    cx.notify();
+                                }),
+                            ),
+                    )
+                })
+                .when(buffer_count > 0, |bar| {
+                    bar.child(
+                        div()
+                            .id("file-buffer-pill")
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(6.))
+                            .bg(colors.selected)
+                            .border_1()
+                            .border_color(colors.focus)
+                            .cursor_pointer()
+                            .text_size(px(11.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(colors.text)
+                            .child(format!(
+                                "[✓] {buffer_count} {} · ×",
+                                i18n::text("selected")
+                            ))
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    this.file_buffer.clear();
+                                    this.status = Some(i18n::text("Cleared multi-file buffer"));
+                                    cx.notify();
+                                }),
+                            ),
+                    )
+                })
+                .when(self.file_browse_dir.is_none(), |bar| {
+                    bar.child(
+                        div()
+                            .ml_auto()
+                            .text_size(px(10.))
+                            .text_color(colors.muted)
+                            .child("kind: ext: modified: content: · →/Tab folder · ⌘⇧B buffer"),
+                    )
+                })
+        });
         let clipboard_toolbar = matches!(self.mode, Mode::ClipboardHistory).then(|| {
             use xcast_core::ClipboardFilter;
             let settings = &self.clipboard_settings;
@@ -22224,201 +26062,106 @@ impl Render for Launcher {
                 ("Files", ClipboardFilter::Files, "files"),
                 ("Pinned", ClipboardFilter::Pinned, "pinned"),
             ];
-            let actions = [
+            let mut actions: Vec<(String, ClipboardAction, &'static str)> = vec![
                 (
-                    if settings.enabled {
-                        "Pause capture ⌘E".into()
+                    i18n::text(if settings.enabled {
+                        "Pause ⌘E"
                     } else {
-                        "Enable capture ⌘E".into()
-                    },
+                        "Capture ⌘E"
+                    }),
                     ClipboardAction::Toggle,
                     "toggle",
                 ),
                 (
-                    format!(
-                        "{} days / {} items ⌘R",
-                        settings.max_age_days, settings.max_count
-                    ),
+                    format!("{}d / {} ⌘R", settings.max_age_days, settings.max_count),
                     ClipboardAction::Retention,
                     "retention",
                 ),
             ];
-            let selected_item = self.clipboard_items.get(self.selected);
-            let queued = selected_item
-                .is_some_and(|item| self.clipboard_queue.iter().any(|id| id == &item.id));
-            let mut item_actions: Vec<(String, ClipboardAction, &'static str)> = vec![
-                (i18n::text("Paste"), ClipboardAction::Paste, "paste"),
-                (i18n::text("Copy"), ClipboardAction::Copy, "copy"),
-                (i18n::text("Paste plain"), ClipboardAction::PastePlain, "paste-plain"),
-                (i18n::text("Edit"), ClipboardAction::EditItem, "edit"),
-                (
-                    i18n::text(if queued { "Unqueue" } else { "Queue" }),
-                    ClipboardAction::QueueToggle,
-                    "queue",
-                ),
-                (
-                    i18n::text(if selected_item.is_some_and(|item| item.pinned) {
-                        "Unpin"
-                    } else {
-                        "Pin"
-                    }),
-                    ClipboardAction::Pin,
-                    "pin",
-                ),
-                (i18n::text("Delete"), ClipboardAction::Delete, "delete"),
-                (
-                    i18n::text(if self.clipboard_confirm_clear_unpinned {
-                        "Confirm unpinned"
-                    } else {
-                        "Delete unpinned"
-                    }),
-                    ClipboardAction::DeleteUnpinned,
-                    "delete-unpinned",
-                ),
-                (
-                    i18n::text(if self.clipboard_confirm_clear {
-                        "Confirm clear"
-                    } else {
-                        "Clear all"
-                    }),
-                    ClipboardAction::Clear,
-                    "clear",
-                ),
-            ];
-            if selected_item.is_some_and(|item| item.is_image()) {
-                item_actions.push((
-                    i18n::text("OCR / QR"),
-                    ClipboardAction::Ocr,
-                    "ocr",
-                ));
-            }
             if !self.clipboard_queue.is_empty() {
-                item_actions.push((
-                    i18n::text(&format!("Paste next ({})", self.clipboard_queue.len())),
+                actions.push((
+                    format!("{} ({})", i18n::text("Paste next"), self.clipboard_queue.len()),
                     ClipboardAction::PasteNextQueued,
                     "paste-next",
-                ));
-                item_actions.push((
-                    i18n::text("Clear queue"),
-                    ClipboardAction::ClearQueue,
-                    "clear-queue",
                 ));
             }
             div()
                 .flex()
-                .flex_col()
+                .items_center()
+                .justify_between()
                 .px_4()
                 .py_2()
-                .gap_1p5()
+                .gap_2()
+                .flex_wrap()
                 .border_b_1()
                 .border_color(colors.subtle_divider)
+                .child(div().flex().flex_wrap().gap_1().children(filters.into_iter().map(
+                    |(label, filter, id)| {
+                        let active = self.clipboard_filter == filter;
+                        div()
+                            .relative()
+                            .child(accessibility::frame(format!("clipboard-filter:{id}")))
+                            .h(px(24.))
+                            .px_2p5()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(if active { colors.focus } else { colors.subtle_divider })
+                            .bg(if active { colors.selected } else { colors.badge })
+                            .flex()
+                            .items_center()
+                            .text_size(px(11.))
+                            .font_weight(if active {
+                                gpui::FontWeight::SEMIBOLD
+                            } else {
+                                gpui::FontWeight::MEDIUM
+                            })
+                            .text_color(if active { colors.text } else { colors.muted })
+                            .hover(|h| h.bg(colors.surface))
+                            .cursor_pointer()
+                            .child(i18n::text(label))
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.clipboard_filter = filter;
+                                    this.selected = 0;
+                                    let query = this.clipboard_query.clone();
+                                    if let Err(error) = this.refresh_clipboard(&query) {
+                                        this.status = Some(error.to_string());
+                                    }
+                                    cx.notify();
+                                }),
+                            )
+                    },
+                )))
                 .child(
                     div()
                         .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
                         .flex_wrap()
-                        .child(div().flex().flex_wrap().gap_1().children(filters.into_iter().map(
-                            |(label, filter, id)| {
-                                let active = self.clipboard_filter == filter;
-                                div()
-                                    .relative()
-                                    .child(accessibility::frame(format!("clipboard-filter:{id}")))
-                                    .h(px(24.))
-                                    .px_2p5()
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(if active { colors.focus } else { colors.subtle_divider })
-                                    .bg(if active { colors.selected } else { colors.badge })
-                                    .flex()
-                                    .items_center()
-                                    .text_size(px(11.))
-                                    .font_weight(if active {
-                                        gpui::FontWeight::SEMIBOLD
-                                    } else {
-                                        gpui::FontWeight::MEDIUM
-                                    })
-                                    .text_color(if active { colors.text } else { colors.muted })
-                                    .hover(|h| h.bg(colors.surface))
-                                    .cursor_pointer()
-                                    .child(i18n::text(label))
-                                    .on_mouse_down(
-                                        gpui::MouseButton::Left,
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.clipboard_filter = filter;
-                                            this.selected = 0;
-                                            let query = this.clipboard_query.clone();
-                                            if let Err(error) = this.refresh_clipboard(&query) {
-                                                this.status = Some(error.to_string());
-                                            }
-                                            cx.notify();
-                                        }),
-                                    )
-                            },
-                        )))
+                        .items_center()
+                        .gap_1()
                         .child(
                             div()
+                                .relative()
+                                .child(accessibility::frame("clipboard-action:exclusions"))
+                                .h(px(24.))
+                                .px_2()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(colors.subtle_divider)
+                                .bg(colors.surface)
+                                .hover(|b| b.bg(colors.selected))
                                 .flex()
-                                .flex_wrap()
                                 .items_center()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .relative()
-                                        .child(accessibility::frame("clipboard-action:exclusions"))
-                                        .h(px(24.))
-                                        .px_2()
-                                        .rounded(px(6.))
-                                        .border_1()
-                                        .border_color(colors.subtle_divider)
-                                        .bg(colors.surface)
-                                        .hover(|b| b.bg(colors.selected))
-                                        .flex()
-                                        .items_center()
-                                        .text_size(px(11.))
-                                        .text_color(colors.secondary)
-                                        .cursor_pointer()
-                                        .child(crate::i18n::text("Application exclusions…"))
-                                        .on_mouse_down(
-                                            gpui::MouseButton::Left,
-                                            cx.listener(|this, _, _, cx| this.edit_clipboard_exclusions(cx)),
-                                        ),
-                                )
-                                .children(actions.into_iter().map(|(label, action, id)| {
-                                    div()
-                                        .relative()
-                                        .child(accessibility::frame(format!("clipboard-action:{id}")))
-                                        .h(px(24.))
-                                        .px_2()
-                                        .rounded(px(6.))
-                                        .border_1()
-                                        .border_color(colors.subtle_divider)
-                                        .bg(colors.surface)
-                                        .hover(|b| b.bg(colors.selected))
-                                        .flex()
-                                        .items_center()
-                                        .text_size(px(11.))
-                                        .text_color(colors.secondary)
-                                        .cursor_pointer()
-                                        .child(i18n::text(&label))
-                                        .on_mouse_down(
-                                            gpui::MouseButton::Left,
-                                            cx.listener(move |this, _, _, cx| {
-                                                if let Err(error) = this.clipboard_action(action, cx) {
-                                                    this.status = Some(error.to_string());
-                                                }
-                                                cx.notify();
-                                            }),
-                                        )
-                                })),
-                        ),
-                )
-                .child(
-                    div().flex().flex_wrap().gap_1().children(
-                        item_actions
-                        .into_iter()
-                        .map(|(label, action, id)| {
+                                .text_size(px(11.))
+                                .text_color(colors.secondary)
+                                .cursor_pointer()
+                                .child(crate::i18n::text("Exclusions…"))
+                                .on_mouse_down(
+                                    gpui::MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| this.edit_clipboard_exclusions(cx)),
+                                ),
+                        )
+                        .children(actions.into_iter().map(|(label, action, id)| {
                             div()
                                 .relative()
                                 .child(accessibility::frame(format!("clipboard-action:{id}")))
@@ -22432,7 +26175,7 @@ impl Render for Launcher {
                                 .flex()
                                 .items_center()
                                 .text_size(px(11.))
-                                .text_color(colors.text)
+                                .text_color(colors.secondary)
                                 .cursor_pointer()
                                 .child(label)
                                 .on_mouse_down(
@@ -22444,8 +26187,7 @@ impl Render for Launcher {
                                         cx.notify();
                                     }),
                                 )
-                        }),
-                    ),
+                        })),
                 )
         });
         let expansion_panel = matches!(self.mode, Mode::TextExpansion).then(|| {
@@ -22504,7 +26246,7 @@ impl Render for Launcher {
                     .text
                     .as_deref()
                     .or(item.file_path.as_deref())
-                    .unwrap_or(if item.png_base64.is_some() {
+                    .unwrap_or(if item.is_image() {
                         "Image (PNG)"
                     } else {
                         "HTML content"
@@ -22513,6 +26255,14 @@ impl Render for Launcher {
                     .chars()
                     .take(100)
                     .collect();
+                let color_swatch = item
+                    .text
+                    .as_deref()
+                    .and_then(xcast_core::colors::parse_color_literal)
+                    .map(|(r, g, b, a)| {
+                        ((r as u32) << 24) | ((g as u32) << 16) | ((b as u32) << 8) | (a as u32)
+                    });
+                let has_ocr = item.ocr_text.as_deref().is_some_and(|s| !s.trim().is_empty());
                 let queue_pos = self
                     .clipboard_queue
                     .iter()
@@ -22525,20 +26275,21 @@ impl Render for Launcher {
                     (None, None) => preview.clone(),
                 };
                 let subtitle = format!(
-                    "{}{} · {}{}",
+                    "{}{} · {}{}{}",
                     if item.pinned { "Pinned · " } else { "" },
                     item.source_app.as_deref().unwrap_or("Unknown source"),
                     if item.file_paths.len() > 1 {
                         "Multiple files"
                     } else if item.file_path.is_some() {
                         "File"
-                    } else if item.png_base64.is_some() {
+                    } else if item.is_image() {
                         "PNG image"
                     } else if item.html.is_some() {
                         "HTML + text"
                     } else {
                         "Text"
                     },
+                    if has_ocr { " · OCR" } else { "" },
                     if item.display_title().is_some() && preview != item.display_title().unwrap_or("") {
                         format!(" · {preview}")
                     } else {
@@ -22571,12 +26322,32 @@ impl Render for Launcher {
                     )
                     .child(
                         div()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(colors.text)
-                            .child(title),
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .min_w_0()
+                            .when_some(color_swatch, |row, swatch| {
+                                row.child(
+                                    div()
+                                        .size(px(14.))
+                                        .rounded(px(3.))
+                                        .flex_shrink_0()
+                                        .bg(rgba(swatch))
+                                        .border_1()
+                                        .border_color(colors.border),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(colors.text)
+                                    .child(title),
+                            ),
                     )
                     .child(
                         div()
@@ -22709,6 +26480,46 @@ impl Render for Launcher {
                             .flex()
                             .flex_col()
                             .track_scroll(&self.detail_scroll)
+                            .when_some(
+                                host_detail_swatch_banner(
+                                    self.extension_control.is_none(),
+                                    item,
+                                ),
+                                |pane, (color_val, badge_label)| {
+                                    pane.child(
+                                        div()
+                                            .mx_4()
+                                            .mt_4()
+                                            .h(px(56.))
+                                            .rounded(px(8.))
+                                            .bg(rgba(color_val))
+                                            .border_1()
+                                            .border_color(colors.border)
+                                            .flex()
+                                            .items_end()
+                                            .justify_end()
+                                            .p_2()
+                                            .when(!badge_label.is_empty(), |banner| {
+                                                banner.child(
+                                                    div()
+                                                        .max_w_full()
+                                                        .overflow_hidden()
+                                                        .text_ellipsis()
+                                                        .px_2()
+                                                        .py_0p5()
+                                                        .rounded(px(6.))
+                                                        .bg(colors.surface)
+                                                        .border_1()
+                                                        .border_color(colors.border)
+                                                        .text_size(px(11.))
+                                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                        .text_color(colors.text)
+                                                        .child(badge_label),
+                                                )
+                                            }),
+                                    )
+                                },
+                            )
                             .children(extension_detail_rows(
                                 &item["detail"],
                                 "item-detail-control",
@@ -22762,6 +26573,36 @@ impl Render for Launcher {
                     .text
                     .as_deref()
                     .map(|t| format!("{} chars · {} lines", t.chars().count(), t.lines().count().max(1)));
+                let detail_color_swatch = item
+                    .text
+                    .as_deref()
+                    .and_then(xcast_core::colors::parse_color_literal)
+                    .map(|(r, g, b, a)| {
+                        let rgba_u32 = ((r as u32) << 24) | ((g as u32) << 16) | ((b as u32) << 8) | (a as u32);
+                        let label = format!(
+                            "{} · {}",
+                            xcast_core::colors::format_hex(r, g, b, a),
+                            xcast_core::colors::format_rgb(r, g, b, a)
+                        );
+                        (rgba_u32, label)
+                    });
+                let validated_image_path = item.image_path.as_deref().and_then(|p| {
+                    let data_dir = default_db_path().parent()?.to_path_buf();
+                    clipboard::validate_clipboard_image_path(Path::new(p), &data_dir).ok()
+                });
+                let ocr_preview = item
+                    .ocr_text
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| {
+                        let truncated: String = s.chars().take(2000).collect();
+                        if s.chars().count() > 2000 {
+                            format!("{truncated}\n…")
+                        } else {
+                            truncated
+                        }
+                    });
                 div()
                     .relative()
                     .child(accessibility::frame("clipboard-detail"))
@@ -22787,6 +26628,52 @@ impl Render for Launcher {
                                 .child(custom.to_owned()),
                         )
                     })
+                    .when_some(detail_color_swatch, |pane, (swatch, label)| {
+                        pane.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .p_2()
+                                .rounded(px(8.))
+                                .bg(colors.surface)
+                                .border_1()
+                                .border_color(colors.border)
+                                .child(
+                                    div()
+                                        .size(px(28.))
+                                        .rounded(px(6.))
+                                        .flex_shrink_0()
+                                        .bg(rgba(swatch))
+                                        .border_1()
+                                        .border_color(colors.border),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(colors.text)
+                                        .child(label),
+                                ),
+                        )
+                    })
+                    .when_some(validated_image_path, |pane, img_path| {
+                        pane.child(
+                            div()
+                                .p_2()
+                                .rounded(px(10.))
+                                .bg(colors.card)
+                                .border_1()
+                                .border_color(colors.subtle_divider)
+                                .child(
+                                    img(img_path)
+                                        .max_h(px(160.))
+                                        .max_w_full()
+                                        .object_fit(ObjectFit::Contain)
+                                        .rounded(px(6.)),
+                                ),
+                        )
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -22799,6 +26686,32 @@ impl Render for Launcher {
                             .text_color(colors.text)
                             .child(body),
                     )
+                    .when_some(ocr_preview, |pane, ocr_text| {
+                        pane.child(
+                            div()
+                                .p_3()
+                                .rounded(px(10.))
+                                .bg(colors.surface)
+                                .border_1()
+                                .border_color(colors.border)
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(colors.secondary)
+                                        .child(i18n::text("Extracted Text (OCR)")),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(colors.text)
+                                        .child(ocr_text),
+                                ),
+                        )
+                    })
                     .child(
                         div()
                             .border_t_1()
@@ -23349,12 +27262,65 @@ impl Render for Launcher {
                                                     |row| row.flex_1(),
                                                 )
                                                 .when_some(
-                                                    item["icon_path"].as_str(),
-                                                    |row, path| {
+                                                    host_list_swatch_rgba(
+                                                        self.extension_control.is_none(),
+                                                        item,
+                                                    ),
+                                                    |row, swatch| {
+                                                        row.child(
+                                                            div()
+                                                                .size(px(20.))
+                                                                .rounded(px(5.))
+                                                                .flex_shrink_0()
+                                                                .bg(rgba(swatch))
+                                                                .border_1()
+                                                                .border_color(colors.border),
+                                                        )
+                                                    },
+                                                )
+                                                .when_some(
+                                                    {
+                                                        let host_file_icon = self
+                                                            .extension_control
+                                                            .is_none()
+                                                            .then(|| item["icon_file_path"].as_str())
+                                                            .flatten();
+                                                        let resolved = item["icon_path"]
+                                                            .as_str()
+                                                            .map(str::to_owned)
+                                                            .or_else(|| {
+                                                                host_file_icon.and_then(|file_path| {
+                                                                    self.entry_icons
+                                                                        .get(file_path)
+                                                                        .cloned()
+                                                                        .flatten()
+                                                                        .or_else(|| {
+                                                                            resolve_quicklink_icon(
+                                                                                Some(
+                                                                                    item["icon_fallback"]
+                                                                                        .as_str()
+                                                                                        .unwrap_or(
+                                                                                            "app-window-16",
+                                                                                        ),
+                                                                                ),
+                                                                            )
+                                                                        })
+                                                                })
+                                                            });
+                                                        let is_app_icon = host_file_icon.is_some_and(|p| {
+                                                            p.to_ascii_lowercase().ends_with(".app")
+                                                        });
+                                                        resolved.map(|p| (p, is_app_icon))
+                                                    },
+                                                    |row, (path, is_app_icon)| {
                                                         row.child(
                                                             themed_icon(path, colors)
                                                                 .id(("extension-icon", index))
-                                                                .size(px(20.))
+                                                                .size(if is_app_icon {
+                                                                    px(22.)
+                                                                } else {
+                                                                    px(20.)
+                                                                })
                                                                 .flex_shrink_0()
                                                                 .when(
                                                                     item["icon_mask"] == "circle",
@@ -24177,8 +28143,75 @@ impl Render for Launcher {
                 .when(!matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ExtensionView { .. }), |header| header.py_2())
                 .when(matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) || matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.h(px(64.)))
                 .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| header.h(px(45.)).py_0())
-                .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| header.child(div().relative().child(accessibility::frame("input")).flex_1().child(self.input.clone())))
-                .when(matches!(self.mode, Mode::Search) && !self.query.trim().is_empty(), |header| header.child(
+                .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| {
+                    header.child(
+                        div()
+                            .relative()
+                            .child(accessibility::frame("input"))
+                            .flex_1()
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    if let Some(session) = this.inline_args.as_mut() {
+                                        session.focused_index = None;
+                                    }
+                                    cx.notify();
+                                }),
+                            )
+                            .child(self.input.clone()),
+                    )
+                })
+                .when(matches!(self.mode, Mode::Search) && self.inline_args.is_some(), |header| {
+                    let pills: Vec<_> = self
+                        .inline_args
+                        .as_ref()
+                        .map(|session| {
+                            session
+                                .inputs
+                                .iter()
+                                .enumerate()
+                                .map(|(idx, pill)| {
+                                    let active = session.focused_index == Some(idx);
+                                    div()
+                                        .id(("inline-arg-pill", idx))
+                                        .flex_shrink_0()
+                                        .w(px(124.))
+                                        .h(px(30.))
+                                        .px_2()
+                                        .rounded(px(7.))
+                                        .bg(colors.surface)
+                                        .border_1()
+                                        .border_color(if active { colors.focus } else { colors.border })
+                                        .flex()
+                                        .items_center()
+                                        .on_mouse_down(
+                                            gpui::MouseButton::Left,
+                                            cx.listener(move |this, _, _, cx| {
+                                                if let Some(s) = this.inline_args.as_mut() {
+                                                    s.focused_index = Some(idx);
+                                                    s.pending_focus = Some(Some(idx));
+                                                }
+                                                cx.notify();
+                                            }),
+                                        )
+                                        .child(pill.clone())
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    header.child(
+                        div()
+                            .id("inline-args-bar")
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .ml_2()
+                            .children(pills)
+                            .child(shortcut_badges("⇥", colors)),
+                    )
+                })
+                .when(matches!(self.mode, Mode::Search) && self.inline_args.is_none() && !self.query.trim().is_empty(), |header| header.child(
                     div().id("quick-ai-tab").flex_shrink_0().flex().items_center().gap_1p5().h(px(28.)).px_2p5().rounded(px(7.)).cursor_pointer()
                         .bg(colors.badge)
                         .border_1().border_color(colors.subtle_divider)
@@ -24199,11 +28232,107 @@ impl Render for Launcher {
                     div().relative().child(accessibility::frame("end-extension")).px_2().text_sm().cursor_pointer().child(crate::i18n::text("End Extension"))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.end_remote_extension(cx)))
                 )))
+            .when(!compact_collapsed, |view| view
             .when_some(self.remote_permission.clone(), |view, state| view.child(
                 div().px_4().pb_2().text_sm().text_color(colors.muted).child(state)
             ))
             .when_some(emoji_toolbar, |view, row| view.child(row))
+            .when_some(file_search_toolbar, |view, row| view.child(row))
             .when_some(clipboard_toolbar, |view, row| view.child(row))
+            .when_some(self.quick_ai_active_mentions(cx), |view, (at_offset, matches)| {
+                let selected_idx = self
+                    .quick_ai_mentions_selection
+                    .min(matches.len().saturating_sub(1));
+                let rows: Vec<_> = matches
+                    .into_iter()
+                    .enumerate()
+                    .map(|(idx, cand)| {
+                        let active = idx == selected_idx;
+                        let badge = match cand.kind {
+                            ai_workspace::MentionKind::Skill => i18n::text("Skill"),
+                            ai_workspace::MentionKind::Extension => i18n::text("Extension"),
+                            ai_workspace::MentionKind::McpServer => "MCP".to_owned(),
+                        };
+                        let slug = cand.slug.clone();
+                        div()
+                            .id(("quick-ai-mention", idx))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_2p5()
+                            .py_1()
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .when(active, |r| r.bg(colors.selected))
+                            .when(!active, |r| r.hover(|h| h.bg(colors.hover)))
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.accept_quick_ai_mention(at_offset, &slug, cx);
+                                    cx.notify();
+                                }),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(colors.focus)
+                                            .child(format!("@{}", cand.slug)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(colors.text)
+                                            .overflow_hidden()
+                                            .text_ellipsis()
+                                            .child(cand.title),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded(px(4.))
+                                    .bg(colors.badge)
+                                    .text_size(px(10.))
+                                    .text_color(colors.muted)
+                                    .child(badge),
+                            )
+                    })
+                    .collect();
+                view.child(
+                    div()
+                        .mx_4()
+                        .mt_1()
+                        .p_2()
+                        .rounded(px(8.))
+                        .bg(colors.surface)
+                        .border_1()
+                        .border_color(colors.focus)
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .px_1()
+                                .text_size(px(10.))
+                                .text_color(colors.muted)
+                                .child(i18n::text("@ Mentions"))
+                                .child(i18n::text("↑↓ Select · Tab/Enter Insert · Esc Dismiss")),
+                        )
+                        .children(rows),
+                )
+            })
             .when_some(snippet_expansion_panel, |view, row| view.child(row))
             .when_some(expansion_panel, |view, panel| view.child(panel))
             .when_some(dropdown_row, |view, row| view.child(row))
@@ -24449,7 +28578,7 @@ impl Render for Launcher {
                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 this.toggle_action_panel(cx);
                             })))))),
-            )
+            ))
             .when_some(action_panel, |view, panel| view.child(panel))
     }
 }
@@ -25160,6 +29289,8 @@ fn main() -> Result<()> {
                             action_selection: 0,
                             action_panel_open: false,
                             app_action_pending: false,
+                            uninstall_review: None,
+                            uninstall_pending: false,
                             emoji_menu: None,
                             emoji_category: None,
                             emoji_action_pending: false,
@@ -25191,6 +29322,8 @@ fn main() -> Result<()> {
                             file_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                             file_preview: file_actions::Preview::new(),
                             file_browse_dir: None,
+                            file_search_scope: file_search::load_scope(),
+                            file_buffer: Vec::new(),
                             file_sort: file_search::SortOrder::Relevance,
                             file_query: String::new(),
                             file_pending_select: None,
@@ -25210,6 +29343,7 @@ fn main() -> Result<()> {
                             text_expander: text_expansion::Expander::default(),
                             keep_awake: keep_awake::KeepAwake::default(),
                             window_undo: Arc::new(Mutex::new(window_workflows::WindowUndoHistory::default())),
+                            window_cycle: Arc::new(Mutex::new(window_workflows::WindowCycleState::default())),
                             window_gaps: window_workflows::WindowGaps::load_from(
                                 &window_workflows::WindowGaps::path(),
                             )
@@ -25235,6 +29369,11 @@ fn main() -> Result<()> {
                             pop_to_root_policy: initial_pop_policy,
                             pop_to_root_suspended: matches!(initial_pop_policy, PopToRootPolicy::Never),
                             show_in_dock: initial_window_settings.show_in_dock,
+                            compact_mode: initial_window_settings.compact_mode,
+                            compact_expanded: false,
+                            compact_height_active: initial_window_settings.compact_mode,
+                            inline_args: None,
+                            pending_main_input_focus: false,
                             window_was_active: false,
                             inactive_since: None,
                             launch_at_login: macos_launch_agent_path()
@@ -25261,14 +29400,32 @@ fn main() -> Result<()> {
                             translator_input: String::new(),
                             translator_result: String::new(),
                             dictation_preview: String::new(),
+                            dictation_stream: None,
+                            dictation_target_pid: None,
+                            quick_ai_mentions_catalog: Vec::new(),
+                            quick_ai_mentions_selection: 0,
+                            quick_ai_mentions_dismissed_at: None,
+                            community_preview_from_catalog: false,
+                            community_catalog_cache: Vec::new(),
                             last_generated_image_path: None,
                             clipboard_ocr_pending: false,
+                            clipboard_ocr_attempted: HashSet::new(),
                             ai_commands_cache: xcast_core::ai_commands::load_all_commands()
                                 .unwrap_or_else(|_| xcast_core::ai_commands::builtin_commands()),
                             ai_usage_menubar_enabled: load_ai_usage_menubar_enabled_from(
                                 &ai_usage_menubar_settings_path(),
                             ),
                             ai_usage_tray: None,
+                            schedule_menubar_enabled: load_schedule_menubar_enabled_from(
+                                &schedule_menubar_settings_path(),
+                            ),
+                            schedule_tray: None,
+                            schedule_menubar_events: Vec::new(),
+                            schedule_menubar_last_check: std::time::Instant::now()
+                                - Duration::from_secs(60),
+                            schedule_menubar_inflight: Arc::new(AtomicBool::new(false)),
+                            schedule_menubar_join_url: None,
+                            reminders_include_completed: false,
                             main_window: None,
                             settings_window: None,
                         };
@@ -25466,6 +29623,7 @@ fn main() -> Result<()> {
                     }
                     launcher.query = query;
                     launcher.refresh();
+                    launcher.sync_inline_args(cx);
                     launcher.request_currency(cx);
                     launcher.request_online_calculator(cx);
                 } else if matches!(launcher.mode, Mode::ClipboardHistory) {
@@ -25495,7 +29653,7 @@ fn main() -> Result<()> {
                             };
                             launcher.action_selection = 0;
                             launcher.results_scroll.scroll_to_item(launcher.selected);
-                        } else if view["xcastStore"] == true {
+                        } else if view["xcastStore"] == true || view["xcastCommunityStore"] == true {
                             if composing { return; }
                             let query_changed = view["xcastFilterQuery"].as_str() != Some(query.as_str());
                             view["xcastFilterQuery"] = serde_json::json!(&query);
@@ -25528,12 +29686,20 @@ fn main() -> Result<()> {
                             || view["xcastTranslationHistory"] == true
                             || view["xcastContacts"] == true
                             || view["xcastCalendar"] == true
+                            || view["xcastShortcuts"] == true
+                            || view["xcastColors"] == true
+                            || view["xcastReminders"] == true
+                            || view["xcastAppleNotes"] == true
+                            || view["xcastBrowserBookmarks"] == true
+                            || view["xcastBrowserTabs"] == true
                             || view["xcastScreenshots"] == true
                             || view["xcastCameras"] == true
                             || view["xcastAutoQuit"] == true
                             || view["xcastFallbackCommands"] == true
                             || view["xcastMenuItems"] == true
                             || view["xcastProcesses"] == true
+                            || view["xcastUninstallApps"] == true
+                            || view["xcastUninstallReview"] == true
                             || view["xcastAudioDevices"] == true
                             || view["xcastFileShare"] == true
                             || view["xcastQuicklinkLibrary"] == true)
@@ -25678,6 +29844,7 @@ fn main() -> Result<()> {
                     cx.notify();
                 }
                 launcher.poll_due_automations(cx);
+                launcher.poll_dictation_stream(cx);
                 if launcher.focus_session.is_some() {
                     let now_unix = xcast_core::focus::unix_now();
                     if launcher
@@ -25775,6 +29942,7 @@ fn main() -> Result<()> {
                     if let Err(error) = launcher.store.prune_clipboard(
                         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64
                     ) { message = Some(error.to_string()); }
+                    clipboard::prune_orphan_clipboard_images(&launcher.store);
                     changed = true;
                     last_prune = std::time::Instant::now();
                 }
@@ -25819,12 +29987,24 @@ fn main() -> Result<()> {
                         false,
                     );
                 }
+                if launcher.schedule_menubar_enabled
+                    && launcher.schedule_menubar_last_check.elapsed() >= Duration::from_secs(60)
+                {
+                    launcher.refresh_schedule_menubar(cx);
+                }
                 if let Some(watcher) = &launcher.clipboard_watcher {
+                    let mut newly_captured = false;
                     while let Ok(event) = watcher.events.try_recv() {
                         match event {
-                            clipboard::WatchEvent::Changed => changed = true,
+                            clipboard::WatchEvent::Changed => {
+                                changed = true;
+                                newly_captured = true;
+                            }
                             clipboard::WatchEvent::Status(value) => message = Some(value),
                         }
+                    }
+                    if newly_captured {
+                        launcher.spawn_background_clipboard_ocr(cx);
                     }
                 }
                 if matches!(launcher.mode, Mode::ClipboardHistory) && (changed || message.is_some()) {
@@ -25866,6 +30046,10 @@ fn main() -> Result<()> {
                 }
             }
             launcher.sync_ai_usage_menubar();
+            launcher.sync_schedule_menubar();
+            if launcher.schedule_menubar_enabled {
+                launcher.refresh_schedule_menubar(cx);
+            }
             let menu_controls = launcher.menu_controls.clone();
             window.spawn(cx, async move |cx| loop {
                 while let Ok(request) = oauth_wake_rx.try_recv() {
@@ -25965,6 +30149,61 @@ fn main() -> Result<()> {
                                                 }
                                                 launcher.sync_ai_usage_menubar();
                                                 launcher.refresh();
+                                                false
+                                            }
+                                            _ => false,
+                                        };
+                                        cx.notify();
+                                        activate
+                                    })
+                                })
+                                .unwrap_or(false);
+                            if should_activate {
+                                cx.activate(true);
+                                window.activate_window();
+                            }
+                        });
+                        continue;
+                    }
+                    if let Some(action) = event.id().as_ref().strip_prefix("xcast-schedule:") {
+                        let action = action.to_owned();
+                        let _ = cx.update(|window, cx| {
+                            let should_activate = window
+                                .root::<Launcher>()
+                                .flatten()
+                                .map(|view| {
+                                    view.update(cx, |launcher, cx| {
+                                        let activate = match action.as_str() {
+                                            "join" => {
+                                                if let Some(url) = launcher
+                                                    .schedule_menubar_join_url
+                                                    .as_deref()
+                                                    .filter(|u| u.starts_with("https://"))
+                                                {
+                                                    let _ = Command::new("/usr/bin/open").arg(url).spawn();
+                                                    launcher.status = Some(i18n::text("Opening meeting link…"));
+                                                } else {
+                                                    launcher.status = Some(i18n::text("No upcoming meeting link"));
+                                                }
+                                                false
+                                            }
+                                            "open-schedule" => {
+                                                launcher.inactive_since = None;
+                                                launcher.open_calendar_view(cx);
+                                                true
+                                            }
+                                            "refresh" => {
+                                                launcher.refresh_schedule_menubar(cx);
+                                                false
+                                            }
+                                            "hide" => {
+                                                if let Err(error) = launcher.set_schedule_menubar(false, cx) {
+                                                    launcher.status = Some(error.to_string());
+                                                } else {
+                                                    launcher.status = Some(i18n::text(
+                                                        "My Schedule Menu Bar hidden",
+                                                    ));
+                                                }
                                                 false
                                             }
                                             _ => false,
