@@ -1339,6 +1339,27 @@ mod tests {
         }
     }
 
+    fn test_python3_command() -> String {
+        let candidates: &[&str] = if cfg!(windows) {
+            &["python", "python3"]
+        } else {
+            &["python3", "python"]
+        };
+        for cmd in candidates {
+            if let Ok(out) = Command::new(cmd)
+                .args(["-c", "import sys; print(sys.version_info[0])"])
+                .output()
+            {
+                if out.status.success()
+                    && String::from_utf8_lossy(&out.stdout).trim() == "3"
+                {
+                    return (*cmd).to_owned();
+                }
+            }
+        }
+        panic!("Python 3 interpreter is required for stdio MCP test");
+    }
+
     #[test]
     fn stdio_mcp_client_discovers_executes_and_kills_on_timeout() {
         let dir = tempfile::tempdir().unwrap();
@@ -1346,9 +1367,13 @@ mod tests {
         std::fs::write(
             &script,
             r#"import sys, json, time
-for line in sys.stdin:
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
     line = line.strip()
-    if not line: continue
+    if not line:
+        continue
     req = json.loads(line)
     m = req.get("method")
     if m == "initialize":
@@ -1365,18 +1390,19 @@ for line in sys.stdin:
         )
         .unwrap();
 
+        let python_cmd = test_python3_command();
         let server = McpServerConfig {
             name: "local-py".into(),
             transport: "stdio".into(),
-            command: Some("python3".into()),
-            args: vec![script.to_string_lossy().into_owned()],
+            command: Some(python_cmd),
+            args: vec!["-u".into(), script.to_string_lossy().into_owned()],
             env: BTreeMap::new(),
             url: None,
             headers: BTreeMap::new(),
             description: None,
             source: None,
         };
-        let tools = list_tools(&server, Duration::from_secs(5)).unwrap();
+        let tools = list_tools(&server, Duration::from_secs(15)).unwrap();
         assert_eq!(tools.len(), 1);
         assert_eq!(tools[0].name, "sum_pair");
 
@@ -1384,7 +1410,7 @@ for line in sys.stdin:
             &server,
             "sum_pair",
             json!({"a": 19, "b": 23}),
-            Duration::from_secs(5),
+            Duration::from_secs(15),
         )
         .unwrap();
         assert!(!is_err);
