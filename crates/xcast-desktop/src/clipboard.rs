@@ -1,6 +1,8 @@
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{
+    collections::HashSet,
+    fs,
     io::{BufRead, BufReader, Read, Write},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -12,6 +14,8 @@ use std::{
     time::Duration,
 };
 use xcast_core::{ClipboardItem, Store};
+
+const MAX_CLIPBOARD_IMAGE_BYTES: u64 = 12_582_912; // 12 MiB
 
 // Captured immediately before the launcher takes focus. A zero value means
 // there is no safe cross-application paste target; callers fail closed.
@@ -196,7 +200,110 @@ fn write_item_content(item: &ClipboardItem) -> Result<Value> {
     Ok(content)
 }
 
+pub fn clipboard_images_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("clipboard-images")
+}
+
+fn default_data_dir() -> Result<PathBuf> {
+    xcast_core::default_db_path()
+        .parent()
+        .map(Path::to_path_buf)
+        .context("clipboard data directory unavailable")
+}
+
+pub fn validate_clipboard_image_path(path: &Path, data_dir: &Path) -> Result<PathBuf> {
+    if !path.is_absolute() || path.to_string_lossy().contains('\0') {
+        bail!("clipboard image path must be an absolute path");
+    }
+    let images_dir = clipboard_images_dir(data_dir);
+    let dir_meta = fs::symlink_metadata(&images_dir)
+        .with_context(|| format!("clipboard images directory missing: {}", images_dir.display()))?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        bail!("clipboard images directory must be a real directory");
+    }
+    let canonical_dir = fs::canonicalize(&images_dir)
+        .context("failed to resolve clipboard images directory")?;
+
+    let meta = fs::symlink_metadata(path)
+        .with_context(|| format!("clipboard image missing: {}", path.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        bail!("clipboard image must be a regular file");
+    }
+    if path.extension().and_then(|ext| ext.to_str()) != Some("png") {
+        bail!("clipboard image must have a .png extension");
+    }
+    if meta.len() == 0 || meta.len() > MAX_CLIPBOARD_IMAGE_BYTES {
+        bail!("clipboard image size must be between 1 byte and 12 MiB");
+    }
+    let canonical_path = fs::canonicalize(path).context("failed to resolve clipboard image path")?;
+    if canonical_path.parent() != Some(canonical_dir.as_path()) {
+        bail!("clipboard image path escapes clipboard-images directory");
+    }
+    Ok(canonical_path)
+}
+
+fn write_disk_image_item(image_path: &Path, item: &ClipboardItem) -> Result<()> {
+    let script = r#"
+ObjC.import('AppKit');
+ObjC.import('Foundation');
+function run() {
+  const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+  const req = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(input, $.NSUTF8StringEncoding)));
+  const board = $.NSPasteboard.generalPasteboard;
+  const str = v => $.NSString.stringWithString(String(v));
+  const data = $.NSData.dataWithContentsOfFile(str(req.imagePath));
+  if (!data || ObjC.unwrap(data) == null) throw new Error('unable to read clipboard image file');
+  const pbItem = $.NSPasteboardItem.alloc.init;
+  if (!pbItem.setDataForType(data, str('public.png'))) throw new Error('PNG clipboard write failed');
+  if (req.text !== undefined && req.text !== null && !pbItem.setStringForType(str(req.text), $.NSPasteboardTypeString)) {
+    throw new Error('text clipboard write failed');
+  }
+  board.clearContents;
+  const items = $.NSMutableArray.alloc.init;
+  items.addObject(pbItem);
+  if (!board.writeObjects(items)) throw new Error('clipboard write failed');
+  return '{}';
+}
+"#;
+    let payload = json!({
+        "imagePath": image_path.to_string_lossy(),
+        "text": item.text,
+    });
+    let encoded = serde_json::to_string(&payload)?;
+    let mut child = Command::new("/usr/bin/osascript")
+        .args(["-l", "JavaScript", "-e", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let written = child
+        .stdin
+        .take()
+        .context("clipboard stdin")?
+        .write_all(encoded.as_bytes());
+    let output = child.wait_with_output()?;
+    written?;
+    if !output.status.success() {
+        bail!(
+            "clipboard image write failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
 pub fn write_item(item: &ClipboardItem) -> Result<()> {
+    if item.png_base64.is_none()
+        && item.file_path.is_none()
+        && item.file_paths.is_empty()
+        && item.html.is_none()
+    {
+        if let Some(raw_image_path) = item.image_path.as_deref() {
+            let validated =
+                validate_clipboard_image_path(Path::new(raw_image_path), &default_data_dir()?)?;
+            return write_disk_image_item(&validated, item);
+        }
+    }
     request(&write_item_content(item)?)?;
     Ok(())
 }
@@ -214,9 +321,102 @@ pub fn plain_text_for_item(item: &ClipboardItem) -> Result<String> {
     bail!("clipboard item has no plain text to copy");
 }
 
-pub fn write_item_plain(item: &ClipboardItem) -> Result<()> {
-    request(&json!({"method":"write","text":plain_text_for_item(item)?}))?;
+pub fn write_plain_text(text: &str) -> Result<()> {
+    request(&json!({"method": "write", "text": text}))?;
     Ok(())
+}
+
+#[allow(dead_code)] // Wired by Phase 3 desktop integration.
+pub fn paste_plain_text(text: &str) -> Result<()> {
+    write_plain_text(text)?;
+    paste()
+}
+
+pub fn write_item_plain(item: &ClipboardItem) -> Result<()> {
+    write_plain_text(&plain_text_for_item(item)?)
+}
+
+pub fn prune_orphan_clipboard_images_in(store: &Store, data_dir: &Path) -> Result<usize> {
+    let images_dir = clipboard_images_dir(data_dir);
+    let dir_meta = match fs::symlink_metadata(&images_dir) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error.into()),
+    };
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        bail!("refusing to prune non-directory or symlink clipboard-images path");
+    }
+    let canonical_dir = fs::canonicalize(&images_dir)?;
+    let mut referenced = HashSet::new();
+    for raw in store.referenced_clipboard_image_paths()? {
+        let p = PathBuf::from(&raw);
+        if let Ok(canon) = fs::canonicalize(&p) {
+            referenced.insert(canon);
+        }
+        referenced.insert(p);
+    }
+
+    let mut removed = 0usize;
+    for entry in fs::read_dir(&canonical_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => continue,
+        };
+        // Never follow symlinks or touch non-regular files.
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            continue;
+        }
+        if path.extension().and_then(|ext| ext.to_str()) != Some("png") {
+            continue;
+        }
+        if path.parent() != Some(canonical_dir.as_path()) {
+            continue;
+        }
+        if referenced.contains(&path) {
+            continue;
+        }
+        match fs::remove_file(&path) {
+            Ok(()) => removed += 1,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(removed)
+}
+
+#[allow(dead_code)] // Wired by Phase 3 desktop integration.
+pub fn prune_orphan_clipboard_images(store: &Store) {
+    if let Ok(data_dir) = default_data_dir() {
+        let _ = prune_orphan_clipboard_images_in(store, &data_dir);
+    }
+}
+
+#[allow(dead_code)] // Wired by Phase 3 desktop integration.
+pub fn run_ocr_for_clipboard_image(image_path: &Path) -> Result<String> {
+    let meta = fs::symlink_metadata(image_path)
+        .with_context(|| format!("clipboard image unavailable: {}", image_path.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        bail!("clipboard image must be a regular file");
+    }
+    if meta.len() == 0 || meta.len() > MAX_CLIPBOARD_IMAGE_BYTES {
+        bail!("clipboard image size must be between 1 byte and 12 MiB");
+    }
+    let result = crate::native_apple::ocr_image(image_path)?;
+    let mut parts = Vec::new();
+    let trimmed = result.text.trim();
+    if !trimmed.is_empty() {
+        parts.push(trimmed.to_owned());
+    }
+    for barcode in result.barcodes {
+        let code = barcode.trim();
+        if !code.is_empty() && !parts.iter().any(|existing| existing.contains(code)) {
+            parts.push(code.to_owned());
+        }
+    }
+    Ok(parts.join("\n"))
 }
 
 pub fn read(store: &Store, payload: &Value) -> Result<Value> {
@@ -305,7 +505,11 @@ pub struct Watcher {
 
 impl Watcher {
     pub fn start(db: PathBuf) -> Result<Self> {
-        let helper = helper_path(db.parent().context("clipboard data directory")?)?;
+        let data_dir = db
+            .parent()
+            .context("clipboard data directory")?
+            .to_path_buf();
+        let helper = helper_path(&data_dir)?;
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         let (send, events) = mpsc::channel();
@@ -318,7 +522,7 @@ impl Watcher {
                 }
             };
             while !stopped.load(Ordering::Relaxed) {
-                let result = watch_child(&helper, &store, &stopped, &send);
+                let result = watch_child(&helper, &data_dir, &store, &stopped, &send);
                 if stopped.load(Ordering::Relaxed) {
                     break;
                 }
@@ -351,7 +555,18 @@ impl Drop for Watcher {
     }
 }
 
+#[cfg(test)]
 fn store_captured_value(store: &Store, value: Value, one_shot: bool) -> Result<bool> {
+    let data_dir = default_data_dir()?;
+    store_captured_value_in_dir(store, &data_dir, value, one_shot)
+}
+
+fn store_captured_value_in_dir(
+    store: &Store,
+    data_dir: &Path,
+    value: Value,
+    one_shot: bool,
+) -> Result<bool> {
     if value.as_object().is_none_or(|map| map.is_empty()) {
         return Ok(false);
     }
@@ -364,6 +579,10 @@ fn store_captured_value(store: &Store, value: Value, one_shot: bool) -> Result<b
         .iter()
         .map(|file| history_path(file).map(|p| history_path_string(&p)))
         .collect::<Result<_>>()?;
+    if let Some(raw_image_path) = item.image_path.take() {
+        let validated = validate_clipboard_image_path(Path::new(&raw_image_path), data_dir)?;
+        item.image_path = Some(validated.to_string_lossy().into_owned());
+    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_secs() as i64;
@@ -375,13 +594,15 @@ fn store_captured_value(store: &Store, value: Value, one_shot: bool) -> Result<b
 }
 
 pub fn capture_once(db: &Path) -> Result<bool> {
-    let helper = helper_path(db.parent().context("clipboard data directory")?)?;
-    capture_once_with_helper(&helper, db)
+    let data_dir = db.parent().context("clipboard data directory")?;
+    let helper = helper_path(data_dir)?;
+    capture_once_with_helper(&helper, data_dir, db)
 }
 
-fn capture_once_with_helper(helper: &Path, db: &Path) -> Result<bool> {
+fn capture_once_with_helper(helper: &Path, data_dir: &Path, db: &Path) -> Result<bool> {
     let mut child = Command::new(helper)
         .arg("--once")
+        .env("XCAST_DATA_DIR", data_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -410,7 +631,7 @@ fn capture_once_with_helper(helper: &Path, db: &Path) -> Result<bool> {
                 bail!("clipboard item exceeds 8 MiB limit");
             }
             let value: Value = serde_json::from_slice(&bytes)?;
-            return store_captured_value(&Store::open(db)?, value, true);
+            return store_captured_value_in_dir(&Store::open(db)?, data_dir, value, true);
         }
         if std::time::Instant::now() >= deadline {
             let _ = child.kill();
@@ -424,11 +645,13 @@ fn capture_once_with_helper(helper: &Path, db: &Path) -> Result<bool> {
 
 fn watch_child(
     helper: &Path,
+    data_dir: &Path,
     store: &Store,
     stop: &AtomicBool,
     send: &mpsc::Sender<WatchEvent>,
 ) -> Result<()> {
     let mut child = Command::new(helper)
+        .env("XCAST_DATA_DIR", data_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -464,7 +687,7 @@ fn watch_child(
                         let _ = send.send(WatchEvent::Status(
                             "Clipboard capture active · local only".into(),
                         ));
-                    } else if store_captured_value(store, value, false)? {
+                    } else if store_captured_value_in_dir(store, data_dir, value, false)? {
                         let _ = send.send(WatchEvent::Changed);
                     }
                 }
@@ -697,6 +920,121 @@ mod binary_path_tests {
         let history = store.clipboard_history("", 10)?;
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].text.as_deref(), Some("one-shot copy"));
+        Ok(())
+    }
+
+    #[test]
+    fn image_path_containment_validation_accepts_valid_png_and_rejects_escapes_and_symlinks() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let data_dir = dir.path().join("data");
+        let images_dir = clipboard_images_dir(&data_dir);
+        fs::create_dir_all(&images_dir)?;
+
+        let valid_png = images_dir.join("abc123.png");
+        fs::write(&valid_png, b"\x89PNG\r\n\x1a\nfake")?;
+        let canonical = validate_clipboard_image_path(&valid_png, &data_dir)?;
+        assert_eq!(canonical, fs::canonicalize(&valid_png)?);
+
+        // Relative path rejected.
+        assert!(validate_clipboard_image_path(Path::new("abc123.png"), &data_dir).is_err());
+
+        // Outside file rejected (both directly and via .. traversal).
+        let outside_png = dir.path().join("outside.png");
+        fs::write(&outside_png, b"\x89PNG\r\n\x1a\noutside")?;
+        assert!(validate_clipboard_image_path(&outside_png, &data_dir).is_err());
+        assert!(validate_clipboard_image_path(
+            &images_dir.join("..").join("..").join("outside.png"),
+            &data_dir
+        )
+        .is_err());
+
+        // Symlink inside clipboard-images pointing outside rejected.
+        let link_png = images_dir.join("escape.png");
+        std::os::unix::fs::symlink(&outside_png, &link_png)?;
+        assert!(validate_clipboard_image_path(&link_png, &data_dir).is_err());
+
+        // Non-PNG and empty files rejected.
+        let txt = images_dir.join("note.txt");
+        fs::write(&txt, b"hello")?;
+        assert!(validate_clipboard_image_path(&txt, &data_dir).is_err());
+
+        let empty_png = images_dir.join("empty.png");
+        fs::write(&empty_png, b"")?;
+        assert!(validate_clipboard_image_path(&empty_png, &data_dir).is_err());
+
+        // Symlinked clipboard-images directory rejected.
+        let data_dir_symlink = dir.path().join("data-symlink");
+        fs::create_dir_all(&data_dir_symlink)?;
+        std::os::unix::fs::symlink(&images_dir, clipboard_images_dir(&data_dir_symlink))?;
+        assert!(validate_clipboard_image_path(
+            &clipboard_images_dir(&data_dir_symlink).join("abc123.png"),
+            &data_dir_symlink
+        )
+        .is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn store_captured_value_validates_image_path_and_prunes_orphans_without_following_symlinks() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let data_dir = dir.path().join("data");
+        let images_dir = clipboard_images_dir(&data_dir);
+        fs::create_dir_all(&images_dir)?;
+        let db = data_dir.join("xcast.sqlite");
+        let store = Store::open(&db)?;
+
+        let kept_png = images_dir.join("kept.png");
+        fs::write(&kept_png, b"\x89PNG\r\n\x1a\nkept")?;
+        let orphan_png = images_dir.join("orphan.png");
+        fs::write(&orphan_png, b"\x89PNG\r\n\x1a\norphan")?;
+        let tmp_file = images_dir.join(".inflight.tmp");
+        fs::write(&tmp_file, b"partial")?;
+
+        let outside_target = dir.path().join("sensitive.png");
+        fs::write(&outside_target, b"do-not-delete")?;
+        let symlink_png = images_dir.join("symlink.png");
+        std::os::unix::fs::symlink(&outside_target, &symlink_png)?;
+
+        // Escaped image_path from watcher is rejected.
+        assert!(store_captured_value_in_dir(
+            &store,
+            &data_dir,
+            json!({"image_path": outside_target.to_string_lossy()}),
+            true
+        )
+        .is_err());
+
+        // Valid image_path is stored with canonical path.
+        assert!(store_captured_value_in_dir(
+            &store,
+            &data_dir,
+            json!({"image_path": kept_png.to_string_lossy()}),
+            true
+        )?);
+        let history = store.clipboard_history("", 10)?;
+        assert_eq!(history.len(), 1);
+        assert_eq!(
+            history[0].image_path.as_deref(),
+            Some(fs::canonicalize(&kept_png)?.to_string_lossy().as_ref())
+        );
+
+        // First prune removes only orphan.png; keeps kept.png, .inflight.tmp, symlink, and outside_target.
+        let removed = prune_orphan_clipboard_images_in(&store, &data_dir)?;
+        assert_eq!(removed, 1);
+        assert!(kept_png.exists());
+        assert!(!orphan_png.exists());
+        assert!(tmp_file.exists());
+        assert!(fs::symlink_metadata(&symlink_png)?.file_type().is_symlink());
+        assert!(outside_target.exists());
+        assert_eq!(fs::read(&outside_target)?, b"do-not-delete");
+
+        // Deleting the DB item allows kept.png to be pruned on the next pass.
+        store.delete_clipboard(&history[0].id)?;
+        let removed_second = prune_orphan_clipboard_images_in(&store, &data_dir)?;
+        assert_eq!(removed_second, 1);
+        assert!(!kept_png.exists());
+        assert!(outside_target.exists());
         Ok(())
     }
 }

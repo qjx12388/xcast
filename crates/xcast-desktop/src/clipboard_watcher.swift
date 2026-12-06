@@ -1,4 +1,6 @@
 import AppKit
+import CryptoKit
+import Darwin
 import Foundation
 
 // NSPasteboard.org universal markers and the legacy identifiers it documents.
@@ -8,7 +10,130 @@ let ignoredTypes: Set<String> = [
     "de.petermaurer.TransientPasteboardType", "com.typeit4me.clipping",
     "Pasteboard generator type", "com.agilebits.onepassword"
 ]
+let maxTextFieldBytes = 1_048_576
+let maxIpcPayloadBytes = 1_000_000
+let maxImageSnapshotBytes = 12_582_912 // 12 MiB
+let maxInlinePngBytes = 204_800 // 200 KiB raw PNG
 let board = NSPasteboard.general
+
+func clipboardImagesDirectory() -> URL? {
+    let base: URL
+    if let custom = ProcessInfo.processInfo.environment["XCAST_DATA_DIR"], !custom.isEmpty {
+        base = URL(fileURLWithPath: custom, isDirectory: true)
+    } else if let home = ProcessInfo.processInfo.environment["HOME"], !home.isEmpty {
+        base = URL(fileURLWithPath: home, isDirectory: true)
+            .appendingPathComponent("Library/Application Support/XCast", isDirectory: true)
+    } else {
+        base = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/XCast", isDirectory: true)
+    }
+    return base.appendingPathComponent("clipboard-images", isDirectory: true)
+}
+
+func ensurePrivateImagesDirectory(_ dir: URL) -> Bool {
+    var st = stat()
+    if Darwin.lstat(dir.path, &st) == 0 {
+        guard (st.st_mode & S_IFMT) == S_IFDIR else { return false }
+        _ = Darwin.chmod(dir.path, 0o700)
+        return true
+    }
+    do {
+        try FileManager.default.createDirectory(
+            at: dir,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+    } catch {
+        return false
+    }
+    guard Darwin.lstat(dir.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else {
+        return false
+    }
+    _ = Darwin.chmod(dir.path, 0o700)
+    return true
+}
+
+func writeAllBytes(_ fd: Int32, _ data: Data) -> Bool {
+    return data.withUnsafeBytes { rawBuffer -> Bool in
+        guard let base = rawBuffer.baseAddress else { return data.isEmpty }
+        var offset = 0
+        while offset < data.count {
+            let written = Darwin.write(fd, base.advanced(by: offset), data.count - offset)
+            if written > 0 {
+                offset += written
+            } else if written < 0 && errno == EINTR {
+                continue
+            } else {
+                return false
+            }
+        }
+        return true
+    }
+}
+
+func writeClipboardImageAtomically(_ pngData: Data) -> String? {
+    guard !pngData.isEmpty, pngData.count <= maxImageSnapshotBytes else { return nil }
+    guard let dir = clipboardImagesDirectory(), ensurePrivateImagesDirectory(dir) else { return nil }
+
+    let digest = SHA256.hash(data: pngData)
+    let hashHex = digest.map { String(format: "%02x", $0) }.joined()
+    let destURL = dir.appendingPathComponent("\(hashHex).png")
+
+    var existing = stat()
+    if Darwin.lstat(destURL.path, &existing) == 0 {
+        guard (existing.st_mode & S_IFMT) == S_IFREG else { return nil }
+        _ = Darwin.chmod(destURL.path, 0o600)
+        return destURL.resolvingSymlinksInPath().path
+    }
+
+    let tmpURL = dir.appendingPathComponent(".\(hashHex)-\(UUID().uuidString).tmp")
+    let fd = Darwin.open(tmpURL.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+    guard fd >= 0 else { return nil }
+
+    let wrote = writeAllBytes(fd, pngData)
+    let chmodOk = Darwin.fchmod(fd, 0o600) == 0
+    let syncOk = Darwin.fsync(fd) == 0
+    let closeOk = Darwin.close(fd) == 0
+    guard wrote, chmodOk, syncOk, closeOk else {
+        _ = Darwin.unlink(tmpURL.path)
+        return nil
+    }
+
+    if Darwin.lstat(destURL.path, &existing) == 0, (existing.st_mode & S_IFMT) != S_IFREG {
+        _ = Darwin.unlink(tmpURL.path)
+        return nil
+    }
+
+    guard Darwin.rename(tmpURL.path, destURL.path) == 0 else {
+        _ = Darwin.unlink(tmpURL.path)
+        return nil
+    }
+    return destURL.resolvingSymlinksInPath().path
+}
+
+func extractImagePngData() -> (data: Data, oversized: Bool)? {
+    if let png = board.data(forType: .png), !png.isEmpty {
+        if png.count > maxImageSnapshotBytes {
+            return (Data(), true)
+        }
+        return (png, false)
+    }
+    if let tiff = board.data(forType: .tiff), !tiff.isEmpty {
+        if tiff.count > maxImageSnapshotBytes {
+            return (Data(), true)
+        }
+        guard let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]),
+              !png.isEmpty else {
+            return nil
+        }
+        if png.count > maxImageSnapshotBytes {
+            return (Data(), true)
+        }
+        return (png, false)
+    }
+    return nil
+}
 
 func snapshot() -> [String: Any]? {
     let change = board.changeCount
@@ -23,7 +148,7 @@ func snapshot() -> [String: Any]? {
                         ("html", NSPasteboard.PasteboardType.html)] {
         guard let data = board.data(forType: type) else { continue }
         byteCount += data.count
-        guard byteCount <= 1_048_576 else { return nil }
+        guard byteCount <= maxTextFieldBytes else { return nil }
         if let string = String(data: data, encoding: .utf8) {
             if !string.isEmpty { record[key] = string }
         }
@@ -33,14 +158,33 @@ func snapshot() -> [String: Any]? {
         return url.absoluteString
     }
     byteCount += files.reduce(0) { $0 + $1.utf8.count }
+    guard byteCount <= maxIpcPayloadBytes else { return nil }
     if files.count == 1 { record["file_path"] = files[0] }
     else if !files.isEmpty { record["file_paths"] = files }
-    if let png = board.data(forType: .png) {
-        let encoded = png.base64EncodedString()
-        byteCount += encoded.utf8.count
-        record["png_base64"] = encoded
+
+    if let image = extractImagePngData() {
+        guard !image.oversized else { return nil }
+        guard change == board.changeCount else { return nil }
+        if let imagePath = writeClipboardImageAtomically(image.data) {
+            byteCount += imagePath.utf8.count
+            guard byteCount <= maxIpcPayloadBytes else { return nil }
+            record["image_path"] = imagePath
+            if image.data.count <= maxInlinePngBytes {
+                let encoded = image.data.base64EncodedString()
+                if byteCount + encoded.utf8.count <= maxIpcPayloadBytes {
+                    byteCount += encoded.utf8.count
+                    record["png_base64"] = encoded
+                }
+            }
+        } else if image.data.count <= maxInlinePngBytes {
+            let encoded = image.data.base64EncodedString()
+            byteCount += encoded.utf8.count
+            guard byteCount <= maxIpcPayloadBytes else { return nil }
+            record["png_base64"] = encoded
+        }
     }
-    guard byteCount <= 1_000_000 else { return nil }
+
+    guard byteCount <= maxIpcPayloadBytes else { return nil }
     guard !record.isEmpty, change == board.changeCount else { return nil }
     if let app = NSWorkspace.shared.frontmostApplication {
         record["source_app"] = app.bundleIdentifier ?? app.localizedName

@@ -1,8 +1,9 @@
 use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     io::Read,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -20,9 +21,39 @@ pub enum SortOrder {
     ModifiedNewest,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SearchScope {
+    #[default]
+    ConfiguredRoots,
+    EntireMac,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct FileSearchConfig {
+    #[serde(default)]
+    roots: Vec<PathBuf>,
+    #[serde(default)]
+    scope: SearchScope,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum StoredFileSearchSettings {
+    LegacyRoots(Vec<PathBuf>),
+    Config(FileSearchConfig),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpotlightQuery {
+    Name(String),
+    Expression(String),
+}
+
 const MAX_BYTES: u64 = 1024 * 1024;
 pub const MAX_RESULTS: usize = 1000;
 const MAX_RECENT_RESULTS: usize = 100;
+const MAX_DIRECTORY_DRILLDOWN_ENTRIES: usize = 500;
+const MAX_FILTER_TERM_CHARS: usize = 128;
 
 pub fn roots() -> Result<Vec<PathBuf>> {
     configured_roots(&settings_path())
@@ -32,18 +63,59 @@ fn settings_path() -> PathBuf {
     crate::default_db_path().with_file_name("file-search.json")
 }
 
-fn configured_roots(settings: &std::path::Path) -> Result<Vec<PathBuf>> {
+fn read_stored_settings(settings: &Path) -> Result<Option<StoredFileSearchSettings>> {
+    if !settings.exists() {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(settings)?
+        .take(65_537)
+        .read_to_end(&mut bytes)?;
+    anyhow::ensure!(
+        bytes.len() <= 65_536,
+        "File search settings exceed size limit"
+    );
+    let parsed = serde_json::from_slice(&bytes).context("Read file search directories")?;
+    Ok(Some(parsed))
+}
+
+fn default_home_root() -> Result<Vec<PathBuf>> {
+    Ok(vec![PathBuf::from(
+        std::env::var_os("HOME").context("Home directory unavailable")?,
+    )])
+}
+
+fn configured_roots(settings: &Path) -> Result<Vec<PathBuf>> {
     let paths: Vec<_> = match std::env::var_os("XCAST_FILE_SEARCH_ROOTS") {
         Some(value) => std::env::split_paths(&value).collect(),
-        None if settings.exists() => {
-            let mut bytes = Vec::new();
-            std::fs::File::open(settings)?.take(65_537).read_to_end(&mut bytes)?;
-            anyhow::ensure!(bytes.len() <= 65_536, "File search settings exceed size limit");
-            serde_json::from_slice(&bytes).context("Read file search directories")?
+        None => match read_stored_settings(settings)? {
+            Some(StoredFileSearchSettings::LegacyRoots(paths)) => paths,
+            Some(StoredFileSearchSettings::Config(config)) if !config.roots.is_empty() => {
+                config.roots
+            }
+            Some(StoredFileSearchSettings::Config(_)) | None => default_home_root()?,
         },
-        None => vec![PathBuf::from(std::env::var_os("HOME").context("Home directory unavailable")?)],
     };
     validate_roots(paths)
+}
+
+fn load_scope_from(settings: &Path) -> Result<SearchScope> {
+    Ok(match read_stored_settings(settings)? {
+        Some(StoredFileSearchSettings::Config(config)) => config.scope,
+        Some(StoredFileSearchSettings::LegacyRoots(_)) | None => SearchScope::ConfiguredRoots,
+    })
+}
+
+pub fn load_scope() -> SearchScope {
+    load_scope_from(&settings_path()).unwrap_or_default()
+}
+
+fn effective_scope() -> SearchScope {
+    if std::env::var_os("XCAST_FILE_SEARCH_ROOTS").is_some() {
+        SearchScope::ConfiguredRoots
+    } else {
+        load_scope()
+    }
 }
 
 fn validate_roots(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
@@ -64,18 +136,53 @@ fn validate_roots(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
         .collect()
 }
 
-pub fn save_roots(paths: Vec<PathBuf>) -> Result<()> {
-    let paths = validate_roots(paths)?;
-    let target = settings_path();
+fn write_settings_bytes(target: &Path, bytes: &[u8]) -> Result<()> {
     std::fs::create_dir_all(target.parent().context("Settings directory unavailable")?)?;
     let temporary = target.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
     let result = (|| {
-        std::fs::write(&temporary, serde_json::to_vec_pretty(&paths)?)?;
+        std::fs::write(&temporary, bytes)?;
         std::fs::rename(&temporary, target)?;
         Ok(())
     })();
     let _ = std::fs::remove_file(temporary);
     result
+}
+
+fn save_roots_to(target: &Path, paths: Vec<PathBuf>) -> Result<()> {
+    let paths = validate_roots(paths)?;
+    let scope = load_scope_from(target).unwrap_or_default();
+    let bytes = if scope == SearchScope::ConfiguredRoots {
+        // Keep the compact array representation for default scope so legacy consumers remain compatible.
+        serde_json::to_vec_pretty(&paths)?
+    } else {
+        serde_json::to_vec_pretty(&FileSearchConfig {
+            roots: paths,
+            scope,
+        })?
+    };
+    write_settings_bytes(target, &bytes)
+}
+
+pub fn save_roots(paths: Vec<PathBuf>) -> Result<()> {
+    save_roots_to(&settings_path(), paths)
+}
+
+fn save_scope_to(target: &Path, scope: SearchScope) -> Result<()> {
+    let existing_roots = match read_stored_settings(target)? {
+        Some(StoredFileSearchSettings::LegacyRoots(paths)) if !paths.is_empty() => paths,
+        Some(StoredFileSearchSettings::Config(config)) if !config.roots.is_empty() => config.roots,
+        _ => validate_roots(default_home_root()?)?,
+    };
+    let bytes = serde_json::to_vec_pretty(&FileSearchConfig {
+        roots: existing_roots,
+        scope,
+    })?;
+    write_settings_bytes(target, &bytes)
+}
+
+#[allow(dead_code)] // Wired by Phase 3 desktop integration.
+pub fn save_scope(scope: SearchScope) -> Result<()> {
+    save_scope_to(&settings_path(), scope)
 }
 
 pub fn diagnostics() -> Result<String> {
@@ -101,15 +208,143 @@ pub fn settings_view() -> serde_json::Value {
             {"id":"reset-roots","title":crate::i18n::text("Reset to Home Directory")}]})
 }
 
-fn command(root: &std::path::Path, query: &str) -> Command {
+fn has_filter_prefix(token: &str) -> bool {
+    let lower = token.to_ascii_lowercase();
+    lower.starts_with("kind:")
+        || lower.starts_with("ext:")
+        || lower.starts_with("modified:")
+        || lower.starts_with("content:")
+}
+
+fn validate_spotlight_term(value: &str) -> Result<&str> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        bail!("Spotlight filter value cannot be empty");
+    }
+    if trimmed.chars().count() > MAX_FILTER_TERM_CHARS {
+        bail!("Spotlight filter value exceeds character limit");
+    }
+    if !trimmed
+        .chars()
+        .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '+' | '@'))
+    {
+        bail!("Spotlight filter contains unsupported metacharacters");
+    }
+    Ok(trimmed)
+}
+
+pub fn compile_spotlight_query(query: &str) -> Result<Option<SpotlightQuery>> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.len() > 4096 || trimmed.contains('\0') {
+        bail!("File search query exceeds limit or contains NUL");
+    }
+    let tokens: Vec<&str> = trimmed.split_whitespace().collect();
+    if !tokens.iter().any(|token| has_filter_prefix(token)) {
+        return Ok(Some(SpotlightQuery::Name(trimmed.to_owned())));
+    }
+
+    let mut predicates: Vec<String> = Vec::new();
+    let mut index = 0usize;
+    while index < tokens.len() {
+        let token = tokens[index];
+        let lower = token.to_ascii_lowercase();
+        if let Some(value) = lower.strip_prefix("kind:") {
+            let predicate = match value {
+                "pdf" => "kMDItemContentTypeTree == 'com.adobe.pdf'",
+                "image" => "kMDItemContentTypeTree == 'public.image'",
+                "audio" => "kMDItemContentTypeTree == 'public.audio'",
+                "video" => "kMDItemContentTypeTree == 'public.movie'",
+                "folder" => "kMDItemContentTypeTree == 'public.folder'",
+                "document" => {
+                    "(kMDItemContentTypeTree == 'public.text' || kMDItemContentTypeTree == 'public.composite-content' || kMDItemContentTypeTree == 'public.spreadsheet' || kMDItemContentTypeTree == 'public.presentation')"
+                }
+                _ => bail!(
+                    "Unsupported kind filter '{value}' (expected pdf, image, audio, video, folder, or document)"
+                ),
+            };
+            predicates.push(predicate.to_owned());
+            index += 1;
+        } else if lower.starts_with("ext:") {
+            let value = &token["ext:".len()..];
+            if value.is_empty()
+                || value.len() > 16
+                || !value.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            {
+                bail!("Invalid extension filter '{value}' (expected alphanumeric extension)");
+            }
+            predicates.push(format!(
+                "kMDItemFSName == '*.{}'cd",
+                value.to_ascii_lowercase()
+            ));
+            index += 1;
+        } else if let Some(value) = lower.strip_prefix("modified:") {
+            let predicate = match value {
+                "today" => "kMDItemFSContentChangeDate >= $time.today",
+                "week" => "kMDItemFSContentChangeDate >= $time.today(-7)",
+                "month" => "kMDItemFSContentChangeDate >= $time.today(-30)",
+                _ => bail!("Unsupported modified filter '{value}' (expected today, week, or month)"),
+            };
+            predicates.push(predicate.to_owned());
+            index += 1;
+        } else if lower.starts_with("content:") {
+            let inline = &token["content:".len()..];
+            index += 1;
+            let raw = if !inline.is_empty() {
+                inline.to_owned()
+            } else {
+                let mut words = Vec::new();
+                while index < tokens.len() && !has_filter_prefix(tokens[index]) {
+                    words.push(tokens[index]);
+                    index += 1;
+                }
+                words.join(" ")
+            };
+            if raw.trim().is_empty() {
+                if tokens.len() == 1 {
+                    return Ok(None);
+                }
+                bail!("Content filter requires search text");
+            }
+            let safe = validate_spotlight_term(&raw)?;
+            predicates.push(format!("kMDItemTextContent == '*{safe}*'cd"));
+        } else {
+            let safe = validate_spotlight_term(token)?;
+            predicates.push(format!("kMDItemFSName == '*{safe}*'cd"));
+            index += 1;
+        }
+    }
+
+    if predicates.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(SpotlightQuery::Expression(predicates.join(" && "))))
+}
+
+fn build_mdfind_command(root: Option<&Path>, compiled: &SpotlightQuery) -> Command {
     let mut command = Command::new("/usr/bin/mdfind");
-    command.args(["-0", "-onlyin"]).arg(root);
-    if let Some(content) = query.strip_prefix("content:") {
-        command.arg(content.trim());
-    } else {
-        command.arg("-name").arg(query);
+    command.arg("-0");
+    if let Some(root) = root {
+        command.arg("-onlyin").arg(root);
+    }
+    match compiled {
+        SpotlightQuery::Name(name) => {
+            command.arg("-name").arg(name);
+        }
+        SpotlightQuery::Expression(expr) => {
+            command.arg(expr);
+        }
     }
     command
+}
+
+#[cfg(test)]
+fn command(root: &Path, query: &str) -> Result<Command> {
+    let compiled = compile_spotlight_query(query)?
+        .context("File search query is empty")?;
+    Ok(build_mdfind_command(Some(root), &compiled))
 }
 
 fn output(mut command: Command, generation: &AtomicU64, expected: u64) -> Result<Vec<u8>> {
@@ -171,7 +406,7 @@ fn output(mut command: Command, generation: &AtomicU64, expected: u64) -> Result
     result
 }
 
-fn entries(bytes: &[u8], roots: &[PathBuf]) -> Vec<Entry> {
+fn entries(bytes: &[u8], roots: Option<&[PathBuf]>) -> Vec<Entry> {
     let mut seen = HashSet::new();
     bytes
         .split_inclusive(|byte| *byte == 0)
@@ -181,7 +416,7 @@ fn entries(bytes: &[u8], roots: &[PathBuf]) -> Vec<Entry> {
                 return None;
             }
             let resolved = path.canonicalize().ok()?;
-            if !roots.iter().any(|root| resolved.starts_with(root))
+            if roots.is_some_and(|allowed| !allowed.iter().any(|root| resolved.starts_with(root)))
                 || !seen.insert(resolved.clone())
             {
                 return None;
@@ -226,26 +461,94 @@ pub fn sort_entries(entries: &mut [Entry], sort: SortOrder) {
     }
 }
 
-fn recent_command(root: &std::path::Path) -> Command {
+fn recent_command(root: Option<&Path>) -> Command {
     let mut command = Command::new("/usr/bin/mdfind");
-    command
-        .args(["-0", "-onlyin"])
-        .arg(root)
-        .arg("kMDItemFSContentChangeDate >= $time.today(-7)");
+    command.arg("-0");
+    if let Some(root) = root {
+        command.arg("-onlyin").arg(root);
+    }
+    command.arg("kMDItemFSContentChangeDate >= $time.today(-7)");
     command
 }
 
 pub fn recent(generation: Arc<AtomicU64>, expected: u64) -> Result<Vec<Entry>> {
-    let roots = roots()?;
-    let mut results = Vec::new();
-    for root in &roots {
-        let bytes = output(recent_command(root), &generation, expected)?;
-        results.extend(entries(&bytes, &roots));
-    }
+    let mut results = match effective_scope() {
+        SearchScope::EntireMac => {
+            let bytes = output(recent_command(None), &generation, expected)?;
+            entries(&bytes, None)
+        }
+        SearchScope::ConfiguredRoots => {
+            let roots = roots()?;
+            let mut out = Vec::new();
+            for root in &roots {
+                let bytes = output(recent_command(Some(root)), &generation, expected)?;
+                out.extend(entries(&bytes, Some(&roots)));
+            }
+            out
+        }
+    };
     let mut seen = HashSet::new();
     results.retain(|entry| seen.insert(entry.id.clone()));
     sort_entries(&mut results, SortOrder::ModifiedNewest);
     results.truncate(MAX_RECENT_RESULTS);
+    Ok(results)
+}
+
+#[allow(dead_code)] // Wired by Phase 3 desktop integration.
+pub fn list_directory_entries(dir: &Path, query: &str) -> Result<Vec<Entry>> {
+    let meta = std::fs::metadata(dir).context("Open folder")?;
+    anyhow::ensure!(meta.is_dir(), "Target is not a folder");
+    let trimmed = query.trim();
+    let include_hidden = trimmed.starts_with('.');
+    let needle = trimmed.to_lowercase();
+    let mut items: Vec<(bool, Entry)> = Vec::new();
+    for item in std::fs::read_dir(dir)? {
+        let Ok(item) = item else { continue };
+        let path = item.path();
+        let name = item.file_name().to_string_lossy().into_owned();
+        if !include_hidden && name.starts_with('.') {
+            continue;
+        }
+        if !needle.is_empty() && !name.to_lowercase().contains(&needle) {
+            continue;
+        }
+        let Ok(child_meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let file_type = child_meta.file_type();
+        let is_dir = if file_type.is_symlink() {
+            std::fs::metadata(&path).is_ok_and(|target| target.is_dir())
+        } else {
+            file_type.is_dir()
+        };
+        let kind = if file_type.is_symlink() {
+            "Symlink"
+        } else if is_dir {
+            "Folder"
+        } else {
+            "File"
+        };
+        let target = path.to_string_lossy().into_owned();
+        items.push((
+            is_dir,
+            Entry {
+                id: format!("file:{target}"),
+                kind: EntryKind::File,
+                title: name,
+                subtitle: format!("{kind} · {target}"),
+                target,
+            },
+        ));
+    }
+    items.sort_by(|(a_dir, a), (b_dir, b)| {
+        b_dir
+            .cmp(a_dir)
+            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            .then_with(|| a.title.cmp(&b.title))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    let mut results: Vec<Entry> = items.into_iter().map(|(_, entry)| entry).collect();
+    results.truncate(MAX_DIRECTORY_DRILLDOWN_ENTRIES);
     Ok(results)
 }
 
@@ -309,24 +612,28 @@ pub fn list_directory(
 }
 
 pub fn search(query: &str, generation: Arc<AtomicU64>, expected: u64) -> Result<Vec<Entry>> {
-    let roots = roots()?;
-    let query = query.trim();
-    if query.is_empty()
-        || query
-            .strip_prefix("content:")
-            .is_some_and(|value| value.trim().is_empty())
-    {
+    let Some(compiled) = compile_spotlight_query(query)? else {
         return Ok(Vec::new());
-    }
-    if query.len() > 4096 || query.contains('\0') {
-        bail!("File search query exceeds limit or contains NUL");
-    }
-    let mut results = Vec::new();
-    for root in &roots {
-        let bytes = output(command(root, query), &generation, expected)?;
-        results.extend(entries(&bytes, &roots));
-
-    }
+    };
+    let mut results = match effective_scope() {
+        SearchScope::EntireMac => {
+            let bytes = output(build_mdfind_command(None, &compiled), &generation, expected)?;
+            entries(&bytes, None)
+        }
+        SearchScope::ConfiguredRoots => {
+            let roots = roots()?;
+            let mut out = Vec::new();
+            for root in &roots {
+                let bytes = output(
+                    build_mdfind_command(Some(root), &compiled),
+                    &generation,
+                    expected,
+                )?;
+                out.extend(entries(&bytes, Some(&roots)));
+            }
+            out
+        }
+    };
     let mut seen = HashSet::new();
     results.retain(|entry| seen.insert(entry.id.clone()));
     results.truncate(MAX_RESULTS);
@@ -352,14 +659,14 @@ mod tests {
             bytes.extend_from_slice(file.to_str().unwrap().as_bytes());
             bytes.push(0);
         }
-        assert_eq!(entries(&bytes, std::slice::from_ref(&root)).len(), MAX_RESULTS);
+        assert_eq!(entries(&bytes, Some(std::slice::from_ref(&root))).len(), MAX_RESULTS);
         std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn spotlight_arguments_preserve_literal_queries_and_content_mode() {
         let root = std::path::Path::new("/Users/test user");
-        let command = command(root, "京都 $(touch nope)");
+        let command = command(root, "京都 $(touch nope)").unwrap();
         let args: Vec<_> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -374,8 +681,11 @@ mod tests {
                 "京都 $(touch nope)"
             ]
         );
-        let content = super::command(root, "content: telescope");
-        assert_eq!(content.get_args().last().unwrap(), "telescope");
+        let content = super::command(root, "content: telescope").unwrap();
+        assert_eq!(
+            content.get_args().last().unwrap(),
+            "kMDItemTextContent == '*telescope*'cd"
+        );
         assert!(!content.get_args().any(|arg| arg == "-name"));
     }
 
@@ -393,7 +703,7 @@ mod tests {
             file.display(),
             root.join("outside").display()
         );
-        let results = entries(bytes.as_bytes(), std::slice::from_ref(&root));
+        let results = entries(bytes.as_bytes(), Some(std::slice::from_ref(&root)));
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].title, "京都\nfile.txt");
         assert_eq!(results[0].kind, EntryKind::File);
@@ -448,7 +758,7 @@ mod tests {
     #[test]
     fn recent_command_uses_seven_day_spotlight_predicate() {
         let root = std::path::Path::new("/Users/test user");
-        let cmd = recent_command(root);
+        let cmd = recent_command(Some(root));
         let args: Vec<_> = cmd
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -461,6 +771,16 @@ mod tests {
                 "/Users/test user",
                 "kMDItemFSContentChangeDate >= $time.today(-7)"
             ]
+        );
+
+        let entire_mac = recent_command(None);
+        let mac_args: Vec<_> = entire_mac
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            mac_args,
+            ["-0", "kMDItemFSContentChangeDate >= $time.today(-7)"]
         );
     }
 
@@ -489,5 +809,191 @@ mod tests {
         let filtered = list_directory(dir.path(), "zeta", SortOrder::Name).unwrap();
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].title, "Zeta.md");
+    }
+
+    #[test]
+    fn spotlight_query_token_compilation_and_entire_mac_scope() {
+        assert_eq!(
+            compile_spotlight_query("kind:pdf ext:PDF modified:week content:invoice report")
+                .unwrap(),
+            Some(SpotlightQuery::Expression(
+                "kMDItemContentTypeTree == 'com.adobe.pdf' && kMDItemFSName == '*.pdf'cd && kMDItemFSContentChangeDate >= $time.today(-7) && kMDItemTextContent == '*invoice*'cd && kMDItemFSName == '*report*'cd".into()
+            ))
+        );
+        assert_eq!(
+            compile_spotlight_query("kind:image modified:today").unwrap(),
+            Some(SpotlightQuery::Expression(
+                "kMDItemContentTypeTree == 'public.image' && kMDItemFSContentChangeDate >= $time.today".into()
+            ))
+        );
+        assert_eq!(
+            compile_spotlight_query("kind:audio modified:month").unwrap(),
+            Some(SpotlightQuery::Expression(
+                "kMDItemContentTypeTree == 'public.audio' && kMDItemFSContentChangeDate >= $time.today(-30)".into()
+            ))
+        );
+        assert_eq!(
+            compile_spotlight_query("kind:video").unwrap(),
+            Some(SpotlightQuery::Expression(
+                "kMDItemContentTypeTree == 'public.movie'".into()
+            ))
+        );
+        assert_eq!(
+            compile_spotlight_query("kind:folder").unwrap(),
+            Some(SpotlightQuery::Expression(
+                "kMDItemContentTypeTree == 'public.folder'".into()
+            ))
+        );
+        let doc = compile_spotlight_query("kind:document").unwrap().unwrap();
+        match doc {
+            SpotlightQuery::Expression(expr) => {
+                assert!(expr.contains("public.text"));
+                assert!(expr.contains("public.composite-content"));
+            }
+            SpotlightQuery::Name(_) => panic!("expected compiled expression"),
+        }
+        assert_eq!(compile_spotlight_query("   ").unwrap(), None);
+        assert_eq!(compile_spotlight_query("content:   ").unwrap(), None);
+
+        // EntireMac builds mdfind without -onlyin.
+        let compiled = compile_spotlight_query("kind:pdf ext:pdf").unwrap().unwrap();
+        let cmd = build_mdfind_command(None, &compiled);
+        let args: Vec<_> = cmd
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "-0",
+                "kMDItemContentTypeTree == 'com.adobe.pdf' && kMDItemFSName == '*.pdf'cd"
+            ]
+        );
+    }
+
+    #[test]
+    fn spotlight_query_rejects_injection_and_metacharacters() {
+        for bad in [
+            "kind:executable",
+            "kind:",
+            "ext:",
+            "ext:pdf' || 1==1",
+            "ext:a/b",
+            "ext:../txt",
+            "ext:toolongextensionname12345",
+            "modified:year",
+            "modified:today;rm",
+            "content:foo' || kMDItemFSName == '*'",
+            "content:foo\"bar",
+            "content:$(whoami)",
+            "content:`id`",
+            "content:a*b",
+            "kind:pdf $(rm -rf /)",
+            "kind:pdf a;b",
+            "kind:pdf foo'bar",
+            "kind:pdf a\0b",
+            "kind:pdf content:",
+        ] {
+            assert!(
+                compile_spotlight_query(bad).is_err(),
+                "expected query to be rejected: {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn file_search_settings_support_legacy_array_and_scope_persistence() {
+        let dir = tempfile::tempdir().unwrap();
+        let root_a = dir.path().join("root-a");
+        let root_b = dir.path().join("root-b");
+        std::fs::create_dir(&root_a).unwrap();
+        std::fs::create_dir(&root_b).unwrap();
+        let settings = dir.path().join("file-search.json");
+
+        // Missing file defaults to ConfiguredRoots.
+        assert_eq!(load_scope_from(&settings).unwrap(), SearchScope::ConfiguredRoots);
+
+        // Legacy JSON array format loads roots and defaults scope to ConfiguredRoots.
+        std::fs::write(&settings, serde_json::to_vec(&vec![&root_a]).unwrap()).unwrap();
+        assert_eq!(load_scope_from(&settings).unwrap(), SearchScope::ConfiguredRoots);
+        assert_eq!(
+            configured_roots(&settings).unwrap(),
+            vec![root_a.canonicalize().unwrap()]
+        );
+
+        // Saving roots while ConfiguredRoots keeps legacy array compatibility.
+        save_roots_to(&settings, vec![root_a.clone(), root_b.clone()]).unwrap();
+        let raw_val: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+        assert!(raw_val.is_array());
+        assert_eq!(load_scope_from(&settings).unwrap(), SearchScope::ConfiguredRoots);
+
+        // Saving EntireMac scope persists alongside existing roots.
+        save_scope_to(&settings, SearchScope::EntireMac).unwrap();
+        assert_eq!(load_scope_from(&settings).unwrap(), SearchScope::EntireMac);
+        assert_eq!(
+            configured_roots(&settings).unwrap(),
+            vec![
+                root_a.canonicalize().unwrap(),
+                root_b.canonicalize().unwrap()
+            ]
+        );
+
+        // Updating roots while EntireMac preserves EntireMac scope.
+        save_roots_to(&settings, vec![root_b.clone()]).unwrap();
+        assert_eq!(load_scope_from(&settings).unwrap(), SearchScope::EntireMac);
+        assert_eq!(
+            configured_roots(&settings).unwrap(),
+            vec![root_b.canonicalize().unwrap()]
+        );
+
+        // Switching scope back to ConfiguredRoots succeeds.
+        save_scope_to(&settings, SearchScope::ConfiguredRoots).unwrap();
+        assert_eq!(load_scope_from(&settings).unwrap(), SearchScope::ConfiguredRoots);
+    }
+
+    #[test]
+    fn list_directory_entries_skips_dotfiles_orders_folders_first_and_caps_at_500() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("zeta-folder")).unwrap();
+        std::fs::create_dir(dir.path().join("Alpha-Folder")).unwrap();
+        std::fs::create_dir(dir.path().join(".hidden-dir")).unwrap();
+        std::fs::write(dir.path().join(".env"), "SECRET=1").unwrap();
+        std::fs::write(dir.path().join("beta.txt"), "b").unwrap();
+        std::fs::write(dir.path().join("aardvark.txt"), "a").unwrap();
+
+        // Default query skips dotfiles and sorts folders first, then alphabetical.
+        let visible = list_directory_entries(dir.path(), "").unwrap();
+        let titles: Vec<_> = visible.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            ["Alpha-Folder", "zeta-folder", "aardvark.txt", "beta.txt"]
+        );
+
+        // Case-insensitive filtering without leading '.' still skips dotfiles.
+        let filtered = list_directory_entries(dir.path(), "ALPHA").unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].title, "Alpha-Folder");
+        assert!(list_directory_entries(dir.path(), "env").unwrap().is_empty());
+
+        // Leading '.' reveals matching dotfiles (alongside files containing '.'), folders still first.
+        let hidden = list_directory_entries(dir.path(), ".").unwrap();
+        let hidden_titles: Vec<_> = hidden.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(
+            hidden_titles,
+            [".hidden-dir", ".env", "aardvark.txt", "beta.txt"]
+        );
+        let env_only = list_directory_entries(dir.path(), ".ENV").unwrap();
+        assert_eq!(env_only.len(), 1);
+        assert_eq!(env_only[0].title, ".env");
+
+        // Cap at 500 entries.
+        let large_dir = tempfile::tempdir().unwrap();
+        for i in 0..520 {
+            std::fs::write(large_dir.path().join(format!("item-{i:04}.txt")), "").unwrap();
+        }
+        let capped = list_directory_entries(large_dir.path(), "").unwrap();
+        assert_eq!(capped.len(), 500);
+        assert_eq!(capped[0].title, "item-0000.txt");
     }
 }

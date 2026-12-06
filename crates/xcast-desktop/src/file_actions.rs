@@ -1,8 +1,10 @@
 //! Serialized preview ownership keeps filesystem and child-process waits off the UI thread.
+use anyhow::{bail, Context as _};
 use std::{
     fs::{self, OpenOptions},
-    io::{self, ErrorKind},
-    path::{Path, PathBuf},
+    io::{self, ErrorKind, Read as _},
+    path::{Component, Path, PathBuf},
+    process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc, Mutex,
@@ -15,6 +17,8 @@ use crate::extension::QuickLook;
 const MAX_DUPLICATE_COLLISIONS: usize = 1000;
 const MAX_DUPLICATE_DEPTH: usize = 32;
 const MAX_DUPLICATE_ITEMS: usize = 10_000;
+const MAX_ZIPINFO_STDOUT_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_ZIP_ENTRIES: usize = 50_000;
 
 #[derive(Clone, Copy)]
 pub enum FileAction {
@@ -198,6 +202,463 @@ pub fn duplicate(path: &Path) -> Result<PathBuf, String> {
 pub fn trash(path: &Path) -> Result<(), String> {
     fs::symlink_metadata(path).map_err(|error| error.to_string())?;
     crate::extension::trash_item(path).map_err(|error| format!("{error:#}"))
+}
+
+fn absolutize_path(path: &Path) -> anyhow::Result<PathBuf> {
+    if path.is_absolute() {
+        Ok(path.to_path_buf())
+    } else {
+        Ok(std::env::current_dir()?.join(path))
+    }
+}
+
+fn normal_file_name(path: &Path) -> anyhow::Result<String> {
+    let raw = path
+        .file_name()
+        .context("Item name unavailable")?
+        .to_string_lossy()
+        .into_owned();
+    if raw.is_empty() || raw == "." || raw == ".." || raw.contains('/') || raw.contains('\0') {
+        bail!("Invalid file name: {raw}");
+    }
+    let mut components = Path::new(&raw).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Ok(raw),
+        _ => bail!("Invalid file name component: {raw}"),
+    }
+}
+
+fn unique_sibling_path(parent: &Path, stem: &str, suffix: &str) -> anyhow::Result<PathBuf> {
+    let safe_stem = if stem.is_empty() { "Archive" } else { stem };
+    for attempt in 1..=MAX_DUPLICATE_COLLISIONS {
+        let name = if attempt == 1 {
+            format!("{safe_stem}{suffix}")
+        } else {
+            format!("{safe_stem} {attempt}{suffix}")
+        };
+        let candidate = parent.join(&name);
+        if matches!(fs::symlink_metadata(&candidate), Err(error) if error.kind() == ErrorKind::NotFound)
+        {
+            return Ok(candidate);
+        }
+    }
+    bail!("Too many colliding items already exist in {}", parent.display())
+}
+
+fn unique_dest_path(dest_dir: &Path, file_name: &str, is_dir: bool) -> anyhow::Result<PathBuf> {
+    let (stem, ext) = split_duplicate_name(file_name, is_dir);
+    let candidate = unique_sibling_path(dest_dir, stem, ext)?;
+    anyhow::ensure!(
+        candidate.parent() == Some(dest_dir),
+        "Destination path escapes target folder"
+    );
+    Ok(candidate)
+}
+
+fn stage_dir_recursive(
+    source: &Path,
+    dest: &Path,
+    depth: usize,
+    items: &mut usize,
+) -> anyhow::Result<()> {
+    if depth > MAX_DUPLICATE_DEPTH {
+        bail!("Folder nesting exceeds compression limit (32 levels)");
+    }
+    let meta = fs::symlink_metadata(source)?;
+    fs::create_dir(dest)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        *items += 1;
+        if *items > MAX_DUPLICATE_ITEMS {
+            bail!("Selection exceeds compression limit (10,000 items)");
+        }
+        let child_source = entry.path();
+        let child_dest = dest.join(entry.file_name());
+        let child_meta = fs::symlink_metadata(&child_source)?;
+        let child_type = child_meta.file_type();
+        if child_type.is_symlink() {
+            let link_target = fs::read_link(&child_source)?;
+            std::os::unix::fs::symlink(link_target, &child_dest)?;
+        } else if child_type.is_dir() {
+            stage_dir_recursive(&child_source, &child_dest, depth + 1, items)?;
+        } else if child_type.is_file() {
+            if fs::hard_link(&child_source, &child_dest).is_err() {
+                copy_regular_file(&child_source, &child_dest, child_meta.permissions())?;
+            }
+        } else {
+            bail!("Cannot compress special file: {}", child_source.display());
+        }
+    }
+    let _ = fs::set_permissions(dest, meta.permissions());
+    Ok(())
+}
+
+fn run_bounded_output(mut cmd: Command, max_stdout: u64) -> anyhow::Result<Vec<u8>> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut stdout_reader = child.stdout.take().context("child stdout unavailable")?;
+    let mut stderr_reader = child.stderr.take().context("child stderr unavailable")?;
+    let mut stdout = Vec::new();
+    stdout_reader
+        .by_ref()
+        .take(max_stdout + 1)
+        .read_to_end(&mut stdout)?;
+    let mut stderr = Vec::new();
+    stderr_reader
+        .by_ref()
+        .take(64 * 1024)
+        .read_to_end(&mut stderr)?;
+    let status = child.wait()?;
+    if stdout.len() as u64 > max_stdout {
+        bail!("archive inspection output exceeded safety limit");
+    }
+    if !status.success() {
+        let msg = String::from_utf8_lossy(&stderr).trim().to_owned();
+        if msg.is_empty() {
+            bail!("command exited with {status}");
+        }
+        bail!("{msg}");
+    }
+    Ok(stdout)
+}
+
+fn validate_zip_entry_name(entry: &str) -> anyhow::Result<()> {
+    if entry.is_empty() || entry.contains('\0') {
+        bail!("Refusing archive with empty or NUL entry path");
+    }
+    if entry.starts_with('/') || entry.starts_with('\\') {
+        bail!("Refusing archive with absolute entry path: {entry}");
+    }
+    if entry.len() >= 2 && entry.as_bytes()[1] == b':' {
+        bail!("Refusing archive with drive-prefixed entry path: {entry}");
+    }
+    if entry.split(['/', '\\']).any(|part| part == "..") {
+        bail!("Refusing archive with parent-directory traversal entry: {entry}");
+    }
+    for component in Path::new(entry).components() {
+        if matches!(
+            component,
+            Component::RootDir | Component::ParentDir | Component::Prefix(_)
+        ) {
+            bail!("Refusing archive with unsafe entry path: {entry}");
+        }
+    }
+    Ok(())
+}
+
+fn is_zipinfo_symlink_line(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    bytes.len() > 11
+        && bytes[0] == b'l'
+        && bytes[10] == b' '
+        && bytes[1..10]
+            .iter()
+            .all(|b| matches!(b, b'-' | b'r' | b'w' | b'x' | b's' | b'S' | b't' | b'T'))
+}
+
+#[allow(dead_code)] // Wired by Phase 3 desktop integration.
+pub fn compress_zip(paths: &[PathBuf]) -> anyhow::Result<PathBuf> {
+    if paths.is_empty() {
+        bail!("Select at least one item to compress");
+    }
+    if paths.len() > MAX_DUPLICATE_ITEMS {
+        bail!("Selection exceeds compression limit (10,000 items)");
+    }
+
+    let mut resolved = Vec::with_capacity(paths.len());
+    for raw in paths {
+        let abs = absolutize_path(raw)?;
+        let meta = fs::symlink_metadata(&abs)
+            .with_context(|| format!("Item does not exist: {}", abs.display()))?;
+        let ft = meta.file_type();
+        if !ft.is_file() && !ft.is_dir() && !ft.is_symlink() {
+            bail!("Cannot compress special file: {}", abs.display());
+        }
+        resolved.push((abs, meta));
+    }
+
+    let (first_path, first_meta) = &resolved[0];
+    let parent = first_path
+        .parent()
+        .context("Parent directory unavailable")?;
+    let base_stem = if resolved.len() == 1 {
+        let name = normal_file_name(first_path)?;
+        let (stem, _) = split_duplicate_name(&name, first_meta.file_type().is_dir());
+        stem.to_owned()
+    } else {
+        "Archive".to_owned()
+    };
+
+    let tmp_zip = parent.join(format!(".xcast-zip-{}.zip", uuid::Uuid::new_v4()));
+    let ditto_result = if resolved.len() == 1 {
+        let mut cmd = Command::new("/usr/bin/ditto");
+        cmd.args(["-c", "-k", "--sequesterRsrc"]);
+        if first_meta.file_type().is_dir() {
+            cmd.arg("--keepParent");
+        }
+        cmd.arg(first_path).arg(&tmp_zip);
+        run_bounded_output(cmd, 64 * 1024).map(|_| ())
+    } else {
+        let stage_dir = parent.join(format!(".xcast-stage-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&stage_dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = fs::set_permissions(&stage_dir, fs::Permissions::from_mode(0o700));
+        }
+        let stage_res = (|| -> anyhow::Result<()> {
+            let mut items = 0usize;
+            for (src, meta) in &resolved {
+                items += 1;
+                if items > MAX_DUPLICATE_ITEMS {
+                    bail!("Selection exceeds compression limit (10,000 items)");
+                }
+                let name = normal_file_name(src)?;
+                let ft = meta.file_type();
+                let staged = unique_dest_path(&stage_dir, &name, ft.is_dir())?;
+                if ft.is_symlink() {
+                    let link_target = fs::read_link(src)?;
+                    std::os::unix::fs::symlink(link_target, &staged)?;
+                } else if ft.is_dir() {
+                    stage_dir_recursive(src, &staged, 0, &mut items)?;
+                } else if ft.is_file() && fs::hard_link(src, &staged).is_err() {
+                    copy_regular_file(src, &staged, meta.permissions())?;
+                }
+            }
+            let mut cmd = Command::new("/usr/bin/ditto");
+            cmd.args(["-c", "-k", "--sequesterRsrc"])
+                .arg(&stage_dir)
+                .arg(&tmp_zip);
+            run_bounded_output(cmd, 64 * 1024).map(|_| ())
+        })();
+        let _ = fs::remove_dir_all(&stage_dir);
+        stage_res
+    };
+
+    if let Err(err) = ditto_result {
+        let _ = fs::remove_file(&tmp_zip);
+        return Err(err);
+    }
+
+    for attempt in 1..=MAX_DUPLICATE_COLLISIONS {
+        let name = if attempt == 1 {
+            format!("{base_stem}.zip")
+        } else {
+            format!("{base_stem} {attempt}.zip")
+        };
+        let dest = parent.join(&name);
+        match fs::hard_link(&tmp_zip, &dest) {
+            Ok(()) => {
+                let _ = fs::remove_file(&tmp_zip);
+                return Ok(dest);
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(_) => {
+                if matches!(fs::symlink_metadata(&dest), Err(error) if error.kind() == ErrorKind::NotFound)
+                {
+                    fs::rename(&tmp_zip, &dest)?;
+                    return Ok(dest);
+                }
+            }
+        }
+    }
+    let _ = fs::remove_file(&tmp_zip);
+    bail!("Too many archive copies already exist in {}", parent.display())
+}
+
+#[allow(dead_code)] // Wired by Phase 3 desktop integration.
+pub fn extract_zip(archive: &Path) -> anyhow::Result<PathBuf> {
+    let archive = absolutize_path(archive)?;
+    let meta = fs::symlink_metadata(&archive)
+        .with_context(|| format!("Archive does not exist: {}", archive.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        bail!("Archive must be a regular file");
+    }
+
+    // Pre-flight 1: inspect every path in the archive via zipinfo -1 and block zip-slip.
+    let mut list_cmd = Command::new("/usr/bin/zipinfo");
+    list_cmd.arg("-1").arg(&archive);
+    let listing = run_bounded_output(list_cmd, MAX_ZIPINFO_STDOUT_BYTES)
+        .context("Failed to inspect ZIP archive")?;
+    let listing_str =
+        String::from_utf8(listing).context("ZIP archive contains non-UTF-8 entry names")?;
+    let mut entry_count = 0usize;
+    for raw_line in listing_str.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if line.is_empty() {
+            continue;
+        }
+        entry_count += 1;
+        if entry_count > MAX_ZIP_ENTRIES {
+            bail!("ZIP archive exceeds entry safety limit ({MAX_ZIP_ENTRIES})");
+        }
+        validate_zip_entry_name(line)?;
+    }
+
+    // Pre-flight 2: inspect short listing to reject symlink entries before extraction.
+    let mut perm_cmd = Command::new("/usr/bin/zipinfo");
+    perm_cmd.arg("-s").arg(&archive);
+    let perm_out = run_bounded_output(perm_cmd, MAX_ZIPINFO_STDOUT_BYTES)
+        .context("Failed to inspect ZIP archive metadata")?;
+    let perm_str = String::from_utf8_lossy(&perm_out);
+    if perm_str.lines().any(is_zipinfo_symlink_line) {
+        bail!("Refusing to extract ZIP archive containing symbolic link entries");
+    }
+
+    let parent = archive.parent().context("Parent directory unavailable")?;
+    let file_name = normal_file_name(&archive)?;
+    let stem = file_name
+        .strip_suffix(".zip")
+        .or_else(|| file_name.strip_suffix(".ZIP"))
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Extracted");
+
+    let mut dest_dir = None;
+    for attempt in 1..=MAX_DUPLICATE_COLLISIONS {
+        let name = if attempt == 1 {
+            stem.to_owned()
+        } else {
+            format!("{stem} {attempt}")
+        };
+        let candidate = parent.join(name);
+        match fs::create_dir(&candidate) {
+            Ok(()) => {
+                dest_dir = Some(candidate);
+                break;
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let dest_dir = dest_dir
+        .with_context(|| format!("Too many extraction folders exist in {}", parent.display()))?;
+
+    let mut extract_cmd = Command::new("/usr/bin/ditto");
+    extract_cmd
+        .args(["-x", "-k"])
+        .arg(&archive)
+        .arg(&dest_dir);
+    if let Err(err) = run_bounded_output(extract_cmd, 64 * 1024) {
+        let _ = fs::remove_dir_all(&dest_dir);
+        return Err(err.context("Failed to extract ZIP archive"));
+    }
+    Ok(dest_dir)
+}
+
+fn validate_canonical_dest_dir(dest_dir: &Path) -> anyhow::Result<PathBuf> {
+    let dest_meta = fs::symlink_metadata(dest_dir)
+        .with_context(|| format!("Destination folder does not exist: {}", dest_dir.display()))?;
+    if dest_meta.file_type().is_symlink() || !dest_meta.file_type().is_dir() {
+        bail!("Destination must be an existing folder (not a symbolic link)");
+    }
+    let canonical = fs::canonicalize(dest_dir).context("Resolve destination folder")?;
+    anyhow::ensure!(canonical.is_dir(), "Destination is not a folder");
+    Ok(canonical)
+}
+
+fn copy_one_item(src: &Path, meta: &fs::Metadata, target: &Path) -> anyhow::Result<()> {
+    let ft = meta.file_type();
+    if ft.is_symlink() {
+        let link_target = fs::read_link(src)?;
+        std::os::unix::fs::symlink(link_target, target)?;
+        return Ok(());
+    }
+    if ft.is_file() {
+        copy_regular_file(src, target, meta.permissions())?;
+        return Ok(());
+    }
+    if ft.is_dir() {
+        let mut items = 0usize;
+        if let Err(err) = copy_dir_recursive(src, target, 0, &mut items) {
+            let _ = fs::remove_dir_all(target);
+            bail!("{err}");
+        }
+        return Ok(());
+    }
+    bail!("Cannot copy special file: {}", src.display())
+}
+
+#[allow(dead_code)] // Wired by Phase 3 desktop integration.
+pub fn copy_items(paths: &[PathBuf], dest_dir: &Path) -> anyhow::Result<usize> {
+    if paths.is_empty() {
+        bail!("Select at least one item to copy");
+    }
+    if paths.len() > MAX_DUPLICATE_ITEMS {
+        bail!("Selection exceeds copy limit (10,000 items)");
+    }
+    let canonical_dest = validate_canonical_dest_dir(dest_dir)?;
+    let mut copied = 0usize;
+    for raw in paths {
+        let src = absolutize_path(raw)?;
+        let meta = fs::symlink_metadata(&src)
+            .with_context(|| format!("Item does not exist: {}", src.display()))?;
+        let ft = meta.file_type();
+        if ft.is_dir() {
+            let canonical_src = fs::canonicalize(&src)?;
+            if canonical_dest == canonical_src || canonical_dest.starts_with(&canonical_src) {
+                bail!("Cannot copy a folder into itself or a subfolder: {}", src.display());
+            }
+        }
+        let file_name = normal_file_name(&src)?;
+        let target = unique_dest_path(&canonical_dest, &file_name, ft.is_dir())?;
+        copy_one_item(&src, &meta, &target)?;
+        copied += 1;
+    }
+    Ok(copied)
+}
+
+#[allow(dead_code)] // Wired by Phase 3 desktop integration.
+pub fn move_items(paths: &[PathBuf], dest_dir: &Path) -> anyhow::Result<usize> {
+    if paths.is_empty() {
+        bail!("Select at least one item to move");
+    }
+    if paths.len() > MAX_DUPLICATE_ITEMS {
+        bail!("Selection exceeds move limit (10,000 items)");
+    }
+    let canonical_dest = validate_canonical_dest_dir(dest_dir)?;
+    let mut moved = 0usize;
+    for raw in paths {
+        let src = absolutize_path(raw)?;
+        let meta = fs::symlink_metadata(&src)
+            .with_context(|| format!("Item does not exist: {}", src.display()))?;
+        let ft = meta.file_type();
+        if !ft.is_file() && !ft.is_dir() && !ft.is_symlink() {
+            bail!("Cannot move special file: {}", src.display());
+        }
+        if ft.is_dir() {
+            let canonical_src = fs::canonicalize(&src)?;
+            if canonical_dest == canonical_src || canonical_dest.starts_with(&canonical_src) {
+                bail!("Cannot move a folder into itself or a subfolder: {}", src.display());
+            }
+        }
+        if src
+            .parent()
+            .and_then(|parent| fs::canonicalize(parent).ok())
+            .as_deref()
+            == Some(canonical_dest.as_path())
+        {
+            continue;
+        }
+        let file_name = normal_file_name(&src)?;
+        let target = unique_dest_path(&canonical_dest, &file_name, ft.is_dir())?;
+        match fs::rename(&src, &target) {
+            Ok(()) => {}
+            Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
+                copy_one_item(&src, &meta, &target)?;
+                if ft.is_dir() {
+                    fs::remove_dir_all(&src)?;
+                } else {
+                    fs::remove_file(&src)?;
+                }
+            }
+            Err(error) => return Err(error.into()),
+        }
+        moved += 1;
+    }
+    Ok(moved)
 }
 
 fn format_size(bytes: u64) -> String {
@@ -716,5 +1177,217 @@ mod tests {
         let (link_info, link_preview) = inspect_preview(&link).unwrap();
         assert_eq!(link_info.kind, "Symlink");
         assert!(link_preview.is_none());
+    }
+
+    fn write_raw_stored_zip(path: &Path, entries: &[(&str, &[u8], u32)]) {
+        let mut out = Vec::new();
+        let mut central = Vec::new();
+        for (name, data, external_attr) in entries {
+            let offset = out.len() as u32;
+            let mut crc = flate2::Crc::new();
+            crc.update(data);
+            let checksum = crc.sum();
+            let name_bytes = name.as_bytes();
+            let name_len = name_bytes.len() as u16;
+            let data_len = data.len() as u32;
+
+            // Local file header
+            out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+            out.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            out.extend_from_slice(&0u16.to_le_bytes()); // flags
+            out.extend_from_slice(&0u16.to_le_bytes()); // stored method
+            out.extend_from_slice(&0u16.to_le_bytes()); // mod time
+            out.extend_from_slice(&0u16.to_le_bytes()); // mod date
+            out.extend_from_slice(&checksum.to_le_bytes());
+            out.extend_from_slice(&data_len.to_le_bytes());
+            out.extend_from_slice(&data_len.to_le_bytes());
+            out.extend_from_slice(&name_len.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes()); // extra len
+            out.extend_from_slice(name_bytes);
+            out.extend_from_slice(data);
+
+            // Central directory header
+            central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+            central.extend_from_slice(&((3u16 << 8) | 20u16).to_le_bytes()); // Unix version made by
+            central.extend_from_slice(&20u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&checksum.to_le_bytes());
+            central.extend_from_slice(&data_len.to_le_bytes());
+            central.extend_from_slice(&data_len.to_le_bytes());
+            central.extend_from_slice(&name_len.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&0u16.to_le_bytes());
+            central.extend_from_slice(&external_attr.to_le_bytes());
+            central.extend_from_slice(&offset.to_le_bytes());
+            central.extend_from_slice(name_bytes);
+        }
+
+        let central_offset = out.len() as u32;
+        let central_size = central.len() as u32;
+        let count = entries.len() as u16;
+        out.extend_from_slice(&central);
+
+        // End of central directory record
+        out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&central_size.to_le_bytes());
+        out.extend_from_slice(&central_offset.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+
+        fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn extract_zip_rejects_zip_slip_absolute_paths_and_symlinks() {
+        for bad in [
+            "../evil.txt",
+            "nested/../../evil.txt",
+            "/etc/passwd",
+            "\\windows\\system32\\cmd.exe",
+            "C:evil.txt",
+            "bad\0name.txt",
+            "",
+        ] {
+            assert!(
+                validate_zip_entry_name(bad).is_err(),
+                "expected zip entry to be rejected: {bad:?}"
+            );
+        }
+        assert!(validate_zip_entry_name("safe/dir/file.txt").is_ok());
+
+        let dir = tempfile::tempdir().unwrap();
+        let reg_mode = (0o100644u32) << 16;
+        let sym_mode = (0o120777u32) << 16;
+
+        let traversal_zip = dir.path().join("traversal.zip");
+        write_raw_stored_zip(&traversal_zip, &[("../escaped.txt", b"pwn", reg_mode)]);
+        assert!(extract_zip(&traversal_zip).is_err());
+        assert!(!dir.path().join("traversal").exists());
+
+        let absolute_zip = dir.path().join("absolute.zip");
+        write_raw_stored_zip(&absolute_zip, &[("/tmp/xcast-never-write.txt", b"pwn", reg_mode)]);
+        assert!(extract_zip(&absolute_zip).is_err());
+        assert!(!dir.path().join("absolute").exists());
+
+        let symlink_zip = dir.path().join("symlink.zip");
+        write_raw_stored_zip(
+            &symlink_zip,
+            &[("escape", b"/etc/passwd", sym_mode), ("ok.txt", b"hi", reg_mode)],
+        );
+        assert!(extract_zip(&symlink_zip).is_err());
+        assert!(!dir.path().join("symlink").exists());
+    }
+
+    #[test]
+    fn compress_zip_and_extract_zip_round_trip_single_folder_and_multi() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("report.txt");
+        fs::write(&file, b"hello zip world").unwrap();
+
+        // Single file compression with collision-safe sibling archive naming.
+        let zip1 = compress_zip(std::slice::from_ref(&file)).unwrap();
+        assert_eq!(zip1, dir.path().join("report.zip"));
+        let zip2 = compress_zip(std::slice::from_ref(&file)).unwrap();
+        assert_eq!(zip2, dir.path().join("report 2.zip"));
+
+        // Extract twice into collision-safe sibling directories.
+        let ex1 = extract_zip(&zip1).unwrap();
+        assert_eq!(ex1, dir.path().join("report"));
+        assert_eq!(fs::read(ex1.join("report.txt")).unwrap(), b"hello zip world");
+        let ex2 = extract_zip(&zip1).unwrap();
+        assert_eq!(ex2, dir.path().join("report 2"));
+        assert_eq!(fs::read(ex2.join("report.txt")).unwrap(), b"hello zip world");
+
+        // Single folder compression preserves directory structure.
+        let folder = dir.path().join("docs");
+        fs::create_dir_all(folder.join("sub")).unwrap();
+        fs::write(folder.join("sub/notes.md"), b"# Notes").unwrap();
+        let folder_zip = compress_zip(std::slice::from_ref(&folder)).unwrap();
+        assert_eq!(folder_zip, dir.path().join("docs.zip"));
+        let folder_ex = extract_zip(&folder_zip).unwrap();
+        assert_eq!(folder_ex, dir.path().join("docs 2"));
+        assert_eq!(
+            fs::read(folder_ex.join("docs/sub/notes.md")).unwrap(),
+            b"# Notes"
+        );
+
+        // Multi-item compression stages into Archive.zip and extracts all items.
+        let multi_zip = compress_zip(&[file.clone(), folder.clone()]).unwrap();
+        assert_eq!(multi_zip, dir.path().join("Archive.zip"));
+        let multi_ex = extract_zip(&multi_zip).unwrap();
+        assert_eq!(multi_ex, dir.path().join("Archive"));
+        assert_eq!(
+            fs::read(multi_ex.join("report.txt")).unwrap(),
+            b"hello zip world"
+        );
+        assert_eq!(
+            fs::read(multi_ex.join("docs/sub/notes.md")).unwrap(),
+            b"# Notes"
+        );
+    }
+
+    #[test]
+    fn move_items_and_copy_items_handle_collisions_symlinks_and_containment() {
+        let dir = tempfile::tempdir().unwrap();
+        let src_dir = dir.path().join("src");
+        let dest_dir = dir.path().join("dest");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(&dest_dir).unwrap();
+
+        let file_a = src_dir.join("alpha.txt");
+        fs::write(&file_a, b"alpha-v1").unwrap();
+        let nested_dir = src_dir.join("bundle");
+        fs::create_dir_all(nested_dir.join("inner")).unwrap();
+        fs::write(nested_dir.join("inner/data.bin"), b"payload").unwrap();
+
+        // Pre-populate a colliding file and a dangling symlink in dest_dir.
+        fs::write(dest_dir.join("alpha.txt"), b"existing").unwrap();
+        let outside_never = dir.path().join("never-touch.txt");
+        std::os::unix::fs::symlink(&outside_never, dest_dir.join("alpha 2.txt")).unwrap();
+
+        // Copy skips both the existing file and the dangling symlink without dereferencing it.
+        let copied = copy_items(&[file_a.clone(), nested_dir.clone()], &dest_dir).unwrap();
+        assert_eq!(copied, 2);
+        assert_eq!(fs::read(dest_dir.join("alpha.txt")).unwrap(), b"existing");
+        assert!(!outside_never.exists());
+        assert_eq!(fs::read(dest_dir.join("alpha 3.txt")).unwrap(), b"alpha-v1");
+        assert_eq!(
+            fs::read(dest_dir.join("bundle/inner/data.bin")).unwrap(),
+            b"payload"
+        );
+        assert!(file_a.exists());
+        assert!(nested_dir.exists());
+
+        // Reject symlinked dest_dir and copying/moving folder into itself or subfolder.
+        let symlink_dest = dir.path().join("dest-link");
+        std::os::unix::fs::symlink(&dest_dir, &symlink_dest).unwrap();
+        assert!(copy_items(std::slice::from_ref(&file_a), &symlink_dest).is_err());
+        assert!(move_items(std::slice::from_ref(&file_a), &symlink_dest).is_err());
+        assert!(copy_items(std::slice::from_ref(&nested_dir), &nested_dir).is_err());
+        assert!(move_items(std::slice::from_ref(&nested_dir), &nested_dir.join("inner")).is_err());
+
+        // Move files and folders into dest_dir with collision safety; moving already-there item is a no-op.
+        let moved = move_items(&[file_a.clone(), nested_dir.clone()], &dest_dir).unwrap();
+        assert_eq!(moved, 2);
+        assert!(!file_a.exists());
+        assert!(!nested_dir.exists());
+        assert_eq!(fs::read(dest_dir.join("alpha 4.txt")).unwrap(), b"alpha-v1");
+        assert_eq!(
+            fs::read(dest_dir.join("bundle 2/inner/data.bin")).unwrap(),
+            b"payload"
+        );
+        assert_eq!(
+            move_items(&[dest_dir.join("alpha 4.txt")], &dest_dir).unwrap(),
+            0
+        );
+        assert!(dest_dir.join("alpha 4.txt").exists());
     }
 }
