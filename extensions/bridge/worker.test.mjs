@@ -3109,3 +3109,49 @@ test('Clipboard privacy options and Action.CopyToClipboard keep sensitive data m
     assert.deepEqual(calls.at(-1).payload, { text: 'action-secret', concealed: true, transient: true });
   } finally { session.stop(); }
 });
+
+test('ViewSession.flush serializes overlapping flushes without dropping updates or publishing after stop', async () => {
+  const data = await mkdtemp(join(tmpdir(), 'xcast-flush-test-'));
+  const previous = process.env.XCAST_DATA_DIR;
+  process.env.XCAST_DATA_DIR = data;
+  configureRuntime({ root: join(data, 'extension'), command: { name: 'flush-test' } });
+  let setValue, value;
+  const views = [];
+  function Screen() {
+    [value, setValue] = React.useState(1);
+    return React.createElement(Detail, { markdown: String(value) });
+  }
+  const session = new ViewSession(Screen, {}, message => {
+    if (message.type === 'view') views.push(message.view);
+  });
+  try {
+    await session.start();
+    const inFlight = session.flush();
+    setValue(2);
+    await session.flush();
+    assert.equal(value, 2);
+    assert.equal(views.at(-1)?.markdown, '2');
+    await inFlight;
+
+    const second = session.flush();
+    setValue(3);
+    const third = session.flush();
+    setValue(4);
+    const fourth = session.flush();
+    await Promise.all([second, third, fourth]);
+    assert.equal(value, 4);
+    assert.equal(views.at(-1)?.markdown, '4');
+
+    const countBeforeStop = views.length;
+    const pending = session.flush();
+    setValue(5);
+    session.stop();
+    await pending;
+    assert.equal(views.length, countBeforeStop);
+  } finally {
+    session.stop();
+    if (previous === undefined) delete process.env.XCAST_DATA_DIR;
+    else process.env.XCAST_DATA_DIR = previous;
+    await rm(data, { recursive: true, force: true });
+  }
+});

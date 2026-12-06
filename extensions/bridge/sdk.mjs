@@ -1812,6 +1812,8 @@ export class ViewSession {
     this.draftDepths = new Set();
     this.resetFieldQueue = Promise.resolve();
     this.active = false;
+    this.flushPromise = null;
+    this.flushPending = null;
     this.navigation = {
       push: (element, onPop) => {
         this.submenu = null;
@@ -1864,7 +1866,9 @@ export class ViewSession {
     const fields = this.snapshot().fields;
     const firstField = fields?.find(field => field.autoFocus) ?? fields?.find(field => field.id);
     if (firstField) await this.focus(firstField.id);
-    this.timer = setInterval(() => { void this.flush(); }, 25);
+    this.timer = setInterval(() => {
+      if (!this.flushPromise && !this.flushPending) void this.flush();
+    }, 25);
   }
 
   snapshot() {
@@ -2238,15 +2242,30 @@ export class ViewSession {
     }
   }
 
-  async flush() {
-    if (this.flushing) return;
-    this.flushing = true;
-    try {
+  flush() {
+    if (!this.active || !this.renderer) return Promise.resolve();
+    if (this.flushPending) return this.flushPending;
+    const run = async () => {
+      if (!this.active || !this.renderer) return;
       await act(async () => {});
-      this.publish();
-    } finally {
-      this.flushing = false;
+      if (this.active && this.renderer) this.publish();
+    };
+    const clear = promise => {
+      if (this.flushPromise === promise) this.flushPromise = null;
+    };
+    if (!this.flushPromise) {
+      const current = run().finally(() => clear(current));
+      this.flushPromise = current;
+      return current;
     }
+    const startNext = () => {
+      if (this.flushPending === next) this.flushPending = null;
+      this.flushPromise = next;
+      return run();
+    };
+    const next = this.flushPromise.then(startNext, startNext).finally(() => clear(next));
+    this.flushPending = next;
+    return next;
   }
 
   async action(id, eventType, eventValue) {
