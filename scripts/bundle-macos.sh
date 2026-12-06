@@ -1,5 +1,5 @@
 #!/bin/bash
-# Development bundles are ad-hoc signed by default; production requires Developer ID.
+# Development bundles auto-use a local "XCast Local Dev" identity if present (else ad-hoc); production requires Developer ID.
 set -euo pipefail
 
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,6 +34,64 @@ if $production; then
   if ! /usr/bin/security find-identity -v -p codesigning | /usr/bin/grep -Fq -- "\"$XCAST_CODESIGN_IDENTITY\""; then
     echo 'The requested Developer ID Application identity is not available in the keychain.' >&2
     exit 1
+  fi
+fi
+
+match_codesign_hashes() {
+  local target="$1"
+  if [[ "$target" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+    MATCH_TARGET="$target" /usr/bin/awk '
+      BEGIN { t = toupper(ENVIRON["MATCH_TARGET"]) }
+      toupper($2) == t { print $2 }
+    '
+  else
+    MATCH_SUFFIX=" \"$target\"" /usr/bin/awk '
+      BEGIN { s = ENVIRON["MATCH_SUFFIX"]; slen = length(s) }
+      toupper($2) ~ /^[0-9A-F]+$/ && length($2) == 40 && length($0) >= slen && substr($0, length($0) - slen + 1) == s { print $2 }
+    '
+  fi
+}
+
+count_nonempty_lines() {
+  /usr/bin/awk 'NF { c++ } END { print c + 0 }'
+}
+
+if $production; then
+  sign_identity="$XCAST_CODESIGN_IDENTITY"
+  signing_summary="Developer ID ($sign_identity)"
+elif [[ -n "${XCAST_CODESIGN_IDENTITY:-}" ]]; then
+  if [[ "$XCAST_CODESIGN_IDENTITY" == "-" ]]; then
+    sign_identity="-"
+    signing_summary="ad-hoc (-)"
+  else
+    identities="$(/usr/bin/security find-identity -v -p codesigning 2>/dev/null || true)"
+    matched_hashes="$(printf '%s\n' "$identities" | match_codesign_hashes "$XCAST_CODESIGN_IDENTITY")"
+    match_count="$(printf '%s\n' "$matched_hashes" | count_nonempty_lines)"
+    if [[ "$match_count" -eq 0 ]]; then
+      echo "The requested code-signing identity is not available in the keychain: $XCAST_CODESIGN_IDENTITY" >&2
+      exit 1
+    elif [[ "$match_count" -gt 1 ]]; then
+      echo "Multiple valid code-signing identities match \"$XCAST_CODESIGN_IDENTITY\"; remove duplicates in Keychain Access or pass a 40-character SHA-1 hash in XCAST_CODESIGN_IDENTITY." >&2
+      exit 1
+    fi
+    sign_identity="$matched_hashes"
+    signing_summary="configured identity ($XCAST_CODESIGN_IDENTITY, $sign_identity)"
+  fi
+else
+  local_identity="${XCAST_LOCAL_CODESIGN_IDENTITY:-XCast Local Dev}"
+  identities="$(/usr/bin/security find-identity -v -p codesigning 2>/dev/null || true)"
+  matched_hashes="$(printf '%s\n' "$identities" | match_codesign_hashes "$local_identity")"
+  match_count="$(printf '%s\n' "$matched_hashes" | count_nonempty_lines)"
+  if [[ "$match_count" -eq 1 ]]; then
+    sign_identity="$matched_hashes"
+    signing_summary="local identity ($local_identity, $sign_identity)"
+  elif [[ "$match_count" -gt 1 ]]; then
+    echo "Multiple valid \"$local_identity\" identities found in keychain; remove duplicates in Keychain Access or set XCAST_CODESIGN_IDENTITY to a specific 40-character SHA-1 hash." >&2
+    exit 1
+  else
+    sign_identity="-"
+    signing_summary="ad-hoc (-)"
+    echo "Note: No valid \"$local_identity\" code-signing identity found; using ad-hoc signing (-). Run scripts/setup-local-codesign.sh once to preserve macOS TCC permissions across local rebuilds." >&2
   fi
 fi
 if $standalone; then
@@ -76,7 +134,7 @@ cp packaging/macos/AppIcon.icns "$app_dir/Contents/Resources/AppIcon.icns"
 cp LICENSE "$app_dir/Contents/Resources/XCast-LICENSE"
 cp crates/xcast-core/data/CLDR-QUARTER-LICENSE.txt "$app_dir/Contents/Resources/CLDR-QUARTER-LICENSE.txt"
 updates="$(python3 scripts/configure-updates.py "$app_dir/Contents/Info.plist")"
-signing=(--force --sign "${XCAST_CODESIGN_IDENTITY:--}")
+signing=(--force --sign "$sign_identity")
 if $production; then
   signing+=(--options runtime --timestamp)
 else
@@ -121,7 +179,7 @@ if $standalone; then
   /usr/bin/codesign "${signing[@]}" --entitlements packaging/macos/node-entitlements.plist "$app_dir/Contents/MacOS/node"
   /usr/bin/codesign "${signing[@]}" "$app_dir"
 else
-  /usr/bin/codesign --force --sign "${XCAST_CODESIGN_IDENTITY:--}" --timestamp=none "$app_dir"
+  /usr/bin/codesign "${signing[@]}" "$app_dir"
 fi
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$app_dir"
 if $production; then
@@ -148,4 +206,5 @@ else
   else
     printf 'Development bundle: %s\n' "$bundle_dir/XCast.app"
   fi
+  printf 'Signing: %s\n' "$signing_summary"
 fi

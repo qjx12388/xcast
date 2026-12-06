@@ -9,8 +9,32 @@ standalone ad-hoc signing; they are not notarized Developer ID releases.
 
 For a local optimized bundle with Node, the bridge and native helpers embedded,
 use `scripts/bundle-macos.sh --release --standalone`. This combines the two flags
-and still uses ad hoc signing without notarization. Supply `XCAST_NODE_PATH` and,
-when needed, `XCAST_NODE_LICENSE_PATH` as described below.
+and defaults to ad-hoc signing when no local `"XCast Local Dev"` identity is
+present, without notarization. Supply `XCAST_NODE_PATH` and, when needed,
+`XCAST_NODE_LICENSE_PATH` as described below.
+
+## Persistent local signing (optional)
+
+Ad-hoc signing (`-`) generates a fresh CDHash on every rebuild, which causes
+macOS TCC to invalidate granted permissions (Accessibility, Input Monitoring,
+Full Disk Access, Screen Recording) after rebuilding `XCast.app`. To preserve
+macOS permissions across local development rebuilds without an Apple Developer
+account, run:
+
+```sh
+scripts/setup-local-codesign.sh
+```
+
+This creates a local-only self-signed Code Signing certificate named
+`"XCast Local Dev"` in your macOS login keychain (never committed to Git and
+intended strictly for this machine — not for external distribution or
+notarization). Non-`--production` runs of `scripts/bundle-macos.sh` automatically
+detect and sign with `"XCast Local Dev"` when a unique valid identity is present,
+or fall back cleanly to ad-hoc signing (`-`) otherwise. You can customize or
+override this behavior with `XCAST_LOCAL_CODESIGN_IDENTITY`, set a specific
+signing identity in `XCAST_CODESIGN_IDENTITY`, or pass
+`XCAST_CODESIGN_IDENTITY=-` to force ad-hoc signing. `--production` continues to
+require a `Developer ID Application: ...` identity and Apple notarization.
 
 The optional `--production` mode below supports distribution outside the Mac App
 Store. An Apple Account email alone is not a Developer ID certificate.
