@@ -2,6 +2,37 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-05 — Visual UX Polish, Multi-Profile Bookmarks & Standalone Bundle Hardening (`main.rs`, `system_settings.rs`, `browser_data.rs`, `extension_community.rs`, `window_lifecycle.rs`)
+
+- **Host-Gated Color Swatches & Semantic Root Search Icons (`crates/xcast-desktop/src/{main,system_settings}.rs`):**
+  - Rendered crisp `20×20` (`5 px` radius) live color swatches on `Organize Colors` list rows (when no `icon_path` is set) and a `56 px` color preview banner card displaying the `colorName` & `hex` badge above the split detail pane; both are strictly gated on `extension_control.is_none()` so untrusted extension processes cannot inject host-only `swatchRgba` fields.
+  - Replaced the blanket `terminal-16` Root Search command icon with `builtin_command_icon_symbol` and `system_settings::icon_for`, mapping all built-in commands and all 28 macOS System Settings panes (`xcast:settings-*`) to verified bundled SVG assets in `extensions/bridge/icons/` (enforced by unit tests across every registered built-in command ID).
+- **Multi-Profile Browser Bookmarks, Standalone Community Extension Tooling & Clean Quit (`crates/xcast-desktop/src/{browser_data,extension_community,window_lifecycle}.rs`):**
+  - Expanded local Chromium (`Chrome`, `Arc`, `Brave`, `Edge`, `Vivaldi`) bookmark scanning beyond `Default` to sorted `Profile *` / `Guest Profile` directories (capped at 32) with profile labels and `(browser_base, url)` deduplication, and expanded Firefox scanning across all `places.sqlite` profiles with URL deduplication (100% local, account-free).
+  - Hardened Node/`npm`/`npx`/`esbuild` discovery in `extension_community.rs` for standalone `/Applications/XCast.app` launches (minimal launchd `PATH`) by searching bundled `XCast.app/Contents/MacOS/node` plus common macOS toolchain locations and prepending discovered bin directories to `PATH` while strictly enforcing `--ignore-scripts` and `npm_config_ignore_scripts=true` for untrusted extension packages.
+  - Updated `cx.on_app_quit` in `window_lifecycle.rs` to clear `schedule_tray` and cancel any active `dictation_stream` child process immediately on quit.
+
+### 2026-12-05 — macOS Application & Extension Uninstall Alignment (`app_uninstall`, `xcast:uninstall-applications`, `SettingsWindow`)
+
+- **macOS Application Uninstaller (`crates/xcast-desktop/src/app_uninstall.rs`, `p1_views.rs`, `main.rs`):**
+  - Added the built-in **`Uninstall Applications`** command (`xcast:uninstall-applications`) and the Root Search per-app **`Uninstall Application`** action (`⌃X`, destructive style) aligned with Raycast's Application Uninstaller UX.
+  - Scans uninstallable `.app` bundles strictly within `/Applications` and `$HOME/Applications` (canonical parent + non-symlink checks; no symlink traversal out of allowed roots). Protected macOS system locations (`/System/*`, `/Library/Apple/*`), protected `com.apple.*` / System / `dev.xcast.*` bundle IDs, and `XCast.app` itself are rejected fail-closed and omit the Root Search uninstall action.
+  - Auto-discovers user-scoped related files across 15 `~/Library/*` categories (`Application Support`, `Caches`, `Preferences`, `Preferences/ByHost`, `Saved Application State`, `Logs`, `Containers`, `Group Containers`, `HTTP Storage`, `WebKit Data`, `Application Scripts`, `Cookies`, `Launch Agents`, `Autosave Information`, `Application Support/CrashReporter`), using `CFBundleIdentifier`, `CFBundleName`/`CFBundleDisplayName`/`CFBundleExecutable`, embedded sub-bundle IDs (`Contents/PlugIns`, `LoginItems`, `XPCServices`, `QuickLook`, `Spotlight`), strict helper-suffix matching (avoiding false positives on sibling apps), bounded 2-level vendor/product lookup (`~/Library/Application Support/<Vendor>/<Product>` and `~/Library/Caches/<Vendor>/<Product>`), and bounded size measurement. Displays a toggleable review checklist (`Included` / `Excluded`, `Select All Items`, `App Bundle Only`, `Show App in Finder`, and reclaimable byte totals).
+  - Removal defaults to **Move to Trash** (`NSFileManager.trashItemAtURL` via `extension::trash_item`) so items remain recoverable, and also offers **`Delete Permanently (Bypass Trash)`** / **`Delete Selected Permanently`** with a critical confirmation dialog (`permanently_delete_path`, symlink-safe direct removal with path re-validation). Before removing an app bundle, XCast attempts a graceful `Quit` if running (waiting briefly and aborting if still running) and unloads user `LaunchAgents` (`launchctl bootout gui/<uid>`) best-effort. Note: deleting or trashing `.app` bundles owned by root/other users under `/Applications` requires macOS Finder/admin privileges and fails cleanly otherwise.
+- **Settings → Extensions Inline Uninstall (`crates/xcast-desktop/src/settings_window.rs`, `extension_store.rs`):**
+  - Added a two-step **`Uninstall Extension…`** → **`Confirm Uninstall & Delete Data`** action in the Extensions inspector (`extension_store::remove_with_data`) that removes installed store extensions or unregisters local extensions **and deletes their saved extension runtime storage** (`~/Library/Application Support/XCast/extensions/<sha256>`), refreshing both Launcher and Settings without requiring the Extension Store view. Local extension source directories outside the managed store remain untouched on disk, and the Extension Store's **`Remove`** action (`extension_store::remove`) continues to preserve saved storage for compatibility.
+
+### 2026-12-05 — Raycast UX & Settings Alignment (`SettingsWindow`, `LauncherPreference.disabled`, Clipboard Toolbar, Stitch Design System)
+
+- **Inline Settings Parity (`crates/xcast-desktop/src/{settings_window,main,launcher_hotkey}.rs`):**
+  - **AI Tab:** Replaced Settings-to-Launcher bounces with full inline AI provider configuration: protocol selector (`OpenAI`, `Anthropic`, `Claude CLI`, `Codex CLI`), starter preset pills, profile Name / Base URL / Model inputs, masked API key handling (retaining existing keys unless explicitly cleared), Default Reasoning Effort selector, non-blocking background `Test & Fetch Models` with clickable discovered model chips, Saved Provider Profiles (`Use` / `Edit` / `Delete`), and background CLI AI Provider detection (`claude`, `codex`) with one-click activation inside Settings.
+  - **Extensions Tab (`disabled` Command Preference):** Added persistent `disabled: bool` (`launcher_preferences.disabled` with idempotent SQLite migration) across `xcast-core`, `xcast-desktop`, `xcast-launcher`, backups, and `.rayconfig` bundles. Added an **Enabled** toggle (`xcast:settings` protected as always enabled) and dimmed `Disabled` table badges in Extensions Settings, hiding disabled entries from Root Search across both `xcast-desktop` and `xcast-launcher` and suspending their global hotkeys without discarding saved shortcuts.
+  - **Advanced & Cloud Sync Tabs:** Added inline **Clipboard Retention** presets (`1d / 100`, `7d / 250`, `30d / 500`, `90d / 1000`), inline **Window Gaps** (`Outer Gap` / `Inner Gap` 0–24 px presets), inline **File Search** indexed directory chips with native folder picker (`Add Folder…`, remove, `Reset to Home`), and native file pickers for portable JSON `.rayconfig` export/import directly inside `SettingsWindow`.
+  - **Clipboard History Toolbar (`crates/xcast-desktop/src/main.rs`):** Streamlined `clipboard_toolbar` to a single Raycast/Stitch strip (6 filter pills + `Exclusions…`, `Pause/Capture ⌘E`, `{days}d / {count} ⌘R`, and conditional queue button), keeping all item actions in the `⌘K` Action Panel and preserving all `clipboard-action:*` Accessibility nodes in `accessibility.rs`.
+- **Intentional & External Security Boundaries Retained:**
+  - Encrypted/binary Raycast `.rayconfig` archives remain explicitly rejected (no proprietary Raycast decryption key material; portable JSON `.rayconfig` and unencrypted Raycast Snippets/Quicklinks JSON remain supported account-free).
+  - Windows/Linux `xcast-launcher` keeps Extension Store browsing read-only without executing macOS Node extensions locally; local features stay 100% usable without an account; extension workers, scripts, and MCP servers remain untrusted processes.
+
 ### 2026-12-05 — Raycast-Style Tabbed Settings Window (`SettingsWindow`)
 
 - **Dedicated 7-Tab Preferences Window (`crates/xcast-desktop/src/settings_window.rs`, `crates/xcast-desktop/src/main.rs`):**
@@ -4783,6 +4814,129 @@ UI/utility parity without modifying `Cargo.toml` or `Cargo.lock`:
   `cargo check`; native Windows and Linux X11/Wayland GUI runtime acceptance, Wayland global
   hotkeys/raising, OS Focus blocking on Windows/Linux, and system text expansion remain open. See
   [R8 evidence](evidence/2026-12-02-r8-launcher-parity-games/README.md).
+
+### 2026-12-05 — Phase 1: Native macOS Productivity, Color Picker, Browser Data & My Schedule Menu Bar
+
+Added local, account-free macOS native utilities across `xcast-core` and `xcast-desktop` without
+modifying `Cargo.toml` or `Cargo.lock`:
+
+- **System Settings Panes & Expanded System Commands** ([`system_settings.rs`](../crates/xcast-desktop/src/system_settings.rs), [`system_commands.rs`](../crates/xcast-desktop/src/system_commands.rs)):
+  added 28 curated macOS System Settings panes opened via validated `x-apple.systempreferences:` URLs
+  and 13 validated non-destructive system commands (`xcast:sys-toggle-desktop-icons`,
+  `xcast:sys-toggle-dock-autohide`, `xcast:sys-toggle-stage-manager`, `xcast:sys-open-trash`,
+  `xcast:sys-brightness-up`, `xcast:sys-brightness-down`, `xcast:sys-night-shift`,
+  `xcast:sys-low-power-mode`, `xcast:sys-confetti`, `xcast:capture-area`, `xcast:capture-window`,
+  `xcast:capture-screen`, `xcast:ocr-screen`). No private frameworks or `sudo` are used.
+- **Apple Shortcuts, Reminders & Apple Notes** ([`shortcuts.rs`](../crates/xcast-desktop/src/shortcuts.rs), [`native_apple.swift`](../crates/xcast-desktop/src/native_apple.swift), [`native_apple.rs`](../crates/xcast-desktop/src/native_apple.rs), [`p1_views.rs`](../crates/xcast-desktop/src/p1_views.rs)):
+  added `xcast:shortcuts` (bounded `/usr/bin/shortcuts list` and `/usr/bin/shortcuts run` with private
+  `0o600` temp file input and zero shell interpolation), `xcast:reminders` and `xcast:create-reminder`
+  (EventKit `EKEntityType.reminder` listing, toggling, and creation), and `xcast:apple-notes`
+  (bounded read-only AppleScript search + reveal by ID). Added required TCC usage descriptions to
+  [`packaging/macos/Info.plist`](../packaging/macos/Info.plist).
+- **Color Picker & Color Organizer** ([`colors.rs`](../crates/xcast-core/src/colors.rs), [`color_picker.rs`](../crates/xcast-desktop/src/color_picker.rs)):
+  added `xcast:pick-color` (`NSColorSampler` on AppKit main runloop) and `xcast:organize-colors`
+  (live swatch preview in rows and detail banner, multi-format copy for HEX/RGB/HSL/CSS/SwiftUI,
+  pinning, renaming, literal parsing, and atomic local JSON persistence).
+- **Browser Bookmarks & Open Tabs** ([`browser_data.rs`](../crates/xcast-desktop/src/browser_data.rs)):
+  added `xcast:browser-bookmarks` (read-only Chromium JSON for Chrome/Arc/Brave/Edge/Vivaldi, Safari
+  `Bookmarks.plist` via `plutil` with graceful Full Disk Access warning on `EPERM`, and Firefox
+  isolated temp snapshot of `places.sqlite`) and `xcast:browser-tabs` (live tab listing & focus).
+- **My Schedule Menu Bar** ([`main.rs`](../crates/xcast-desktop/src/main.rs), [`settings_window.rs`](../crates/xcast-desktop/src/settings_window.rs)):
+  added opt-in `xcast:schedule-menubar` and Settings -> General toggle persisted in `0o600`
+  `schedule-menubar.json`, refreshing upcoming Calendar events every 60 seconds in the background
+  with countdown title, 1-click Join Meeting, Open My Schedule, Refresh, and Hide actions.
+
+### 2026-12-05 — Phase 2: Compact Mode, Inline Root Search Arguments & Window Management Extras
+
+Added account-free Root Search UX and Window Management enhancements across `xcast-core` and
+`xcast-desktop` without modifying `Cargo.toml` or `Cargo.lock`:
+
+- **Compact Mode** ([`window_lifecycle.rs`](../crates/xcast-desktop/src/window_lifecycle.rs), [`main.rs`](../crates/xcast-desktop/src/main.rs), [`settings_window.rs`](../crates/xcast-desktop/src/settings_window.rs)):
+  added `compact_mode: bool` (`compactMode` in `window-settings.json`), `xcast:compact-mode`
+  command, Settings -> General toggle, and top-edge-anchored dynamic `set_launcher_height(68.0 vs 520.0)`
+  collapsing empty Root Search to a single bar until typing or pressing `↓`.
+- **Inline Root Search Arguments** ([`main.rs`](../crates/xcast-desktop/src/main.rs)):
+  added `InlineArgsSession` rendering up to 3 `Tab`/`Shift+Tab`-navigable compact `TextInput` pills
+  inline in the Root Search header when selecting a Quicklink or Script Command with 1–3 arguments,
+  allowing direct `Enter` execution without a secondary argument form.
+- **Window Management Extras & Repeated Cycling** ([`window_layouts.rs`](../crates/xcast-core/src/window_layouts.rs), [`window_workflows.rs`](../crates/xcast-desktop/src/window_workflows.rs), [`main.rs`](../crates/xcast-desktop/src/main.rs)):
+  added 18 new `WindowPreset` commands (Sixths, Maximize Width/Height, Make Wider/Narrower/Taller/Shorter,
+  Move Left/Right/Up/Down, Next/Previous Desktop — 39 presets total) and `WindowCycleState` wired via
+  `apply_preset_with_cycle` (`LeftHalf -> FirstTwoThirds -> FirstThird`, `RightHalf -> LastTwoThirds -> LastThird`,
+  `Center -> ReasonableSize -> AlmostMaximize`, 3-second repeat window).
+
+### 2026-12-05 — Phase 3: Clipboard History Power Features & File Search Engine Upgrades
+
+Added account-free Clipboard History and File Search power features across `xcast-core` and
+`xcast-desktop` without modifying `Cargo.toml` or `Cargo.lock`:
+
+- **Clipboard History Disk Images, Background Vision OCR, Color Swatches & Transforms**
+  ([`clipboard.rs`](../crates/xcast-core/src/clipboard.rs),
+  [`clipboard_watcher.swift`](../crates/xcast-desktop/src/clipboard_watcher.swift),
+  [`clipboard.rs`](../crates/xcast-desktop/src/clipboard.rs), [`main.rs`](../crates/xcast-desktop/src/main.rs)):
+  raised local image capture cap to 12 MiB stored atomically (`0o600`, no symlinks) in
+  `<data_dir>/clipboard-images/` with orphan image pruning on delete/clear/prune while keeping all 8
+  pasteboard privacy exclusions; added background Vision OCR indexing (`ocr_text` SQLite column,
+  searchable in Clipboard History, detail pane display, and `Copy Extracted Text`); rendered live
+  14×14 color swatch badges via `xcast_core::colors::parse_color_literal`; and added `Paste as Plain Text`,
+  `Edit / Rename Item…`, and 5 `Transform Text` actions (`Uppercase`, `Lowercase`, `Title Case`,
+  `Trim`, `Pretty-Print JSON`).
+- **File Search Scope, Spotlight Metadata Filters, Inline Folder Drill-Down, Multi-File Buffer & Safe Archives**
+  ([`file_search.rs`](../crates/xcast-desktop/src/file_search.rs),
+  [`file_actions.rs`](../crates/xcast-desktop/src/file_actions.rs),
+  [`main.rs`](../crates/xcast-desktop/src/main.rs),
+  [`settings_window.rs`](../crates/xcast-desktop/src/settings_window.rs)):
+  added `SearchScope` (`ConfiguredRoots` vs `EntireMac`) toggled via `⌘⇧S` or Settings -> Advanced
+  (preserving backward-compatible `file-search.json` array reads); safe Spotlight metadata filters
+  (`kind:`, `ext:`, `modified:`, `content:`) with strict allowlisting; inline directory drill-down
+  (`→`/`Tab` enter folder, `←`/`⌘↑` parent folder, clickable breadcrumb pill); multi-file buffer
+  (`⌘⇧B` toggle, `[✓]` row markers, count pill); and off-UI-thread single/batch `Compress (.zip)`,
+  zip-slip & symlink-checked `Extract (.zip)`, `Move to Folder…`, and `Copy to Folder…`.
+
+### 2026-12-05 — Phase 4: Streaming Dictation, AI `@mention` Autocomplete, Community GitHub Extensions & Portable `.rayconfig`
+
+Added account-free streaming dictation, unified AI `@mention` scoping, community GitHub extension
+installation, and expanded portable `.rayconfig` support without modifying `Cargo.toml` or `Cargo.lock`:
+
+- **Continuous Streaming Dictation** ([`native_apple.swift`](../crates/xcast-desktop/src/native_apple.swift),
+  [`native_apple.rs`](../crates/xcast-desktop/src/native_apple.rs),
+  [`p1_views.rs`](../crates/xcast-desktop/src/p1_views.rs),
+  [`main.rs`](../crates/xcast-desktop/src/main.rs)):
+  added `dictate-stream` (`AVAudioEngine` + `SFSpeechAudioBufferRecognitionRequest` emitting NDJSON
+  `ready`/`partial`/`final` events with a hard 5-minute cap) and `Start Streaming Dictation` /
+  `Stop & Insert` toggle in `xcast:dictate`, live partial transcript updates, style formatting and
+  optional AI post-processing, local `0o600` history recording, and automatic paste into the captured
+  target app.
+- **Unified `@mention` Autocomplete & Tool Scoping in AI Chat and Quick AI**
+  ([`ai_workspace.rs`](../crates/xcast-core/src/ai_workspace.rs),
+  [`ai_chat_window.rs`](../crates/xcast-desktop/src/ai_chat_window.rs),
+  [`main.rs`](../crates/xcast-desktop/src/main.rs)):
+  added `parse_at_mentions` (excluding emails) and `active_at_mention_query` driving keyboard-navigable
+  (`↑`/`↓`/`Tab`/`Enter`/`Esc`) `@` autocomplete popovers across enabled Skills (`@<skill>`), installed
+  Extensions with AI tools (`@<ext>`), and approved MCP servers (`@<mcp>`), automatically scoping
+  mentioned tools and skill instructions for that turn while preserving MCP approval gates and worker
+  tool confirmation.
+- **Community Extensions Installer (GitHub)** ([`extension_community.rs`](../crates/xcast-desktop/src/extension_community.rs),
+  [`extension_store_ui.rs`](../crates/xcast-desktop/src/extension_store_ui.rs),
+  [`main.rs`](../crates/xcast-desktop/src/main.rs)):
+  added account-free `store:browse-community` (6h cached GitHub catalog) and `store:install-github`
+  (strict HTTPS `github.com` URL validation rejecting HTTP, non-GitHub hosts, and `..` traversal),
+  read-only `package.json` manifest preview (commands, AI tools, dependencies) with untrusted warning,
+  and staged installation under `~/Library/Application Support/XCast/community-extensions/` with
+  symlink/traversal rejection and `npm install --ignore-scripts --no-audit --no-fund`.
+  **Permission boundary:** community extensions are untrusted third-party code; npm lifecycle scripts
+  are never executed during install and runtime commands execute inside XCast's restricted Node.js
+  worker process (not a full OS sandbox).
+- **Expanded Portable `.rayconfig` Export/Import** ([`rayconfig.rs`](../crates/xcast-core/src/rayconfig.rs),
+  [`main.rs`](../crates/xcast-desktop/src/main.rs),
+  [`settings_window.rs`](../crates/xcast-desktop/src/settings_window.rs)):
+  extended backward-compatible JSON `.rayconfig` bundles with optional `colors`, `window_gaps`,
+  `window_layouts`, `compact_mode`, and `schedule_menubar` fields while preserving fail-closed
+  rejection of encrypted/binary `.rayconfig` archives.
+
+
+
+
 
 
 
