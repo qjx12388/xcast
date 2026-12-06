@@ -483,7 +483,39 @@ pub(crate) fn install(store: &Store, package: &StorePackageManifest) -> Result<u
     install_bytes(store, package, &bytes, &root)
 }
 
-fn unregister_local(store: &Store, directory: &Path, managed_root: &Path) -> Result<()> {
+fn purge_extension_storage_at(data_dir: &Path, canonical_extension_dir: &Path) -> Result<()> {
+    let id = format!(
+        "{:x}",
+        Sha256::digest(canonical_extension_dir.to_string_lossy().as_bytes())
+    );
+    let extensions_root = data_dir.join("extensions");
+    let storage = extensions_root.join(id);
+    match fs::symlink_metadata(&storage) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => {
+            return Err(err).with_context(|| format!("inspect extension storage: {}", storage.display()));
+        }
+        Ok(meta) => ensure!(
+            !meta.file_type().is_symlink(),
+            "refusing to delete symlinked extension storage"
+        ),
+    }
+    let canon_root = extensions_root
+        .canonicalize()
+        .context("canonicalize extension storage root")?;
+    let canon_storage = storage
+        .canonicalize()
+        .context("canonicalize extension storage")?;
+    ensure!(
+        canon_storage.parent() == Some(canon_root.as_path()),
+        "extension storage outside data directory"
+    );
+    fs::remove_dir_all(&canon_storage)
+        .with_context(|| format!("delete extension storage: {}", canon_storage.display()))?;
+    Ok(())
+}
+
+fn unregister_local(store: &Store, directory: &Path, managed_root: &Path) -> Result<PathBuf> {
     let canonical = directory.canonicalize().context("extension directory")?;
     ensure!(canonical.is_dir(), "extension path is not a directory");
     if let Ok(managed) = managed_root.canonicalize() {
@@ -507,17 +539,31 @@ fn unregister_local(store: &Store, directory: &Path, managed_root: &Path) -> Res
             .any(|entry| entry.id.starts_with(&prefix)),
         "extension is not registered"
     );
-    store.replace_extension_entries(&prefix, &[])
+    store.replace_extension_entries(&prefix, &[])?;
+    Ok(canonical)
 }
 
 pub(crate) fn remove(store: &Store, directory: &Path) -> Result<()> {
+    remove_inner(store, directory, false)
+}
+
+pub(crate) fn remove_with_data(store: &Store, directory: &Path) -> Result<()> {
+    remove_inner(store, directory, true)
+}
+
+fn remove_inner(store: &Store, directory: &Path, delete_storage: bool) -> Result<()> {
     let _guard = MUTATION
         .lock()
         .map_err(|_| anyhow::anyhow!("store lock poisoned"))?;
     let root = root()?;
+    let data_dir = root.parent().context("data directory")?;
     let package = installed()?.into_iter().find(|p| p.directory == directory);
     let Some(package) = package else {
-        return unregister_local(store, directory, &root.join("extensions"));
+        let canonical = unregister_local(store, directory, &root.join("extensions"))?;
+        if delete_storage {
+            purge_extension_storage_at(data_dir, &canonical)?;
+        }
+        return Ok(());
     };
     let destination = package.directory.canonicalize()?;
     let _worker_lock = package_lock(&destination, true)?;
@@ -547,6 +593,9 @@ pub(crate) fn remove(store: &Store, directory: &Path) -> Result<()> {
     } else {
         fs::remove_dir_all(backup)?;
         crate::extension_safety::remove_archive(&journal.name)?;
+        if delete_storage {
+            purge_extension_storage_at(data_dir, &destination)?;
+        }
     }
     result
 }
@@ -721,5 +770,41 @@ mod tests {
         assert!(directory.join("package.json").is_file());
         assert!(directory.join("dist/go.js").is_file());
         assert!(unregister_local(&store, &directory, &managed).is_err());
+    }
+
+    #[test]
+    fn purge_extension_storage_removes_only_target_extension_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let ext_a = tmp.path().join("ext-a");
+        let ext_b = tmp.path().join("ext-b");
+        fs::create_dir_all(&ext_a).unwrap();
+        fs::create_dir_all(&ext_b).unwrap();
+        let canon_a = ext_a.canonicalize().unwrap();
+        let canon_b = ext_b.canonicalize().unwrap();
+
+        let id_a = format!("{:x}", Sha256::digest(canon_a.to_string_lossy().as_bytes()));
+        let id_b = format!("{:x}", Sha256::digest(canon_b.to_string_lossy().as_bytes()));
+        let storage_a = data_dir.join("extensions").join(&id_a);
+        let storage_b = data_dir.join("extensions").join(&id_b);
+        fs::create_dir_all(&storage_a).unwrap();
+        fs::create_dir_all(&storage_b).unwrap();
+        fs::write(storage_a.join("local-storage.json"), b"{}").unwrap();
+        fs::write(storage_b.join("local-storage.json"), b"{\"keep\":true}").unwrap();
+
+        purge_extension_storage_at(&data_dir, &canon_a).unwrap();
+        assert!(!storage_a.exists());
+        assert!(storage_b.join("local-storage.json").is_file());
+
+        // Missing storage directory is a no-op
+        purge_extension_storage_at(&data_dir, &canon_a).unwrap();
+
+        // Symlinked storage directory is rejected fail-closed without deleting target
+        let victim = tmp.path().join("outside-target");
+        fs::create_dir_all(&victim).unwrap();
+        fs::write(victim.join("secret.txt"), b"keep").unwrap();
+        std::os::unix::fs::symlink(&victim, &storage_a).unwrap();
+        assert!(purge_extension_storage_at(&data_dir, &canon_a).is_err());
+        assert!(victim.join("secret.txt").is_file());
     }
 }
