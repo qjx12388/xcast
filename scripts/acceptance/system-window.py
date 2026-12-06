@@ -70,7 +70,11 @@ def main():
     original_binary = original_app / 'Contents/MacOS/xcast-desktop'
     original_pids = processes(original_binary)
     assert len(original_pids) <= 1, 'multiple original processes; refusing to change their state'
-    frontmost = int(osa('tell application "System Events" to get unix id of first application process whose frontmost is true'))
+    frontmost_str = run(
+        'osascript', '-l', 'JavaScript', '-e',
+        'ObjC.import("AppKit"); const app = $.NSWorkspace.sharedWorkspace.frontmostApplication; app ? String(app.processIdentifier) : ""',
+    )
+    frontmost = int(frontmost_str) if frontmost_str.isdigit() else 0
     pins = hashlib.sha256(run('defaults', 'read', 'com.apple.dock', 'persistent-apps').encode()).hexdigest()
     checks = []
     with tempfile.TemporaryDirectory(prefix='xcast-system-') as directory:
@@ -146,17 +150,59 @@ def main():
             subprocess.run([str(capture), 'capture-owned', str(pid), str(backdrop.pid), str(output / (name + '.png'))], check=True)
         def finder_icon_size(size):
             # Finder can report a scripted size without applying it; use its actual UI.
-            panel = 'window "XCast Icons"'
-            slider = f'slider "Icon size:" of group 1 of {panel}'
-            low, high = [int(float(v)) for v in osa(f'tell application "System Events" to tell process "Finder" to get {{minimum value, maximum value}} of {slider}').split(',')]
+            panel_candidates = [
+                '(first window whose name is "XCast Icons" and subrole is "AXSystemFloatingWindow")',
+                'window "XCast Icons"',
+            ]
+
+            def resolve_slider():
+                for panel in panel_candidates:
+                    for slider in (
+                        f'slider "Icon size:" of group 1 of {panel}',
+                        f'slider 1 of group 1 of {panel}',
+                        f'first slider of {panel}',
+                    ):
+                        probe = subprocess.run(
+                            ['osascript', '-e', f'tell application "System Events" to tell process "Finder" to get {{minimum value, maximum value}} of {slider}'],
+                            capture_output=True, text=True,
+                        )
+                        if probe.returncode == 0 and ',' in probe.stdout:
+                            bounds = [int(float(v)) for v in probe.stdout.strip().split(',')]
+                            return panel, slider, bounds
+                return None
+
+            panel, slider, (low, high) = wait(resolve_slider, 'Finder View Options icon size slider')
+
+            def read_icon_size(value):
+                for query in (
+                    f'get value of static text 2 of group 1 of {panel}',
+                    f'get value of every static text of group 1 of {panel}',
+                    f'get value of every static text of {panel}',
+                ):
+                    probe = subprocess.run(
+                        ['osascript', '-e', f'''tell application "System Events" to tell process "Finder"
+set value of {slider} to {value}
+delay 0.1
+{query}
+end tell'''],
+                        capture_output=True, text=True,
+                    )
+                    if probe.returncode != 0:
+                        continue
+                    output_text = probe.stdout.strip()
+                    pair = re.search(r'(\d+)\s*[×x]\s*\d+', output_text)
+                    if pair:
+                        return int(pair.group(1))
+                    if query.startswith('get value of static text 2 '):
+                        single = re.search(r'\d+', output_text)
+                        if single:
+                            return int(single.group())
+                raise AssertionError(f'Finder icon size label unavailable in {panel}')
+
+            actual = None
             while low <= high:
                 middle = (low + high) // 2
-                title = osa(f'''tell application "System Events" to tell process "Finder"
-set value of {slider} to {middle}
-delay 0.1
-get value of static text 2 of group 1 of {panel}
-end tell''')
-                actual = int(re.search(r'\d+', title).group())
+                actual = read_icon_size(middle)
                 if actual == size:
                     return
                 if actual < size: low = middle + 1
@@ -234,7 +280,18 @@ return true
 end if
 return false
 end tell''') == 'true'
-            wait(lambda: osa('tell application "System Events" to tell process "Finder" to get name of front window') == 'XCast Icons', 'owned Finder view options')
+            wait(lambda: osa('''tell application "System Events" to tell process "Finder"
+if exists (first window whose name is "XCast Icons" and subrole is "AXSystemFloatingWindow") then return "true"
+if (name of front window is "XCast Icons") then
+try
+if (count of sliders of group 1 of front window) > 0 then return "true"
+end try
+try
+if (count of sliders of front window) > 0 then return "true"
+end try
+end if
+return "false"
+end tell''') == 'true', 'owned Finder view options')
             for icon_size in (32, 128, 256):
                 finder_icon_size(icon_size)
                 time.sleep(.6)

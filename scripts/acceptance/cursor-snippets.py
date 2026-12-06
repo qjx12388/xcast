@@ -50,7 +50,13 @@ def rows(pid):
 
 
 def foreground(pid):
-    result = subprocess.run(['osascript', '-e', 'tell application "System Events" to get unix id of first application process whose frontmost is true'], capture_output=True, text=True, timeout=5)
+    result = subprocess.run(
+        [
+            'osascript', '-l', 'JavaScript', '-e',
+            'ObjC.import("AppKit"); const app = $.NSWorkspace.sharedWorkspace.frontmostApplication; app ? String(app.processIdentifier) : ""',
+        ],
+        capture_output=True, text=True, timeout=5,
+    )
     return result.returncode == 0 and result.stdout.strip() == str(pid)
 
 

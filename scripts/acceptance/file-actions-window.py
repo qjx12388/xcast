@@ -39,10 +39,13 @@ def tree():
  return json.loads(r.stdout) if r.returncode==0 else []
 def find(id): return next((r for r in tree() if r.get('id')==id),None)
 def action(op,label,*args): subprocess.run([str(ax),str(gui.pid),op,label,*args],check=True,stdout=subprocess.DEVNULL)
+def frontmost_pid():
+ r=subprocess.run(['osascript','-l','JavaScript','-e','ObjC.import("AppKit"); const app = $.NSWorkspace.sharedWorkspace.frontmostApplication; app ? String(app.processIdentifier) : ""'],capture_output=True,text=True)
+ return r.stdout.strip() if r.returncode==0 else ''
 def foreground():
  subprocess.run([str(window_helper),'activate',str(gui.pid)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  subprocess.run(['osascript','-e',f'tell application "System Events"\nset p to first application process whose unix id is {gui.pid}\nset frontmost of p to true\nperform action "AXRaise" of window 1 of p\nend tell'],check=True,stdout=subprocess.DEVNULL)
- wait(lambda:subprocess.run(['osascript','-e','tell application "System Events" to get unix id of first application process whose frontmost is true'],capture_output=True,text=True).stdout.strip()==str(gui.pid),'foreground launcher',seconds=5)
+ wait(lambda:frontmost_pid()==str(gui.pid),'foreground launcher',seconds=5)
 def key(code,mod=''):
  foreground(); subprocess.run(['osascript','-e',f'tell application "System Events" to tell first application process whose unix id is {gui.pid} to key code {code} {mod}'],check=True)
 def ql_pids():
@@ -58,7 +61,14 @@ def enter_files(require_b=True):
  wait(lambda:find('input'),'launcher input'); action('set','input','Search Files')
  wait(lambda:find('entry:xcast:search-files'),'Search Files command'); action('press','entry:xcast:search-files')
  wait(lambda:find('back') and 'Search Files' in (find('heading') or {}).get('label',''),'File Search mode'); action('set','input','XCastFileAcceptance')
- wait(lambda:find('entry:file:'+str(a)) and (not require_b or find('entry:file:'+str(b))),'Spotlight results')
+ def spotlight_ready():
+  by_id={}
+  for r in tree():
+   rid=r.get('id')
+   if rid and rid not in by_id: by_id[rid]=r
+  status=(by_id.get('status') or {}).get('label','').lower()
+  return (by_id.get('input') or {}).get('value')=='XCastFileAcceptance' and 'results' in status and 'recent files' not in status and ('entry:file:'+str(a)) in by_id and (not require_b or ('entry:file:'+str(b)) in by_id)
+ wait(spotlight_ready,'Spotlight results')
 def select(file):
  action('focus','entry:file:'+str(file)); wait(lambda:(find('entry:file:'+str(file)) or {}).get('selected'),'selected '+file.name)
 def fixture_windows():

@@ -23,7 +23,10 @@ import time
 import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
-BINARY = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
+BINARY = Path(os.environ.get(
+    "XCAST_ACCEPTANCE_BINARY",
+    ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop",
+)).resolve()
 BUNDLE_ID = "dev.xcast.clipboard-acceptance"
 BOARD = r'''
 ObjC.import('AppKit'); ObjC.import('Foundation');
@@ -80,8 +83,14 @@ def activate(pid):
 
 
 def front_pid():
-    return int(subprocess.check_output(['osascript', '-e',
-        'tell application "System Events" to get unix id of first application process whose frontmost is true'], text=True))
+    output = subprocess.check_output(
+        [
+            'osascript', '-l', 'JavaScript', '-e',
+            'ObjC.import("AppKit"); const app = $.NSWorkspace.sharedWorkspace.frontmostApplication; app ? String(app.processIdentifier) : ""',
+        ],
+        text=True,
+    ).strip()
+    return int(output) if output.isdigit() else -1
 
 
 def write_test(items, owned_count):
@@ -173,15 +182,22 @@ def check_unlocked_session():
 def check_accessibility():
     # Query an AX attribute through the same automation route used below.
     # `UI elements enabled` alone does not establish that this caller is trusted.
+    # Resolve the frontmost PID via AppKit NSWorkspace so LSUIElement accessory apps work.
+    pid = front_pid()
+    if pid <= 0:
+        raise RuntimeError(
+            "Accessibility/Automation preflight failed before reading or changing the clipboard; "
+            "NSWorkspace reported no frontmost application"
+        )
     result = subprocess.run(
-        ["osascript", "-e", 'tell application "System Events" to get value of attribute "AXRole" of (first application process whose frontmost is true)'],
+        ["osascript", "-e", f'tell application "System Events" to get value of attribute "AXRole" of (first application process whose unix id is {pid})'],
         text=True, capture_output=True,
     )
     if result.returncode:
         detail = result.stderr.strip() or "unknown System Events error"
         raise RuntimeError(
             "Accessibility/Automation preflight failed before reading or changing the clipboard; "
-            f"System Events could not inspect the frontmost application: {detail}"
+            f"System Events could not inspect the frontmost application (pid {pid}): {detail}"
         )
 
 
