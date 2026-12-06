@@ -10,6 +10,24 @@
 
 XCast 正在持續開發。Raycast 是體驗參考，目前不承諾完整對齊 Raycast 或相容其擴充功能。啟動器的本機功能無需帳號。目前目標是在本機 Mac 使用，並透過自架服務模擬生態系營運，公網託管暫緩。
 
+## 介面預覽
+
+以下為使用 Stitch 產生的 macOS 用戶端介面設計預覽（供整體視覺概覽；實際介面與文字會隨本機設定與介面語言而異）。
+
+![XCast 主啟動器 — 根搜尋、計算與匯率換算及操作面板](.stitch/designs/main-launcher.png)
+
+| 剪貼簿歷史 | 懸浮 AI 對話 |
+| --- | --- |
+| ![XCast 剪貼簿歷史](.stitch/designs/clipboard-history.png) | ![XCast 懸浮 AI 對話](.stitch/designs/floating-ai-chat.png) |
+
+| 設定 — 通用 | 設定 — 擴充功能 |
+| --- | --- |
+| ![XCast 設定 - 通用](.stitch/designs/settings-general.png) | ![XCast 設定 - 擴充功能](.stitch/designs/settings-extensions.png) |
+
+| 設定 — AI | 設定 — 進階 |
+| --- | --- |
+| ![XCast 設定 - AI](.stitch/designs/settings-ai.png) | ![XCast 設定 - 進階](.stitch/designs/settings-advanced.png) |
+
 ## Windows 與 Linux 桌面預覽版
 
 新增 `xcast-launcher` 入口，提供本機應用程式搜尋與啟動、收藏、快速連結、片段、筆記及計算機結果，沿用 macOS 的 Rust 核心、四種介面語言與明暗主題。Windows/X11 預設使用 Ctrl+Alt+Space；Wayland 全域喚起尚未實作。

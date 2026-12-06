@@ -10,6 +10,24 @@ A local-first macOS launcher built with Rust and GPUI, with optional Docker serv
 
 XCast is under active development. Raycast is an experience reference; full Raycast parity and compatibility with its extensions are not promised. Local launcher features work without an account. The current target is local Mac use and self-hosted ecosystem rehearsal, with public hosting deferred.
 
+## Interface overview
+
+Design previews generated with Stitch for the macOS client (visual overview; actual screens and labels vary with local configuration and language).
+
+![XCast Main Launcher — root search, calculator, and action panel](.stitch/designs/main-launcher.png)
+
+| Clipboard History | Floating AI Chat |
+| --- | --- |
+| ![XCast Clipboard History](.stitch/designs/clipboard-history.png) | ![XCast Floating AI Chat](.stitch/designs/floating-ai-chat.png) |
+
+| Settings — General | Settings — Extensions |
+| --- | --- |
+| ![XCast Settings - General](.stitch/designs/settings-general.png) | ![XCast Settings - Extensions](.stitch/designs/settings-extensions.png) |
+
+| Settings — AI | Settings — Advanced |
+| --- | --- |
+| ![XCast Settings - AI](.stitch/designs/settings-ai.png) | ![XCast Settings - Advanced](.stitch/designs/settings-advanced.png) |
+
 ## Windows and Linux desktop preview
 
 A new `xcast-launcher` entry provides local application search/launch, favorites,

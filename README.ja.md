@@ -10,6 +10,24 @@ Rust と GPUI で開発した、ローカル利用を優先する macOS ラン�
 
 XCast は開発中です。Raycast は操作体験の参考としており、完全な機能同等性や Raycast 拡張機能との互換性は保証しません。ランチャーのローカル機能にアカウントは不要です。現在は Mac でのローカル利用とセルフホストによるエコシステムの運用演習を対象とし、公開ホスティングは先送りしています。
 
+## 画面プレビュー
+
+以下は Stitch で作成した macOS クライアントの UI デザインプレビューです（全体像の把握用であり、実際の画面や表記はローカル設定や表示言語によって異なります）。
+
+![XCast メインランチャー — ルート検索、計算・通貨換算、アクションパネル](.stitch/designs/main-launcher.png)
+
+| クリップボード履歴 | フローティング AI チャット |
+| --- | --- |
+| ![XCast クリップボード履歴](.stitch/designs/clipboard-history.png) | ![XCast フローティング AI チャット](.stitch/designs/floating-ai-chat.png) |
+
+| 設定 — 一般 | 設定 — 拡張機能 |
+| --- | --- |
+| ![XCast 設定 - 一般](.stitch/designs/settings-general.png) | ![XCast 設定 - 拡張機能](.stitch/designs/settings-extensions.png) |
+
+| 設定 — AI | 設定 — 詳細 |
+| --- | --- |
+| ![XCast 設定 - AI](.stitch/designs/settings-ai.png) | ![XCast 設定 - 詳細](.stitch/designs/settings-advanced.png) |
+
 ## Windows / Linux デスクトッププレビュー
 
 新しい `xcast-launcher` は、ローカルアプリの検索・起動、お気に入り、クイックリンク、スニペット、ノート、計算結果に対応します。macOS と同じ Rust コア、4 言語、ライト／ダーク表示を使用します。Windows/X11 のショートカットは Ctrl+Alt+Space です。Wayland のグローバル呼び出しは未実装です。
