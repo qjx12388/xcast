@@ -1,14 +1,14 @@
 use crate::{browser_bridge, session};
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     env, fs,
     io::{BufRead, BufReader, Read, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -438,7 +438,7 @@ fn validate_named_entries(value: Option<&Value>, label: &str) -> Result<usize> {
 
 pub fn register(store: &Store, directory: &Path) -> Result<usize> {
     let directory = directory.canonicalize().context("extension directory")?;
-    let manifest: Value = serde_json::from_slice(&fs::read(directory.join("package.json"))?)?;
+    let manifest = load_merged_manifest_value(&directory)?;
     if !supports_current_platform(&manifest)? {
         bail!("extension does not support macOS");
     }
@@ -464,20 +464,13 @@ pub fn register(store: &Store, directory: &Path) -> Result<usize> {
     };
     let has_ai = match manifest.get("ai") {
         None | Some(Value::Null) => false,
-        Some(Value::Object(ai_obj)) => {
-            if let Some(provider) = ai_obj.get("modelProvider") {
-                if !provider.is_null() {
-                    let provider = provider
-                        .as_str()
-                        .context("ai.modelProvider must be a string")?;
-                    if !is_valid_entry_name(provider) {
-                        bail!("invalid ai.modelProvider name: {provider}");
-                    }
-                }
-            }
+        Some(ai_val) => {
+            let ai_obj = ai_val.as_object().context("manifest ai must be an object")?;
+            // Validate ai.instructions, ai.modelProvider, ai.evals, ai.skills, and ai.mcp.
+            // CRITICAL SECURITY BOUNDARY: Never auto-start or silently register ai.mcp servers!
+            let _ = parse_extension_ai_config(ai_val, name)?;
             !ai_obj.is_empty()
         }
-        Some(_) => bail!("manifest ai must be an object"),
     };
     let empty_commands = Vec::new();
     let commands = match manifest.get("commands") {
@@ -2738,6 +2731,61 @@ fn is_headless_session() -> bool {
             .is_some_and(|val| !val.is_empty() && val != "0")
 }
 
+const BROWSER_CONSENT_TITLE_KEY: &str = "Allow Browser Extension Access?";
+const BROWSER_CONSENT_SCOPE_TABS_KEY: &str = "read your list of open browser tabs";
+const BROWSER_CONSENT_SCOPE_CONTENT_KEY: &str =
+    "read content from your active or specified browser tab";
+const BROWSER_CONSENT_MESSAGE_KEY: &str = "Extension \"{name}\" ({directory}) wants to {scope}.\nBlocked websites remain protected and are never shared.\nCheck \"Do not show this message again\" to remember this decision for this extension.";
+
+/// Single-pass placeholder substitution so untrusted values containing `{...}`
+/// tokens cannot trigger secondary replacement.
+fn format_i18n_template(template: &str, replacements: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open..];
+        let Some(close_rel) = after_open.find('}') else {
+            out.push_str(after_open);
+            return out;
+        };
+        let token = &after_open[..=close_rel];
+        if let Some((_, value)) = replacements.iter().find(|(key, _)| *key == token) {
+            out.push_str(value);
+        } else {
+            out.push_str(token);
+        }
+        rest = &after_open[close_rel + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn browser_consent_prompt_copy(
+    ext_name: &str,
+    directory: &Path,
+    operation: &str,
+) -> (String, String) {
+    let scope_key = if operation == "browser_get_tabs" {
+        BROWSER_CONSENT_SCOPE_TABS_KEY
+    } else {
+        BROWSER_CONSENT_SCOPE_CONTENT_KEY
+    };
+    let scope_desc = crate::i18n::text(scope_key);
+    let title = crate::i18n::text(BROWSER_CONSENT_TITLE_KEY);
+    let template = crate::i18n::text(BROWSER_CONSENT_MESSAGE_KEY);
+    let dir_display = directory.display().to_string();
+    let message = format_i18n_template(
+        &template,
+        &[
+            ("{name}", ext_name),
+            ("{directory}", &dir_display),
+            ("{scope}", &scope_desc),
+        ],
+    );
+    (title, message)
+}
+
 fn prompt_browser_extension_consent(
     ext_name: &str,
     directory: &Path,
@@ -2746,16 +2794,7 @@ fn prompt_browser_extension_consent(
     if is_headless_session() {
         return Ok(BrowserConsentPromptOutcome::Headless);
     }
-    let scope_desc = if operation == "browser_get_tabs" {
-        crate::i18n::text("read your list of open browser tabs")
-    } else {
-        crate::i18n::text("read content from your active or specified browser tab")
-    };
-    let title = crate::i18n::text("Allow Browser Extension Access?");
-    let message = crate::i18n::text(&format!(
-        "Extension \"{ext_name}\" ({}) wants to {scope_desc}.\nBlocked websites remain protected and are never shared.\nCheck \"Do not show this message again\" to remember this decision for this extension.",
-        directory.display()
-    ));
+    let (title, message) = browser_consent_prompt_copy(ext_name, directory, operation);
     let output = Command::new("/usr/bin/osascript")
         .arg("-e")
         .arg(include_str!("alert.applescript"))
@@ -3732,6 +3771,3721 @@ fn receive(rx: &mpsc::Receiver<BridgeOutput>, deadline: Instant) -> Result<(Valu
         }
     };
     parse_bridge_output(output)
+}
+
+// ===========================================================================
+// Wave 2A Ecosystem Parity: ai.yaml/ai.yml/ai.json5, Bundled Agent Skills,
+// Sanitized help.md, Approval-Gated Declarative ai.mcp, & Mention Search APIs
+// ===========================================================================
+
+pub(crate) const MAX_AI_CONFIG_BYTES: u64 = 256 * 1024;
+pub(crate) const MAX_SKILL_MARKDOWN_BYTES: u64 = 64 * 1024;
+pub(crate) const MAX_HELP_MARKDOWN_BYTES: u64 = 64 * 1024;
+const MAX_AI_INSTRUCTIONS_BYTES: usize = 64 * 1024;
+const MAX_SKILL_NAME_LEN: usize = 64;
+const MAX_SKILL_DESCRIPTION_CHARS: usize = 1024;
+const MAX_SKILLS_PER_EXTENSION: usize = 32;
+const MAX_DISCOVERED_EXTENSION_SKILLS: usize = 128;
+const MAX_DECLARED_MCP_SERVERS: usize = 16;
+const MAX_AI_EVALS: usize = 128;
+const MAX_PARSE_DEPTH: usize = 32;
+const MAX_PARSE_NODES: usize = 8192;
+const MAX_MENTION_SEARCH_ITEMS: usize = 50;
+const MAX_MENTION_SEARCH_BYTES: usize = 1_048_576;
+const MAX_MCP_APPROVALS_BYTES: u64 = 256 * 1024;
+
+pub(crate) const AI_CONFIG_FILENAMES: &[&str] = &["ai.yaml", "ai.yml", "ai.json5"];
+pub(crate) const HELP_MARKDOWN_FILENAMES: &[&str] = &["help.md", "HELP.md"];
+
+const FORBIDDEN_PARSE_KEYS: &[&str] = &["__proto__", "prototype", "constructor"];
+const FORBIDDEN_MCP_ENV_KEYS: &[&str] = &[
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "DYLD_FRAMEWORK_PATH",
+];
+
+pub(crate) fn is_valid_skill_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_SKILL_NAME_LEN
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn check_parse_key(key: &str) -> Result<()> {
+    ensure!(
+        !FORBIDDEN_PARSE_KEYS.contains(&key),
+        "disallowed key '{key}' in AI config"
+    );
+    Ok(())
+}
+
+/// Read a bounded regular file strictly contained inside `root_dir`, rejecting
+/// symlinks (both on ancestors and the target via `O_NOFOLLOW`), non-regular
+/// files, oversized payloads, invalid UTF-8, and NUL bytes.
+pub(crate) fn read_bounded_no_symlink_file_in_dir(
+    root_dir: &Path,
+    rel_path: &Path,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Option<String>> {
+    ensure!(
+        rel_path.components().all(|c| matches!(c, Component::Normal(_))),
+        "{label} path must be a safe relative path"
+    );
+    let canonical_root = root_dir
+        .canonicalize()
+        .with_context(|| format!("canonicalize extension root for {label}"))?;
+    let mut cursor = canonical_root.clone();
+    let components: Vec<_> = rel_path.components().collect();
+    for (idx, comp) in components.iter().enumerate() {
+        let Component::Normal(seg) = comp else {
+            bail!("{label} contains non-normal path component");
+        };
+        cursor.push(seg);
+        let is_last = idx + 1 == components.len();
+        match fs::symlink_metadata(&cursor) {
+            Ok(meta) => {
+                ensure!(
+                    !meta.file_type().is_symlink(),
+                    "{label} must not be a symlink or escape extension directory"
+                );
+                if is_last {
+                    ensure!(meta.file_type().is_file(), "{label} must be a regular file");
+                    ensure!(
+                        meta.len() <= max_bytes,
+                        "{label} exceeds {max_bytes} byte limit"
+                    );
+                } else {
+                    ensure!(meta.file_type().is_dir(), "{label} parent must be a directory");
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err).with_context(|| format!("stat {label}")),
+        }
+    }
+    let canonical_target = cursor
+        .canonicalize()
+        .with_context(|| format!("canonicalize {label}"))?;
+    ensure!(
+        canonical_target.starts_with(&canonical_root),
+        "{label} escapes extension directory"
+    );
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = opts
+        .open(&cursor)
+        .with_context(|| format!("open {label}"))?;
+    let meta = file.metadata().with_context(|| format!("stat opened {label}"))?;
+    ensure!(meta.file_type().is_file(), "{label} must be a regular file");
+    ensure!(
+        meta.len() <= max_bytes,
+        "{label} exceeds {max_bytes} byte limit"
+    );
+    let mut bytes = Vec::new();
+    file.take(max_bytes + 1)
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("read {label}"))?;
+    ensure!(
+        (bytes.len() as u64) <= max_bytes,
+        "{label} exceeds {max_bytes} byte limit"
+    );
+    ensure!(!bytes.contains(&0), "{label} contains NUL byte");
+    let text = String::from_utf8(bytes).with_context(|| format!("{label} must be valid UTF-8"))?;
+    Ok(Some(text))
+}
+
+// ---------------------------------------------------------------------------
+// Bounded Zero-Dep JSON5 Parser
+// ---------------------------------------------------------------------------
+
+struct Json5Parser<'a> {
+    src: &'a str,
+    pos: usize,
+    nodes: usize,
+}
+
+impl<'a> Json5Parser<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            src,
+            pos: 0,
+            nodes: 0,
+        }
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.src[self.pos..].chars().next()
+    }
+
+    fn rest(&self) -> &'a str {
+        &self.src[self.pos..]
+    }
+
+    fn bump(&mut self) -> Option<char> {
+        let ch = self.peek()?;
+        self.pos += ch.len_utf8();
+        Some(ch)
+    }
+
+    fn tick_node(&mut self) -> Result<()> {
+        self.nodes += 1;
+        ensure!(
+            self.nodes <= MAX_PARSE_NODES,
+            "AI config exceeds maximum parsed node limit"
+        );
+        Ok(())
+    }
+
+    fn is_ws(ch: char) -> bool {
+        matches!(
+            ch,
+            ' ' | '\t'
+                | '\r'
+                | '\n'
+                | '\u{000B}'
+                | '\u{000C}'
+                | '\u{00A0}'
+                | '\u{FEFF}'
+                | '\u{2028}'
+                | '\u{2029}'
+        )
+    }
+
+    fn is_ident_start(ch: char) -> bool {
+        ch.is_ascii_alphabetic() || matches!(ch, '_' | '$')
+    }
+
+    fn is_ident_part(ch: char) -> bool {
+        Self::is_ident_start(ch) || ch.is_ascii_digit()
+    }
+
+    fn skip_ignored(&mut self) -> Result<()> {
+        loop {
+            if let Some(ch) = self.peek() {
+                if Self::is_ws(ch) {
+                    self.bump();
+                    continue;
+                }
+            }
+            if self.rest().starts_with("//") {
+                self.pos += 2;
+                while let Some(ch) = self.peek() {
+                    if matches!(ch, '\n' | '\r' | '\u{2028}' | '\u{2029}') {
+                        break;
+                    }
+                    self.bump();
+                }
+                continue;
+            }
+            if self.rest().starts_with("/*") {
+                self.pos += 2;
+                let end = self
+                    .rest()
+                    .find("*/")
+                    .context("unterminated block comment in JSON5")?;
+                self.pos += end + 2;
+                continue;
+            }
+            break;
+        }
+        Ok(())
+    }
+
+    fn parse_hex_digits(&mut self, count: usize) -> Result<u32> {
+        let rest = self.rest();
+        ensure!(rest.len() >= count, "unterminated hex escape in JSON5");
+        let slice = &rest[..count];
+        ensure!(
+            slice.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid hex escape in JSON5"
+        );
+        self.pos += count;
+        u32::from_str_radix(slice, 16).context("invalid hex escape in JSON5")
+    }
+
+    fn parse_string(&mut self) -> Result<String> {
+        let quote = self.bump().context("expected string quote in JSON5")?;
+        let mut out = String::new();
+        while let Some(ch) = self.bump() {
+            if ch == quote {
+                return Ok(out);
+            }
+            if matches!(ch, '\n' | '\r') {
+                bail!("unescaped newline in JSON5 string");
+            }
+            if ch == '\\' {
+                let esc = self.bump().context("unterminated escape in JSON5 string")?;
+                match esc {
+                    '\r' => {
+                        if self.peek() == Some('\n') {
+                            self.bump();
+                        }
+                    }
+                    '\n' | '\u{2028}' | '\u{2029}' => {}
+                    '"' => out.push('"'),
+                    '\'' => out.push('\''),
+                    '\\' => out.push('\\'),
+                    '/' => out.push('/'),
+                    'b' => out.push('\u{0008}'),
+                    'f' => out.push('\u{000C}'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    'v' => out.push('\u{000B}'),
+                    '0' => bail!("NUL or octal escape is not allowed in JSON5"),
+                    'x' => {
+                        let code = self.parse_hex_digits(2)?;
+                        ensure!(code != 0, "NUL escape is not allowed in JSON5");
+                        out.push(char::from_u32(code).context("invalid \\x escape")?);
+                    }
+                    'u' => {
+                        let code = self.parse_hex_digits(4)?;
+                        ensure!(code != 0, "NUL escape is not allowed in JSON5");
+                        if (0xD800..=0xDBFF).contains(&code) && self.rest().starts_with("\\u") {
+                            self.pos += 2;
+                            let low = self.parse_hex_digits(4)?;
+                            ensure!(
+                                (0xDC00..=0xDFFF).contains(&low),
+                                "invalid surrogate pair in JSON5"
+                            );
+                            let combined =
+                                0x10000 + (((code - 0xD800) << 10) | (low - 0xDC00));
+                            out.push(
+                                char::from_u32(combined).context("invalid Unicode surrogate")?,
+                            );
+                        } else {
+                            out.push(char::from_u32(code).context("invalid \\u escape")?);
+                        }
+                    }
+                    other => out.push(other),
+                }
+            } else {
+                out.push(ch);
+            }
+        }
+        bail!("unterminated JSON5 string")
+    }
+
+    fn parse_identifier_key(&mut self) -> Result<String> {
+        let start = self.pos;
+        let first = self
+            .peek()
+            .filter(|&c| Self::is_ident_start(c))
+            .context("invalid JSON5 object key")?;
+        self.pos += first.len_utf8();
+        while let Some(ch) = self.peek() {
+            if Self::is_ident_part(ch) {
+                self.pos += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        Ok(self.src[start..self.pos].to_owned())
+    }
+
+    fn parse_number(&mut self) -> Result<Value> {
+        let start = self.pos;
+        let negative = if self.peek() == Some('-') {
+            self.bump();
+            true
+        } else {
+            if self.peek() == Some('+') {
+                self.bump();
+            }
+            false
+        };
+        if self.rest().starts_with("0x") || self.rest().starts_with("0X") {
+            self.pos += 2;
+            let hex_start = self.pos;
+            while let Some(ch) = self.peek() {
+                if ch.is_ascii_hexdigit() {
+                    self.bump();
+                } else {
+                    break;
+                }
+            }
+            ensure!(self.pos > hex_start, "invalid hex number in JSON5");
+            let magnitude =
+                u64::from_str_radix(&self.src[hex_start..self.pos], 16).context("invalid hex")?;
+            if negative {
+                let signed = i64::try_from(magnitude)
+                    .ok()
+                    .and_then(|v| v.checked_neg())
+                    .context("hex number out of range")?;
+                return Ok(Value::Number(signed.into()));
+            }
+            return Ok(Value::Number(magnitude.into()));
+        }
+        let mut saw_digit = false;
+        let mut is_float = false;
+        while let Some(ch) = self.peek() {
+            if ch.is_ascii_digit() {
+                saw_digit = true;
+                self.bump();
+            } else {
+                break;
+            }
+        }
+        if self.peek() == Some('.') {
+            is_float = true;
+            self.bump();
+            while let Some(ch) = self.peek() {
+                if ch.is_ascii_digit() {
+                    saw_digit = true;
+                    self.bump();
+                } else {
+                    break;
+                }
+            }
+        }
+        ensure!(saw_digit, "invalid number in JSON5");
+        if matches!(self.peek(), Some('e' | 'E')) {
+            is_float = true;
+            self.bump();
+            if matches!(self.peek(), Some('+' | '-')) {
+                self.bump();
+            }
+            let exp_start = self.pos;
+            while let Some(ch) = self.peek() {
+                if ch.is_ascii_digit() {
+                    self.bump();
+                } else {
+                    break;
+                }
+            }
+            ensure!(self.pos > exp_start, "invalid exponent in JSON5 number");
+        }
+        let raw = &self.src[start..self.pos];
+        let normalized = raw.strip_prefix('+').unwrap_or(raw);
+        if !is_float {
+            if let Ok(int_val) = normalized.parse::<i64>() {
+                return Ok(Value::Number(int_val.into()));
+            }
+            if let Ok(uint_val) = normalized.parse::<u64>() {
+                return Ok(Value::Number(uint_val.into()));
+            }
+        }
+        let float_str = if normalized.starts_with('.') {
+            format!("0{normalized}")
+        } else if normalized.starts_with("-.") {
+            format!("-0{}", &normalized[1..])
+        } else if normalized.ends_with('.') {
+            format!("{normalized}0")
+        } else {
+            normalized.to_owned()
+        };
+        let float_val = float_str.parse::<f64>().context("invalid float in JSON5")?;
+        ensure!(float_val.is_finite(), "non-finite number in JSON5");
+        let num =
+            serde_json::Number::from_f64(float_val).context("non-finite number in JSON5")?;
+        Ok(Value::Number(num))
+    }
+
+    fn parse_value(&mut self, depth: usize) -> Result<Value> {
+        ensure!(
+            depth <= MAX_PARSE_DEPTH,
+            "AI config exceeds maximum nesting depth"
+        );
+        self.tick_node()?;
+        self.skip_ignored()?;
+        let ch = self.peek().context("unexpected end of JSON5 input")?;
+        match ch {
+            '{' => {
+                self.bump();
+                let mut map = serde_json::Map::new();
+                self.skip_ignored()?;
+                if self.peek() == Some('}') {
+                    self.bump();
+                    return Ok(Value::Object(map));
+                }
+                loop {
+                    self.skip_ignored()?;
+                    if self.peek() == Some('}') {
+                        self.bump();
+                        return Ok(Value::Object(map));
+                    }
+                    let key = if matches!(self.peek(), Some('"' | '\'')) {
+                        self.parse_string()?
+                    } else {
+                        self.parse_identifier_key()?
+                    };
+                    check_parse_key(&key)?;
+                    self.skip_ignored()?;
+                    ensure!(
+                        self.bump() == Some(':'),
+                        "expected ':' after JSON5 object key"
+                    );
+                    let value = self.parse_value(depth + 1)?;
+                    map.insert(key, value);
+                    self.skip_ignored()?;
+                    match self.peek() {
+                        Some(',') => {
+                            self.bump();
+                        }
+                        Some('}') => {
+                            self.bump();
+                            return Ok(Value::Object(map));
+                        }
+                        _ => bail!("expected ',' or '}}' in JSON5 object"),
+                    }
+                }
+            }
+            '[' => {
+                self.bump();
+                let mut arr = Vec::new();
+                self.skip_ignored()?;
+                if self.peek() == Some(']') {
+                    self.bump();
+                    return Ok(Value::Array(arr));
+                }
+                loop {
+                    self.skip_ignored()?;
+                    if self.peek() == Some(']') {
+                        self.bump();
+                        return Ok(Value::Array(arr));
+                    }
+                    arr.push(self.parse_value(depth + 1)?);
+                    self.skip_ignored()?;
+                    match self.peek() {
+                        Some(',') => {
+                            self.bump();
+                        }
+                        Some(']') => {
+                            self.bump();
+                            return Ok(Value::Array(arr));
+                        }
+                        _ => bail!("expected ',' or ']' in JSON5 array"),
+                    }
+                }
+            }
+            '"' | '\'' => Ok(Value::String(self.parse_string()?)),
+            _ if self.rest().starts_with("true")
+                && !self.rest()[4..]
+                    .chars()
+                    .next()
+                    .is_some_and(Self::is_ident_part) =>
+            {
+                self.pos += 4;
+                Ok(Value::Bool(true))
+            }
+            _ if self.rest().starts_with("false")
+                && !self.rest()[5..]
+                    .chars()
+                    .next()
+                    .is_some_and(Self::is_ident_part) =>
+            {
+                self.pos += 5;
+                Ok(Value::Bool(false))
+            }
+            _ if self.rest().starts_with("null")
+                && !self.rest()[4..]
+                    .chars()
+                    .next()
+                    .is_some_and(Self::is_ident_part) =>
+            {
+                self.pos += 4;
+                Ok(Value::Null)
+            }
+            '-' | '+' | '.' | '0'..='9' => self.parse_number(),
+            other => bail!("unexpected token '{other}' in JSON5"),
+        }
+    }
+}
+
+pub(crate) fn parse_json5_value(raw: &str, max_bytes: usize) -> Result<Value> {
+    ensure!(
+        raw.len() <= max_bytes,
+        "AI config exceeds {max_bytes} byte limit"
+    );
+    ensure!(!raw.contains('\0'), "AI config contains NUL byte");
+    let src = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
+    let mut parser = Json5Parser::new(src);
+    parser.skip_ignored()?;
+    if parser.peek().is_none() {
+        return Ok(Value::Object(serde_json::Map::new()));
+    }
+    let val = parser.parse_value(0)?;
+    parser.skip_ignored()?;
+    ensure!(
+        parser.peek().is_none(),
+        "trailing content in JSON5 document"
+    );
+    Ok(val)
+}
+
+// ---------------------------------------------------------------------------
+// Bounded Zero-Dep YAML Parser (Raycast ai.yaml & SKILL.md frontmatter)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+enum YamlBlockChomp {
+    Strip,
+    Clip,
+    Keep,
+}
+
+#[derive(Clone, Copy)]
+struct YamlBlockHeader {
+    folded: bool,
+    chomp: YamlBlockChomp,
+    explicit_indent: Option<usize>,
+}
+
+fn yaml_count_indent(line: &str) -> Result<usize> {
+    let mut count = 0usize;
+    for b in line.bytes() {
+        match b {
+            b' ' => count += 1,
+            b'\t' => bail!("tabs are not allowed for YAML indentation"),
+            _ => break,
+        }
+    }
+    Ok(count)
+}
+
+fn yaml_is_blank_or_comment(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.is_empty() || trimmed.starts_with('#')
+}
+
+fn yaml_is_sequence_line(trimmed: &str) -> bool {
+    trimmed == "-" || trimmed.starts_with("- ") || trimmed.starts_with("-\t")
+}
+
+fn yaml_strip_inline_comment(text: &str) -> &str {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let mut prev_ws = true;
+    let mut chars = text.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
+        if in_double {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_double = false;
+            }
+            prev_ws = false;
+            continue;
+        }
+        if in_single {
+            if ch == '\'' {
+                if chars.peek().is_some_and(|&(_, next)| next == '\'') {
+                    chars.next();
+                } else {
+                    in_single = false;
+                }
+            }
+            prev_ws = false;
+            continue;
+        }
+        match ch {
+            '"' => {
+                in_double = true;
+                prev_ws = false;
+            }
+            '\'' => {
+                in_single = true;
+                prev_ws = false;
+            }
+            '#' if prev_ws => return text[..idx].trim_end(),
+            ' ' | '\t' => prev_ws = true,
+            _ => prev_ws = false,
+        }
+    }
+    text.trim_end()
+}
+
+fn yaml_reject_dangerous_token(token: &str) -> Result<()> {
+    ensure!(
+        !token.starts_with('&') && !token.starts_with('*') && !token.starts_with('!'),
+        "YAML anchors, aliases, and custom tags are not supported"
+    );
+    Ok(())
+}
+
+fn yaml_parse_double_quoted(raw: &str) -> Result<String> {
+    let inner = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .context("unterminated double-quoted YAML string")?;
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        let esc = chars
+            .next()
+            .context("unterminated escape in YAML string")?;
+        match esc {
+            '"' => out.push('"'),
+            '\\' => out.push('\\'),
+            '/' => out.push('/'),
+            'b' => out.push('\u{0008}'),
+            'f' => out.push('\u{000C}'),
+            'n' => out.push('\n'),
+            'r' => out.push('\r'),
+            't' => out.push('\t'),
+            'u' => {
+                let mut hex = String::with_capacity(4);
+                for _ in 0..4 {
+                    hex.push(chars.next().context("invalid \\u escape in YAML string")?);
+                }
+                ensure!(
+                    hex.bytes().all(|b| b.is_ascii_hexdigit()),
+                    "invalid \\u escape in YAML string"
+                );
+                let code = u32::from_str_radix(&hex, 16)?;
+                ensure!(code != 0, "NUL escape is not allowed in YAML");
+                out.push(char::from_u32(code).context("invalid Unicode escape in YAML")?);
+            }
+            other => bail!("unsupported escape \\{other} in YAML string"),
+        }
+    }
+    Ok(out)
+}
+
+fn yaml_parse_single_quoted(raw: &str) -> Result<String> {
+    let inner = raw
+        .strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+        .context("unterminated single-quoted YAML string")?;
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\'' {
+            if chars.peek() == Some(&'\'') {
+                chars.next();
+                out.push('\'');
+            } else {
+                bail!("unescaped single quote in YAML string");
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    Ok(out)
+}
+
+fn yaml_looks_like_number(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    let mut i = if bytes[0] == b'-' { 1 } else { 0 };
+    if i >= bytes.len() {
+        return false;
+    }
+    if bytes[i] == b'0' {
+        i += 1;
+        if i < bytes.len() && bytes[i].is_ascii_digit() {
+            return false;
+        }
+    } else if bytes[i].is_ascii_digit() {
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+    } else {
+        return false;
+    }
+    if i < bytes.len() && bytes[i] == b'.' {
+        i += 1;
+        let frac_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == frac_start {
+            return false;
+        }
+    }
+    if i < bytes.len() && matches!(bytes[i], b'e' | b'E') {
+        i += 1;
+        if i < bytes.len() && matches!(bytes[i], b'+' | b'-') {
+            i += 1;
+        }
+        let exp_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == exp_start {
+            return false;
+        }
+    }
+    i == bytes.len()
+}
+
+fn yaml_parse_scalar(raw: &str) -> Result<Value> {
+    let cleaned = yaml_strip_inline_comment(raw).trim();
+    if cleaned.is_empty() {
+        return Ok(Value::Null);
+    }
+    if cleaned.starts_with('"') {
+        return Ok(Value::String(yaml_parse_double_quoted(cleaned)?));
+    }
+    if cleaned.starts_with('\'') {
+        return Ok(Value::String(yaml_parse_single_quoted(cleaned)?));
+    }
+    yaml_reject_dangerous_token(cleaned)?;
+    match cleaned {
+        "null" | "~" | "Null" | "NULL" => return Ok(Value::Null),
+        "true" | "True" | "TRUE" => return Ok(Value::Bool(true)),
+        "false" | "False" | "FALSE" => return Ok(Value::Bool(false)),
+        _ => {}
+    }
+    if yaml_looks_like_number(cleaned) {
+        if !cleaned.contains(['.', 'e', 'E']) {
+            if let Ok(iv) = cleaned.parse::<i64>() {
+                return Ok(Value::Number(iv.into()));
+            }
+            if let Ok(uv) = cleaned.parse::<u64>() {
+                return Ok(Value::Number(uv.into()));
+            }
+        }
+        if let Ok(fv) = cleaned.parse::<f64>() {
+            if let Some(num) = serde_json::Number::from_f64(fv) {
+                return Ok(Value::Number(num));
+            }
+        }
+    }
+    Ok(Value::String(cleaned.to_owned()))
+}
+
+fn yaml_split_key_value(content: &str) -> Result<Option<(String, String)>> {
+    if content.starts_with('"') || content.starts_with('\'') {
+        let quote = content.as_bytes()[0] as char;
+        let mut chars = content.char_indices();
+        chars.next();
+        let mut escaped = false;
+        let mut end_idx = None;
+        while let Some((idx, ch)) = chars.next() {
+            if quote == '"' {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    end_idx = Some(idx);
+                    break;
+                }
+            } else if ch == '\'' {
+                if chars.clone().next().is_some_and(|(_, next)| next == '\'') {
+                    chars.next();
+                    continue;
+                }
+                end_idx = Some(idx);
+                break;
+            }
+        }
+        let Some(end_idx) = end_idx else {
+            return Ok(None);
+        };
+        let raw_key = &content[..=end_idx];
+        let after_key = content[end_idx + 1..].trim_start_matches(' ');
+        let Some(after_colon) = after_key.strip_prefix(':') else {
+            return Ok(None);
+        };
+        if !after_colon.is_empty()
+            && !after_colon.starts_with(' ')
+            && !after_colon.starts_with('\t')
+        {
+            return Ok(None);
+        }
+        let key = if quote == '"' {
+            yaml_parse_double_quoted(raw_key)?
+        } else {
+            yaml_parse_single_quoted(raw_key)?
+        };
+        check_parse_key(&key)?;
+        return Ok(Some((key, after_colon.trim_start().to_owned())));
+    }
+
+    if yaml_is_sequence_line(content) || content.starts_with('[') || content.starts_with('{') {
+        return Ok(None);
+    }
+    for (idx, ch) in content.char_indices() {
+        if ch == ':' {
+            let after = &content[idx + 1..];
+            if after.is_empty() || after.starts_with(' ') || after.starts_with('\t') {
+                let key = content[..idx].trim();
+                if key.is_empty() {
+                    return Ok(None);
+                }
+                ensure!(key != "<<", "YAML merge keys (<<) are not supported");
+                yaml_reject_dangerous_token(key)?;
+                check_parse_key(key)?;
+                return Ok(Some((key.to_owned(), after.trim_start().to_owned())));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn yaml_parse_block_scalar_header(text: &str) -> Option<YamlBlockHeader> {
+    let cleaned = yaml_strip_inline_comment(text).trim();
+    let mut chars = cleaned.chars();
+    let style = chars.next()?;
+    if !matches!(style, '|' | '>') {
+        return None;
+    }
+    let mut chomp = YamlBlockChomp::Clip;
+    let mut saw_chomp = false;
+    let mut explicit_indent = None;
+    for ch in chars {
+        match ch {
+            '-' if !saw_chomp => {
+                chomp = YamlBlockChomp::Strip;
+                saw_chomp = true;
+            }
+            '+' if !saw_chomp => {
+                chomp = YamlBlockChomp::Keep;
+                saw_chomp = true;
+            }
+            '1'..='9' if explicit_indent.is_none() => {
+                explicit_indent = Some((ch as u8 - b'0') as usize);
+            }
+            _ => return None,
+        }
+    }
+    Some(YamlBlockHeader {
+        folded: style == '>',
+        chomp,
+        explicit_indent,
+    })
+}
+
+struct YamlFlowParser<'a> {
+    src: &'a str,
+    pos: usize,
+    nodes: &'a mut usize,
+}
+
+impl<'a> YamlFlowParser<'a> {
+    fn peek(&self) -> Option<char> {
+        self.src[self.pos..].chars().next()
+    }
+
+    fn skip_ws(&mut self) {
+        while let Some(ch) = self.peek() {
+            if matches!(ch, ' ' | '\t' | '\n' | '\r') {
+                self.pos += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn tick(&mut self) -> Result<()> {
+        *self.nodes += 1;
+        ensure!(
+            *self.nodes <= MAX_PARSE_NODES,
+            "AI config exceeds maximum parsed node limit"
+        );
+        Ok(())
+    }
+
+    fn read_quoted(&mut self) -> Result<String> {
+        let start = self.pos;
+        let quote = self.peek().context("expected quote")?;
+        self.pos += quote.len_utf8();
+        let mut escaped = false;
+        while let Some(ch) = self.peek() {
+            self.pos += ch.len_utf8();
+            if quote == '"' {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    return yaml_parse_double_quoted(&self.src[start..self.pos]);
+                }
+            } else if ch == '\'' {
+                if self.peek() == Some('\'') {
+                    self.pos += 1;
+                } else {
+                    return yaml_parse_single_quoted(&self.src[start..self.pos]);
+                }
+            }
+        }
+        bail!("unterminated quoted string in YAML flow collection")
+    }
+
+    fn read_plain_until(&mut self, stop: &[char]) -> &'a str {
+        let start = self.pos;
+        while let Some(ch) = self.peek() {
+            if stop.contains(&ch) {
+                break;
+            }
+            self.pos += ch.len_utf8();
+        }
+        self.src[start..self.pos].trim()
+    }
+
+    fn parse_node(&mut self, depth: usize) -> Result<Value> {
+        ensure!(
+            depth <= MAX_PARSE_DEPTH,
+            "AI config exceeds maximum nesting depth"
+        );
+        self.tick()?;
+        self.skip_ws();
+        let ch = self
+            .peek()
+            .context("unexpected end of YAML flow collection")?;
+        match ch {
+            '[' => {
+                self.pos += 1;
+                let mut arr = Vec::new();
+                self.skip_ws();
+                if self.peek() == Some(']') {
+                    self.pos += 1;
+                    return Ok(Value::Array(arr));
+                }
+                loop {
+                    self.skip_ws();
+                    if self.peek() == Some(']') {
+                        self.pos += 1;
+                        return Ok(Value::Array(arr));
+                    }
+                    arr.push(self.parse_node(depth + 1)?);
+                    self.skip_ws();
+                    match self.peek() {
+                        Some(',') => self.pos += 1,
+                        Some(']') => {
+                            self.pos += 1;
+                            return Ok(Value::Array(arr));
+                        }
+                        _ => bail!("expected ',' or ']' in YAML flow array"),
+                    }
+                }
+            }
+            '{' => {
+                self.pos += 1;
+                let mut map = serde_json::Map::new();
+                self.skip_ws();
+                if self.peek() == Some('}') {
+                    self.pos += 1;
+                    return Ok(Value::Object(map));
+                }
+                loop {
+                    self.skip_ws();
+                    if self.peek() == Some('}') {
+                        self.pos += 1;
+                        return Ok(Value::Object(map));
+                    }
+                    let key = if matches!(self.peek(), Some('"' | '\'')) {
+                        self.read_quoted()?
+                    } else {
+                        let raw_key = self.read_plain_until(&[':', ',', '}', ']']);
+                        ensure!(!raw_key.is_empty(), "expected key in YAML flow mapping");
+                        ensure!(raw_key != "<<", "YAML merge keys (<<) are not supported");
+                        yaml_reject_dangerous_token(raw_key)?;
+                        raw_key.to_owned()
+                    };
+                    check_parse_key(&key)?;
+                    self.skip_ws();
+                    ensure!(self.peek() == Some(':'), "expected ':' in YAML flow mapping");
+                    self.pos += 1;
+                    let val = self.parse_node(depth + 1)?;
+                    map.insert(key, val);
+                    self.skip_ws();
+                    match self.peek() {
+                        Some(',') => self.pos += 1,
+                        Some('}') => {
+                            self.pos += 1;
+                            return Ok(Value::Object(map));
+                        }
+                        _ => bail!("expected ',' or '}}' in YAML flow mapping"),
+                    }
+                }
+            }
+            '"' | '\'' => Ok(Value::String(self.read_quoted()?)),
+            _ => {
+                let raw = self.read_plain_until(&[',', ']', '}']);
+                ensure!(!raw.is_empty(), "unexpected empty value in YAML flow collection");
+                yaml_parse_scalar(raw)
+            }
+        }
+    }
+}
+
+struct YamlParser {
+    lines: Vec<String>,
+    index: usize,
+    nodes: usize,
+}
+
+impl YamlParser {
+    fn new(src: &str) -> Self {
+        let normalized = src.replace("\r\n", "\n").replace('\r', "\n");
+        let lines = normalized.split('\n').map(str::to_owned).collect();
+        Self {
+            lines,
+            index: 0,
+            nodes: 0,
+        }
+    }
+
+    fn tick(&mut self) -> Result<()> {
+        self.nodes += 1;
+        ensure!(
+            self.nodes <= MAX_PARSE_NODES,
+            "AI config exceeds maximum parsed node limit"
+        );
+        Ok(())
+    }
+
+    fn is_doc_end(&self, idx: usize) -> Result<bool> {
+        if idx >= self.lines.len() {
+            return Ok(true);
+        }
+        let line = &self.lines[idx];
+        Ok(yaml_count_indent(line)? == 0 && line.trim() == "...")
+    }
+
+    fn skip_ignored_top(&mut self) -> Result<()> {
+        while self.index < self.lines.len() {
+            let line = &self.lines[self.index];
+            if yaml_is_blank_or_comment(line) {
+                self.index += 1;
+                continue;
+            }
+            let trimmed = line.trim();
+            if yaml_count_indent(line)? == 0
+                && (trimmed == "---" || trimmed.starts_with("--- "))
+            {
+                self.index += 1;
+                continue;
+            }
+            break;
+        }
+        Ok(())
+    }
+
+    fn next_significant(&self, mut i: usize) -> Result<Option<usize>> {
+        while i < self.lines.len() {
+            if yaml_is_blank_or_comment(&self.lines[i]) {
+                i += 1;
+                continue;
+            }
+            if self.is_doc_end(i)? {
+                return Ok(None);
+            }
+            return Ok(Some(i));
+        }
+        Ok(None)
+    }
+
+    fn consume_flow(&mut self, first: &str) -> Result<String> {
+        let mut combined = yaml_strip_inline_comment(first).trim().to_owned();
+        let mut balance: i32 = 0;
+        let mut in_single = false;
+        let mut in_double = false;
+        let mut escaped = false;
+
+        let scan = |chunk: &str,
+                    balance: &mut i32,
+                    in_single: &mut bool,
+                    in_double: &mut bool,
+                    escaped: &mut bool| {
+            let mut chars = chunk.chars().peekable();
+            while let Some(ch) = chars.next() {
+                if *in_double {
+                    if *escaped {
+                        *escaped = false;
+                    } else if ch == '\\' {
+                        *escaped = true;
+                    } else if ch == '"' {
+                        *in_double = false;
+                    }
+                    continue;
+                }
+                if *in_single {
+                    if ch == '\'' {
+                        if chars.peek() == Some(&'\'') {
+                            chars.next();
+                        } else {
+                            *in_single = false;
+                        }
+                    }
+                    continue;
+                }
+                match ch {
+                    '"' => *in_double = true,
+                    '\'' => *in_single = true,
+                    '[' | '{' => *balance += 1,
+                    ']' | '}' => *balance -= 1,
+                    _ => {}
+                }
+            }
+        };
+
+        scan(&combined, &mut balance, &mut in_single, &mut in_double, &mut escaped);
+        while balance > 0 && self.index < self.lines.len() {
+            let extra = yaml_strip_inline_comment(&self.lines[self.index]).trim();
+            self.index += 1;
+            if extra.is_empty() {
+                continue;
+            }
+            combined.push(' ');
+            combined.push_str(extra);
+            scan(extra, &mut balance, &mut in_single, &mut in_double, &mut escaped);
+        }
+        ensure!(
+            balance == 0 && !in_single && !in_double,
+            "unterminated YAML flow collection"
+        );
+        Ok(combined)
+    }
+
+    fn consume_block_scalar(
+        &mut self,
+        header: YamlBlockHeader,
+        parent_indent: usize,
+    ) -> Result<String> {
+        let mut raw_lines = Vec::new();
+        let mut content_indent = header.explicit_indent.map(|d| parent_indent + d);
+
+        while self.index < self.lines.len() {
+            let line = &self.lines[self.index];
+            if line.trim().is_empty() {
+                raw_lines.push(line.clone());
+                self.index += 1;
+                continue;
+            }
+            let ind = yaml_count_indent(line)?;
+            match content_indent {
+                None => {
+                    if ind <= parent_indent {
+                        break;
+                    }
+                    content_indent = Some(ind);
+                }
+                Some(ci) if ind < ci => break,
+                Some(_) => {}
+            }
+            raw_lines.push(line.clone());
+            self.index += 1;
+        }
+
+        let Some(content_indent) = content_indent else {
+            return Ok(match header.chomp {
+                YamlBlockChomp::Keep => "\n".repeat(raw_lines.len()),
+                YamlBlockChomp::Strip | YamlBlockChomp::Clip => String::new(),
+            });
+        };
+
+        let stripped: Vec<&str> = raw_lines
+            .iter()
+            .map(|line| {
+                if line.trim().is_empty() {
+                    ""
+                } else {
+                    &line[content_indent..]
+                }
+            })
+            .collect();
+
+        let mut trailing_blanks = 0usize;
+        while trailing_blanks < stripped.len()
+            && stripped[stripped.len() - 1 - trailing_blanks].is_empty()
+        {
+            trailing_blanks += 1;
+        }
+        let core = &stripped[..stripped.len() - trailing_blanks];
+
+        let mut body = if !header.folded {
+            core.join("\n")
+        } else {
+            let mut out = String::new();
+            let mut prev_normal = false;
+            let mut pending_blanks = 0usize;
+            for line in core {
+                if line.is_empty() {
+                    pending_blanks += 1;
+                    continue;
+                }
+                let more_indented = line.starts_with(' ') || line.starts_with('\t');
+                if !out.is_empty() {
+                    if pending_blanks > 0 {
+                        let extra = usize::from(more_indented || !prev_normal);
+                        for _ in 0..(pending_blanks + extra) {
+                            out.push('\n');
+                        }
+                    } else if more_indented || !prev_normal {
+                        out.push('\n');
+                    } else {
+                        out.push(' ');
+                    }
+                }
+                pending_blanks = 0;
+                out.push_str(line);
+                prev_normal = !more_indented;
+            }
+            out
+        };
+
+        match header.chomp {
+            YamlBlockChomp::Strip => Ok(body),
+            YamlBlockChomp::Keep => {
+                for _ in 0..(1 + trailing_blanks) {
+                    body.push('\n');
+                }
+                Ok(body)
+            }
+            YamlBlockChomp::Clip => {
+                if !core.is_empty() {
+                    body.push('\n');
+                }
+                Ok(body)
+            }
+        }
+    }
+
+    fn consume_plain_continuation(&mut self, first: &str, min_indent: usize) -> Result<Value> {
+        let mut out = yaml_strip_inline_comment(first).trim().to_owned();
+        if out.starts_with('"') || out.starts_with('\'') {
+            return yaml_parse_scalar(&out);
+        }
+        while self.index < self.lines.len() {
+            let line = &self.lines[self.index];
+            if yaml_is_blank_or_comment(line) || self.is_doc_end(self.index)? {
+                break;
+            }
+            let ind = yaml_count_indent(line)?;
+            if ind < min_indent {
+                break;
+            }
+            let trimmed = &line[ind..];
+            if yaml_is_sequence_line(trimmed) || yaml_split_key_value(trimmed)?.is_some() {
+                break;
+            }
+            out.push(' ');
+            out.push_str(yaml_strip_inline_comment(trimmed).trim());
+            self.index += 1;
+        }
+        yaml_parse_scalar(&out)
+    }
+
+    fn parse_inline_or_nested(
+        &mut self,
+        rest: &str,
+        parent_indent: usize,
+        depth: usize,
+    ) -> Result<Value> {
+        let cleaned = yaml_strip_inline_comment(rest).trim();
+        if cleaned.is_empty() {
+            let Some(next_idx) = self.next_significant(self.index)? else {
+                return Ok(Value::Null);
+            };
+            let next_indent = yaml_count_indent(&self.lines[next_idx])?;
+            let next_trimmed = &self.lines[next_idx][next_indent..];
+            if next_indent > parent_indent {
+                self.index = next_idx;
+                return self.parse_block(next_indent, depth + 1);
+            }
+            if next_indent == parent_indent && yaml_is_sequence_line(next_trimmed) {
+                self.index = next_idx;
+                return self.parse_sequence(parent_indent, depth + 1);
+            }
+            return Ok(Value::Null);
+        }
+        if let Some(header) = yaml_parse_block_scalar_header(rest) {
+            return Ok(Value::String(
+                self.consume_block_scalar(header, parent_indent)?,
+            ));
+        }
+        if cleaned.starts_with('[') || cleaned.starts_with('{') {
+            let flow = self.consume_flow(rest)?;
+            let mut flow_parser = YamlFlowParser {
+                src: &flow,
+                pos: 0,
+                nodes: &mut self.nodes,
+            };
+            let val = flow_parser.parse_node(depth + 1)?;
+            flow_parser.skip_ws();
+            ensure!(
+                flow_parser.peek().is_none(),
+                "trailing content after YAML flow collection"
+            );
+            return Ok(val);
+        }
+        self.consume_plain_continuation(rest, parent_indent + 1)
+    }
+
+    fn parse_mapping(
+        &mut self,
+        map_indent: usize,
+        depth: usize,
+        initial: Option<(String, String)>,
+    ) -> Result<Value> {
+        ensure!(
+            depth <= MAX_PARSE_DEPTH,
+            "AI config exceeds maximum nesting depth"
+        );
+        self.tick()?;
+        let mut map = serde_json::Map::new();
+        if let Some((key, rest)) = initial {
+            let val = self.parse_inline_or_nested(&rest, map_indent, depth)?;
+            map.insert(key, val);
+        }
+        loop {
+            let Some(next_idx) = self.next_significant(self.index)? else {
+                break;
+            };
+            let ind = yaml_count_indent(&self.lines[next_idx])?;
+            if ind < map_indent {
+                break;
+            }
+            ensure!(
+                ind == map_indent,
+                "unexpected YAML indentation at line {}",
+                next_idx + 1
+            );
+            let content = self.lines[next_idx][ind..].to_owned();
+            if yaml_is_sequence_line(&content) {
+                break;
+            }
+            let Some((key, rest)) = yaml_split_key_value(&content)? else {
+                bail!("expected YAML mapping entry at line {}", next_idx + 1);
+            };
+            self.index = next_idx + 1;
+            let val = self.parse_inline_or_nested(&rest, map_indent, depth)?;
+            map.insert(key, val);
+        }
+        Ok(Value::Object(map))
+    }
+
+    fn parse_sequence(&mut self, seq_indent: usize, depth: usize) -> Result<Value> {
+        ensure!(
+            depth <= MAX_PARSE_DEPTH,
+            "AI config exceeds maximum nesting depth"
+        );
+        self.tick()?;
+        let mut arr = Vec::new();
+        loop {
+            let Some(next_idx) = self.next_significant(self.index)? else {
+                break;
+            };
+            let ind = yaml_count_indent(&self.lines[next_idx])?;
+            if ind < seq_indent {
+                break;
+            }
+            ensure!(
+                ind == seq_indent,
+                "unexpected YAML sequence indentation at line {}",
+                next_idx + 1
+            );
+            let content = self.lines[next_idx][ind..].to_owned();
+            if !yaml_is_sequence_line(&content) {
+                break;
+            }
+            self.index = next_idx + 1;
+            let after_dash = &content[1..];
+            let extra_spaces = after_dash.bytes().take_while(|&b| b == b' ').count();
+            let rest = &after_dash[extra_spaces..];
+            let item_indent = seq_indent + 1 + extra_spaces;
+            let cleaned = yaml_strip_inline_comment(rest).trim();
+            if cleaned.is_empty() {
+                if let Some(sub_idx) = self.next_significant(self.index)? {
+                    let sub_indent = yaml_count_indent(&self.lines[sub_idx])?;
+                    if sub_indent > seq_indent {
+                        self.index = sub_idx;
+                        arr.push(self.parse_block(sub_indent, depth + 1)?);
+                        continue;
+                    }
+                }
+                arr.push(Value::Null);
+                continue;
+            }
+            if let Some(header) = yaml_parse_block_scalar_header(rest) {
+                arr.push(Value::String(
+                    self.consume_block_scalar(header, seq_indent)?,
+                ));
+                continue;
+            }
+            if cleaned.starts_with('[') || cleaned.starts_with('{') {
+                let flow = self.consume_flow(rest)?;
+                let mut flow_parser = YamlFlowParser {
+                    src: &flow,
+                    pos: 0,
+                    nodes: &mut self.nodes,
+                };
+                let val = flow_parser.parse_node(depth + 1)?;
+                flow_parser.skip_ws();
+                ensure!(
+                    flow_parser.peek().is_none(),
+                    "trailing content after YAML flow collection"
+                );
+                arr.push(val);
+                continue;
+            }
+            if yaml_is_sequence_line(rest) {
+                self.lines[next_idx] = format!("{}{rest}", " ".repeat(item_indent));
+                self.index = next_idx;
+                arr.push(self.parse_sequence(item_indent, depth + 1)?);
+                continue;
+            }
+            if let Some(kv) = yaml_split_key_value(rest)? {
+                arr.push(self.parse_mapping(item_indent, depth + 1, Some(kv))?);
+                continue;
+            }
+            arr.push(self.consume_plain_continuation(rest, item_indent)?);
+        }
+        Ok(Value::Array(arr))
+    }
+
+    fn parse_block(&mut self, indent: usize, depth: usize) -> Result<Value> {
+        ensure!(
+            depth <= MAX_PARSE_DEPTH,
+            "AI config exceeds maximum nesting depth"
+        );
+        let Some(next_idx) = self.next_significant(self.index)? else {
+            return Ok(Value::Object(serde_json::Map::new()));
+        };
+        self.index = next_idx;
+        let ind = yaml_count_indent(&self.lines[self.index])?;
+        if ind < indent {
+            return Ok(Value::Null);
+        }
+        let content = self.lines[self.index][ind..].to_owned();
+        if yaml_is_sequence_line(&content) {
+            return self.parse_sequence(ind, depth);
+        }
+        if yaml_split_key_value(&content)?.is_some() {
+            return self.parse_mapping(ind, depth, None);
+        }
+        let cleaned = yaml_strip_inline_comment(&content).trim();
+        if cleaned.starts_with('[') || cleaned.starts_with('{') {
+            self.index += 1;
+            let flow = self.consume_flow(&content)?;
+            let mut flow_parser = YamlFlowParser {
+                src: &flow,
+                pos: 0,
+                nodes: &mut self.nodes,
+            };
+            let val = flow_parser.parse_node(depth)?;
+            flow_parser.skip_ws();
+            ensure!(
+                flow_parser.peek().is_none(),
+                "trailing content after YAML flow collection"
+            );
+            return Ok(val);
+        }
+        self.index += 1;
+        self.consume_plain_continuation(&content, ind + 1)
+    }
+}
+
+pub(crate) fn parse_yaml_value(raw: &str, max_bytes: usize) -> Result<Value> {
+    ensure!(
+        raw.len() <= max_bytes,
+        "AI config exceeds {max_bytes} byte limit"
+    );
+    ensure!(!raw.contains('\0'), "AI config contains NUL byte");
+    let src = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
+    let mut parser = YamlParser::new(src);
+    parser.skip_ignored_top()?;
+    if parser.next_significant(parser.index)?.is_none() {
+        return Ok(Value::Object(serde_json::Map::new()));
+    }
+    let val = parser.parse_block(0, 0)?;
+    if let Some(trailing) = parser.next_significant(parser.index)? {
+        bail!("unexpected trailing YAML content at line {}", trailing + 1);
+    }
+    Ok(val)
+}
+
+// ---------------------------------------------------------------------------
+// Extension Manifest, Merged AI Config, & Extension Discovery
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionCommandManifest {
+    pub name: String,
+    pub title: String,
+    pub mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interval: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionToolManifest {
+    pub name: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub functionalities: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionSkillDeclaration {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredMcpServer {
+    pub name: String,
+    pub transport: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+impl DeclaredMcpServer {
+    #[allow(dead_code)]
+    pub fn env_keys(&self) -> Vec<String> {
+        self.env.keys().cloned().collect()
+    }
+
+    #[allow(dead_code)]
+    pub fn header_keys(&self) -> Vec<String> {
+        self.headers.keys().cloned().collect()
+    }
+
+    /// Stable SHA-256 fingerprint over every execution-relevant field so any
+    /// later manifest change invalidates prior approval and forces re-review.
+    #[allow(dead_code)]
+    pub fn config_fingerprint(&self) -> String {
+        let mut hasher = Sha256::new();
+        let feed = |h: &mut Sha256, tag: &str, value: &str| {
+            h.update((tag.len() as u64).to_be_bytes());
+            h.update(tag.as_bytes());
+            h.update((value.len() as u64).to_be_bytes());
+            h.update(value.as_bytes());
+        };
+        feed(&mut hasher, "name", &self.name);
+        feed(&mut hasher, "transport", &self.transport);
+        feed(&mut hasher, "command", self.command.as_deref().unwrap_or(""));
+        hasher.update((self.args.len() as u64).to_be_bytes());
+        for arg in &self.args {
+            feed(&mut hasher, "arg", arg);
+        }
+        hasher.update((self.env.len() as u64).to_be_bytes());
+        for (k, v) in &self.env {
+            feed(&mut hasher, "env_k", k);
+            feed(&mut hasher, "env_v", v);
+        }
+        feed(&mut hasher, "url", self.url.as_deref().unwrap_or(""));
+        hasher.update((self.headers.len() as u64).to_be_bytes());
+        for (k, v) in &self.headers {
+            feed(&mut hasher, "hdr_k", k);
+            feed(&mut hasher, "hdr_v", v);
+        }
+        format!("{:x}", hasher.finalize())
+    }
+
+    #[allow(dead_code)]
+    pub fn to_mcp_server_config(
+        &self,
+        registered_name: &str,
+    ) -> Result<xcast_core::mcp::McpServerConfig> {
+        let config = xcast_core::mcp::McpServerConfig {
+            name: registered_name.to_owned(),
+            transport: self.transport.clone(),
+            command: self.command.clone(),
+            args: self.args.clone(),
+            env: self.env.clone(),
+            url: self.url.clone(),
+            headers: self.headers.clone(),
+            description: self.description.clone(),
+            source: None,
+        };
+        xcast_core::mcp::validate_server(&config)?;
+        Ok(config)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExtensionAiConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evals: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<ExtensionSkillDeclaration>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp: Vec<DeclaredMcpServer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExtensionManifest {
+    pub directory: PathBuf,
+    pub extension_id: String,
+    pub name: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub author: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<ExtensionCommandManifest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ExtensionToolManifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai: Option<ExtensionAiConfig>,
+    pub has_help_markdown: bool,
+}
+
+fn parse_declared_mcp_entry(raw: &Value, fallback_name: &str) -> Result<DeclaredMcpServer> {
+    let obj = raw
+        .as_object()
+        .context("ai.mcp server entry must be an object")?;
+    let name = match obj.get("name").filter(|v| !v.is_null()) {
+        Some(val) => val
+            .as_str()
+            .context("ai.mcp server name must be a string")?
+            .trim()
+            .to_owned(),
+        None => fallback_name.trim().to_owned(),
+    };
+    ensure!(
+        !name.is_empty() && name.len() <= 128 && !name.chars().any(char::is_control),
+        "ai.mcp server name must be 1–128 non-control characters"
+    );
+
+    let explicit_transport = obj
+        .get("transport")
+        .or_else(|| obj.get("type"))
+        .filter(|v| !v.is_null());
+    let transport = match explicit_transport {
+        Some(val) => {
+            let t = val
+                .as_str()
+                .context("ai.mcp transport/type must be a string")?;
+            ensure!(
+                matches!(t, "stdio" | "http" | "sse" | "streamable_http"),
+                "unsupported ai.mcp transport: {t}"
+            );
+            t.to_owned()
+        }
+        None if obj.get("command").is_some_and(|v| !v.is_null())
+            && obj.get("url").is_none_or(Value::is_null) =>
+        {
+            "stdio".to_owned()
+        }
+        None if obj.get("url").is_some_and(|v| !v.is_null())
+            && obj.get("command").is_none_or(Value::is_null) =>
+        {
+            "http".to_owned()
+        }
+        None => bail!("ai.mcp server requires transport/type or unambiguous command/url"),
+    };
+
+    let description = match obj.get("description").filter(|v| !v.is_null()) {
+        Some(val) => {
+            let desc = val
+                .as_str()
+                .context("ai.mcp description must be a string")?;
+            ensure!(
+                desc.len() <= 512 && !desc.chars().any(char::is_control),
+                "invalid ai.mcp server description"
+            );
+            Some(desc.to_owned())
+        }
+        None => None,
+    };
+
+    let server = if transport == "stdio" {
+        let command = obj
+            .get("command")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .context("stdio ai.mcp server command is required")?;
+        ensure!(
+            !command.is_empty() && command.len() <= 1024 && !command.chars().any(char::is_control),
+            "invalid stdio ai.mcp command"
+        );
+        let mut args = Vec::new();
+        if let Some(raw_args) = obj.get("args").filter(|v| !v.is_null()) {
+            let arr = raw_args
+                .as_array()
+                .context("ai.mcp args must be an array")?;
+            ensure!(arr.len() <= 32, "too many ai.mcp arguments (max 32)");
+            for arg in arr {
+                let s = arg.as_str().context("ai.mcp arg must be a string")?;
+                ensure!(
+                    s.len() <= 4096 && !s.contains('\0'),
+                    "invalid ai.mcp stdio argument"
+                );
+                args.push(s.to_owned());
+            }
+        }
+        let mut env = BTreeMap::new();
+        if let Some(raw_env) = obj.get("env").filter(|v| !v.is_null()) {
+            let map = raw_env
+                .as_object()
+                .context("ai.mcp env must be an object")?;
+            ensure!(map.len() <= 32, "too many ai.mcp env variables (max 32)");
+            for (k, v) in map {
+                ensure!(
+                    !k.is_empty()
+                        && k.len() <= 128
+                        && !k.contains('=')
+                        && !k.chars().any(char::is_control),
+                    "invalid ai.mcp environment variable name"
+                );
+                ensure!(
+                    !FORBIDDEN_MCP_ENV_KEYS
+                        .iter()
+                        .any(|blocked| k.eq_ignore_ascii_case(blocked)),
+                    "forbidden loader override environment variable: {k}"
+                );
+                let val = v.as_str().context("ai.mcp env value must be a string")?;
+                ensure!(
+                    val.len() <= 4096 && !val.contains('\0'),
+                    "invalid ai.mcp environment variable value"
+                );
+                env.insert(k.clone(), val.to_owned());
+            }
+        }
+        DeclaredMcpServer {
+            name,
+            transport,
+            command: Some(command.to_owned()),
+            args,
+            env,
+            url: None,
+            headers: BTreeMap::new(),
+            description,
+        }
+    } else {
+        let url = obj
+            .get("url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .context("HTTP/SSE ai.mcp server URL is required")?;
+        ensure!(
+            !url.is_empty() && url.len() <= 4096,
+            "invalid ai.mcp server URL"
+        );
+        xcast_core::ai::origin(url).context(
+            "ai.mcp URL must use HTTPS or loopback HTTP without credentials, query, or fragment",
+        )?;
+        let mut headers = BTreeMap::new();
+        if let Some(raw_headers) = obj.get("headers").filter(|v| !v.is_null()) {
+            let map = raw_headers
+                .as_object()
+                .context("ai.mcp headers must be an object")?;
+            ensure!(map.len() <= 16, "too many ai.mcp headers (max 16)");
+            for (k, v) in map {
+                ensure!(
+                    !k.is_empty()
+                        && k.len() <= 128
+                        && !k.chars().any(char::is_control)
+                        && !k.eq_ignore_ascii_case("host")
+                        && !k.eq_ignore_ascii_case("content-length"),
+                    "invalid ai.mcp header name"
+                );
+                let val = v.as_str().context("ai.mcp header value must be a string")?;
+                ensure!(
+                    val.len() <= 4096 && !val.chars().any(|c| matches!(c, '\r' | '\n' | '\0')),
+                    "invalid ai.mcp header value"
+                );
+                headers.insert(k.clone(), val.to_owned());
+            }
+        }
+        DeclaredMcpServer {
+            name,
+            transport,
+            command: None,
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            url: Some(url.to_owned()),
+            headers,
+            description,
+        }
+    };
+
+    // Cross-validate against xcast-core's MCP server contract so approved servers
+    // are guaranteed compatible with `mcp-servers.json`.
+    let _ = server.to_mcp_server_config(&server.name)?;
+    Ok(server)
+}
+
+pub fn parse_declared_mcp_servers(
+    value: &Value,
+    default_server_name: &str,
+) -> Result<Vec<DeclaredMcpServer>> {
+    if value.is_null() {
+        return Ok(Vec::new());
+    }
+    let mut raw_entries: Vec<(String, &Value)> = Vec::new();
+    if let Some(arr) = value.as_array() {
+        for item in arr {
+            raw_entries.push((default_server_name.to_owned(), item));
+        }
+    } else if let Some(obj) = value.as_object() {
+        let is_single = obj.contains_key("command")
+            || obj.contains_key("url")
+            || obj.contains_key("type")
+            || obj.contains_key("transport");
+        if !is_single {
+            if let Some(nested) = obj.get("mcpServers").and_then(Value::as_object) {
+                for (k, v) in nested {
+                    raw_entries.push((k.clone(), v));
+                }
+            } else {
+                for (k, v) in obj {
+                    raw_entries.push((k.clone(), v));
+                }
+            }
+        } else {
+            raw_entries.push((default_server_name.to_owned(), value));
+        }
+    } else {
+        bail!("ai.mcp must be an object or array of server entries");
+    }
+
+    ensure!(
+        raw_entries.len() <= MAX_DECLARED_MCP_SERVERS,
+        "ai.mcp declares more than {MAX_DECLARED_MCP_SERVERS} servers"
+    );
+    let mut servers = Vec::with_capacity(raw_entries.len());
+    let mut seen = HashSet::new();
+    for (fallback_name, entry) in raw_entries {
+        let server = parse_declared_mcp_entry(entry, &fallback_name)?;
+        ensure!(
+            seen.insert(server.name.clone()),
+            "duplicate ai.mcp server name: {}",
+            server.name
+        );
+        servers.push(server);
+    }
+    Ok(servers)
+}
+
+pub(crate) fn parse_extension_ai_config(
+    ai_val: &Value,
+    extension_name: &str,
+) -> Result<ExtensionAiConfig> {
+    let ai_obj = ai_val
+        .as_object()
+        .context("manifest ai must be an object")?;
+
+    let instructions = match ai_obj.get("instructions").filter(|v| !v.is_null()) {
+        Some(val) => {
+            let text = val
+                .as_str()
+                .context("ai.instructions must be a string")?;
+            ensure!(
+                text.len() <= MAX_AI_INSTRUCTIONS_BYTES && !text.contains('\0'),
+                "ai.instructions exceeds 64 KiB limit or contains NUL"
+            );
+            Some(text.to_owned())
+        }
+        None => None,
+    };
+
+    let model_provider = match ai_obj.get("modelProvider").filter(|v| !v.is_null()) {
+        Some(val) => {
+            let provider = val
+                .as_str()
+                .context("ai.modelProvider must be a string")?;
+            ensure!(
+                is_valid_entry_name(provider),
+                "invalid ai.modelProvider name: {provider}"
+            );
+            Some(provider.to_owned())
+        }
+        None => None,
+    };
+
+    let mut evals = Vec::new();
+    if let Some(raw_evals) = ai_obj.get("evals").filter(|v| !v.is_null()) {
+        let arr = raw_evals
+            .as_array()
+            .context("ai.evals must be an array")?;
+        ensure!(
+            arr.len() <= MAX_AI_EVALS,
+            "ai.evals exceeds maximum {MAX_AI_EVALS} entries"
+        );
+        for item in arr {
+            let obj = item
+                .as_object()
+                .context("ai.evals entries must be objects")?;
+            if let Some(input) = obj.get("input").filter(|v| !v.is_null()) {
+                let s = input
+                    .as_str()
+                    .context("ai.evals input must be a string")?;
+                ensure!(
+                    s.len() <= 16 * 1024 && !s.contains('\0'),
+                    "ai.evals input exceeds 16 KiB limit"
+                );
+            }
+            if let Some(mocks) = obj.get("mocks").filter(|v| !v.is_null()) {
+                ensure!(mocks.is_object(), "ai.evals mocks must be an object");
+            }
+            if let Some(expected) = obj.get("expected").filter(|v| !v.is_null()) {
+                ensure!(expected.is_array(), "ai.evals expected must be an array");
+            }
+            evals.push(item.clone());
+        }
+    }
+
+    let mut skills = Vec::new();
+    if let Some(raw_skills) = ai_obj.get("skills").filter(|v| !v.is_null()) {
+        let arr = raw_skills
+            .as_array()
+            .context("ai.skills must be an array")?;
+        ensure!(
+            arr.len() <= MAX_SKILLS_PER_EXTENSION,
+            "ai.skills exceeds maximum {MAX_SKILLS_PER_EXTENSION} skills"
+        );
+        let mut seen = HashSet::new();
+        for item in arr {
+            let decl = if let Some(s) = item.as_str() {
+                ensure!(is_valid_skill_name(s), "invalid ai.skills name: {s}");
+                ExtensionSkillDeclaration {
+                    name: s.to_owned(),
+                    title: None,
+                    description: None,
+                    icon: None,
+                }
+            } else if let Some(obj) = item.as_object() {
+                let name = obj
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .context("ai.skills item name is required")?;
+                ensure!(
+                    is_valid_skill_name(name),
+                    "ai.skills item name must match ^[a-z0-9-]+$ (<= 64 chars): {name}"
+                );
+                let title = match obj.get("title").filter(|v| !v.is_null()) {
+                    Some(v) => {
+                        let s = v.as_str().context("ai.skills title must be a string")?;
+                        ensure!(
+                            s.len() <= 128 && !s.chars().any(char::is_control),
+                            "invalid ai.skills title"
+                        );
+                        Some(s.to_owned())
+                    }
+                    None => None,
+                };
+                let description = match obj.get("description").filter(|v| !v.is_null()) {
+                    Some(v) => {
+                        let s = v
+                            .as_str()
+                            .context("ai.skills description must be a string")?;
+                        ensure!(
+                            s.chars().count() <= MAX_SKILL_DESCRIPTION_CHARS && !s.contains('\0'),
+                            "ai.skills description exceeds 1024 characters"
+                        );
+                        Some(s.to_owned())
+                    }
+                    None => None,
+                };
+                let icon = match obj.get("icon").filter(|v| !v.is_null()) {
+                    Some(v) => {
+                        let s = v.as_str().context("ai.skills icon must be a string")?;
+                        ensure!(
+                            s.len() <= 512 && !s.chars().any(char::is_control),
+                            "invalid ai.skills icon"
+                        );
+                        Some(s.to_owned())
+                    }
+                    None => None,
+                };
+                ExtensionSkillDeclaration {
+                    name: name.to_owned(),
+                    title,
+                    description,
+                    icon,
+                }
+            } else {
+                bail!("ai.skills items must be strings or objects");
+            };
+            ensure!(
+                seen.insert(decl.name.clone()),
+                "duplicate ai.skills name: {}",
+                decl.name
+            );
+            skills.push(decl);
+        }
+    }
+
+    let mcp = match ai_obj.get("mcp").filter(|v| !v.is_null()) {
+        Some(raw_mcp) => parse_declared_mcp_servers(raw_mcp, extension_name)?,
+        None => Vec::new(),
+    };
+
+    Ok(ExtensionAiConfig {
+        instructions,
+        model_provider,
+        evals,
+        skills,
+        mcp,
+    })
+}
+
+/// Load optional `ai.yaml`, `ai.yml`, or `ai.json5` beside `package.json`,
+/// rejecting oversized files (>256 KiB) and symlinks escaping the extension dir.
+pub(crate) fn load_optional_ai_config_file(
+    directory: &Path,
+) -> Result<Option<(String, serde_json::Map<String, Value>)>> {
+    for filename in AI_CONFIG_FILENAMES {
+        let Some(raw) = read_bounded_no_symlink_file_in_dir(
+            directory,
+            Path::new(filename),
+            MAX_AI_CONFIG_BYTES,
+            filename,
+        )?
+        else {
+            continue;
+        };
+        let parsed = if filename.ends_with(".json5") {
+            parse_json5_value(&raw, MAX_AI_CONFIG_BYTES as usize)?
+        } else {
+            parse_yaml_value(&raw, MAX_AI_CONFIG_BYTES as usize)?
+        };
+        let obj = parsed
+            .as_object()
+            .cloned()
+            .with_context(|| format!("{filename} root value must be an object"))?;
+        return Ok(Some(((*filename).to_owned(), obj)));
+    }
+    Ok(None)
+}
+
+/// Parse `package.json` and merge any optional `ai.yaml` / `ai.yml` / `ai.json5`
+/// on top of `package.json`'s `ai` block.
+pub fn load_merged_manifest_value(directory: &Path) -> Result<Value> {
+    let raw_pkg = read_bounded_no_symlink_file_in_dir(
+        directory,
+        Path::new("package.json"),
+        MAX_AI_CONFIG_BYTES,
+        "package.json",
+    )?
+    .context("package.json not found in extension directory")?;
+    let mut manifest: Value =
+        serde_json::from_str(&raw_pkg).context("extension package.json is not valid JSON")?;
+    let pkg_obj = manifest
+        .as_object_mut()
+        .context("extension package.json must be a JSON object")?;
+    if let Some(existing_ai) = pkg_obj.get("ai") {
+        ensure!(
+            existing_ai.is_null() || existing_ai.is_object(),
+            "manifest ai must be an object"
+        );
+    }
+    if let Some((_, file_ai)) = load_optional_ai_config_file(directory)? {
+        let mut merged = pkg_obj
+            .get("ai")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        for (k, v) in file_ai {
+            merged.insert(k, v);
+        }
+        pkg_obj.insert("ai".to_owned(), Value::Object(merged));
+    }
+    Ok(manifest)
+}
+
+#[allow(dead_code)]
+pub fn load_extension_manifest(directory: &Path) -> Result<ExtensionManifest> {
+    let canonical = directory.canonicalize().context("extension directory")?;
+    let manifest = load_merged_manifest_value(&canonical)?;
+    ensure!(
+        supports_current_platform(&manifest)?,
+        "extension does not support macOS"
+    );
+    let name = manifest["name"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .context("extension name required")?
+        .to_owned();
+    let title = manifest["title"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&name)
+        .to_owned();
+    let description = manifest["description"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let author = manifest["author"]
+        .as_str()
+        .or_else(|| manifest["author"]["name"].as_str())
+        .unwrap_or("")
+        .to_owned();
+    let owner = manifest["owner"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+
+    let mut commands = Vec::new();
+    if let Some(raw_commands) = manifest.get("commands").filter(|v| !v.is_null()) {
+        let arr = raw_commands
+            .as_array()
+            .context("extension commands must be an array")?;
+        let mut seen = HashSet::new();
+        for item in arr {
+            let cmd_name = item["name"].as_str().context("command name required")?;
+            ensure!(is_valid_entry_name(cmd_name), "invalid command name: {cmd_name}");
+            ensure!(seen.insert(cmd_name), "duplicate command name: {cmd_name}");
+            let mode = item["mode"]
+                .as_str()
+                .filter(|m| matches!(*m, "view" | "no-view" | "menu-bar"))
+                .context("unsupported command mode")?;
+            validate_command_interval(item)?;
+            commands.push(ExtensionCommandManifest {
+                name: cmd_name.to_owned(),
+                title: item["title"].as_str().unwrap_or(cmd_name).to_owned(),
+                mode: mode.to_owned(),
+                description: item["description"].as_str().map(str::to_owned),
+                interval: item["interval"].as_str().map(str::to_owned),
+            });
+        }
+    }
+
+    let mut tools = Vec::new();
+    if let Some(raw_tools) = manifest.get("tools").filter(|v| !v.is_null()) {
+        let arr = raw_tools
+            .as_array()
+            .context("extension tools must be an array")?;
+        let mut seen = HashSet::new();
+        for item in arr {
+            let tool_name = item["name"].as_str().context("tool name required")?;
+            ensure!(is_valid_entry_name(tool_name), "invalid tool name: {tool_name}");
+            ensure!(seen.insert(tool_name), "duplicate tool name: {tool_name}");
+            let mut functionalities = Vec::new();
+            if let Some(raw_funcs) = item.get("functionalities").filter(|v| !v.is_null()) {
+                let funcs = raw_funcs
+                    .as_array()
+                    .context("tool functionalities must be an array")?;
+                for f in funcs {
+                    let s = f
+                        .as_str()
+                        .context("tool functionalities must contain strings")?;
+                    ensure!(
+                        matches!(s, "AI mention search" | "AI tool"),
+                        "unsupported tool functionality: {s}"
+                    );
+                    functionalities.push(s.to_owned());
+                }
+            }
+            tools.push(ExtensionToolManifest {
+                name: tool_name.to_owned(),
+                title: item["title"].as_str().unwrap_or(tool_name).to_owned(),
+                description: item["description"].as_str().map(str::to_owned),
+                icon: item["icon"].as_str().map(str::to_owned),
+                functionalities,
+            });
+        }
+    }
+
+    let resource_provider = match manifest.get("resourceProvider").filter(|v| !v.is_null()) {
+        Some(val) => {
+            let provider = val
+                .as_str()
+                .context("resourceProvider must be a string")?;
+            ensure!(
+                is_valid_entry_name(provider),
+                "invalid resourceProvider name: {provider}"
+            );
+            Some(provider.to_owned())
+        }
+        None => None,
+    };
+
+    let ai = match manifest.get("ai").filter(|v| !v.is_null()) {
+        Some(ai_val) => Some(parse_extension_ai_config(ai_val, &name)?),
+        None => None,
+    };
+
+    let has_help_markdown = load_extension_help_markdown(&canonical).is_some();
+    let extension_id = extension_identity_key(&canonical)?;
+
+    Ok(ExtensionManifest {
+        directory: canonical,
+        extension_id,
+        name,
+        title,
+        description,
+        author,
+        owner,
+        commands,
+        tools,
+        resource_provider,
+        ai,
+        has_help_markdown,
+    })
+}
+
+#[allow(dead_code)]
+pub fn discover_installed_extension_directories(store: &Store, data_dir: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let mut seen = HashSet::new();
+
+    let mut push_if_valid = |candidate: PathBuf| {
+        if let Ok(meta) = fs::symlink_metadata(&candidate) {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return;
+            }
+        } else {
+            return;
+        }
+        if let Ok(canonical) = candidate.canonicalize() {
+            if canonical.join("package.json").is_file() && seen.insert(canonical.clone()) {
+                dirs.push(canonical);
+            }
+        }
+    };
+
+    if let Ok(entries) = store.list() {
+        for entry in entries
+            .into_iter()
+            .filter(|e| e.kind == EntryKind::Extension)
+        {
+            if let Ok(target) = serde_json::from_str::<ExtensionTarget>(&entry.target) {
+                push_if_valid(target.directory);
+            }
+        }
+    }
+
+    for managed_parent in [
+        data_dir.join("community-extensions"),
+        data_dir.join("store").join("extensions"),
+    ] {
+        let Ok(read_dir) = fs::read_dir(&managed_parent) else {
+            continue;
+        };
+        let mut children: Vec<PathBuf> = read_dir
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| !n.starts_with('.'))
+            })
+            .collect();
+        children.sort();
+        for child in children {
+            push_if_valid(child);
+        }
+    }
+
+    dirs.sort();
+    dirs
+}
+
+#[allow(dead_code)]
+pub fn discover_extension_manifests(store: &Store, data_dir: &Path) -> Vec<ExtensionManifest> {
+    discover_installed_extension_directories(store, data_dir)
+        .into_iter()
+        .filter_map(|dir| load_extension_manifest(&dir).ok())
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Bundled Agent Skills (`ai.skills` + `skills/<name>/SKILL.md`)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionSkillDescriptor {
+    pub extension_id: String,
+    pub extension_name: String,
+    pub extension_title: String,
+    pub extension_directory: PathBuf,
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    pub content: String,
+    pub source_path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Always `false`: untrusted extension skills must ONLY be injected on
+    /// explicit user `@skill` mention, never silently into all chats.
+    pub auto_inject: bool,
+}
+
+fn humanize_skill_name(name: &str) -> String {
+    name.split('-')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Strictly validate a `SKILL.md` file's YAML frontmatter and body.
+/// Enforces:
+/// - total size <= 64 KiB, no NUL bytes
+/// - valid `---` YAML frontmatter object
+/// - `name` matches `expected_name` (`^[a-z0-9-]+$`, <= 64 chars)
+/// - non-empty `description` <= 1024 chars
+/// - non-empty Markdown body
+pub(crate) fn parse_skill_md_strict(
+    expected_name: &str,
+    raw: &str,
+) -> Result<(String, String, String)> {
+    ensure!(
+        is_valid_skill_name(expected_name),
+        "skill directory name must match ^[a-z0-9-]+$ (<= 64 chars): {expected_name}"
+    );
+    ensure!(
+        (raw.len() as u64) <= MAX_SKILL_MARKDOWN_BYTES,
+        "SKILL.md exceeds 64 KiB limit"
+    );
+    ensure!(!raw.contains('\0'), "SKILL.md contains NUL byte");
+
+    let normalized = raw
+        .strip_prefix('\u{FEFF}')
+        .unwrap_or(raw)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    let after_open = normalized
+        .strip_prefix("---\n")
+        .context("SKILL.md must begin with YAML frontmatter delimited by '---'")?;
+
+    let mut fm_end = None;
+    let mut body_start = None;
+    let mut offset = 0usize;
+    for line in after_open.split('\n') {
+        let line_len = line.len();
+        if line.trim() == "---" {
+            fm_end = Some(offset);
+            let next_offset = offset + line_len;
+            body_start = Some(if next_offset < after_open.len() {
+                next_offset + 1
+            } else {
+                next_offset
+            });
+            break;
+        }
+        offset += line_len + 1;
+    }
+
+    let (Some(fm_end), Some(body_start)) = (fm_end, body_start) else {
+        bail!("SKILL.md is missing closing '---' frontmatter delimiter");
+    };
+
+    let frontmatter_raw = &after_open[..fm_end];
+    let body = after_open[body_start..].trim().to_owned();
+    ensure!(!body.is_empty(), "SKILL.md body must not be empty");
+
+    let parsed = parse_yaml_value(frontmatter_raw, MAX_SKILL_MARKDOWN_BYTES as usize)
+        .context("SKILL.md frontmatter is not valid YAML")?;
+    let fm = parsed
+        .as_object()
+        .context("SKILL.md frontmatter must be a YAML mapping")?;
+
+    let name = fm
+        .get("name")
+        .and_then(Value::as_str)
+        .context("SKILL.md frontmatter requires string 'name'")?
+        .trim();
+    ensure!(
+        is_valid_skill_name(name),
+        "SKILL.md frontmatter 'name' must match ^[a-z0-9-]+$ (<= 64 chars)"
+    );
+    ensure!(
+        name == expected_name,
+        "SKILL.md frontmatter name '{name}' does not match directory '{expected_name}'"
+    );
+
+    let description = fm
+        .get("description")
+        .and_then(Value::as_str)
+        .context("SKILL.md frontmatter requires string 'description'")?
+        .trim();
+    ensure!(
+        !description.is_empty(),
+        "SKILL.md frontmatter 'description' must not be empty"
+    );
+    ensure!(
+        description.chars().count() <= MAX_SKILL_DESCRIPTION_CHARS,
+        "SKILL.md frontmatter 'description' exceeds 1024 characters"
+    );
+    ensure!(
+        !description
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\t')),
+        "SKILL.md frontmatter 'description' contains disallowed control characters"
+    );
+
+    Ok((name.to_owned(), description.to_owned(), body))
+}
+
+#[allow(dead_code)]
+pub fn validate_extension_skill_dir(
+    ext_dir: &Path,
+    skill_name: &str,
+) -> Result<ExtensionSkillDescriptor> {
+    ensure!(
+        is_valid_skill_name(skill_name),
+        "invalid skill name (must match ^[a-z0-9-]+$, <= 64 chars): {skill_name}"
+    );
+    let canonical_ext = ext_dir.canonicalize().context("extension directory")?;
+    let manifest = load_extension_manifest(&canonical_ext)?;
+    let rel = Path::new("skills").join(skill_name).join("SKILL.md");
+    let raw = read_bounded_no_symlink_file_in_dir(
+        &canonical_ext,
+        &rel,
+        MAX_SKILL_MARKDOWN_BYTES,
+        "SKILL.md",
+    )?
+    .with_context(|| format!("skills/{skill_name}/SKILL.md not found"))?;
+    let (name, description, content) = parse_skill_md_strict(skill_name, &raw)?;
+
+    let declared = manifest
+        .ai
+        .as_ref()
+        .and_then(|ai| ai.skills.iter().find(|s| s.name == name));
+    let title = declared
+        .and_then(|s| s.title.clone())
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| humanize_skill_name(&name));
+    let icon = declared.and_then(|s| s.icon.clone());
+
+    Ok(ExtensionSkillDescriptor {
+        extension_id: manifest.extension_id,
+        extension_name: manifest.name,
+        extension_title: manifest.title,
+        extension_directory: canonical_ext.clone(),
+        name,
+        title,
+        description,
+        content,
+        source_path: canonical_ext.join(rel),
+        icon,
+        auto_inject: false,
+    })
+}
+
+/// Strictly validate all bundled `skills/<name>/SKILL.md` entries inside an
+/// extension directory. Rejects symlinks, invalid directory names, path
+/// traversal, oversized files (>64 KiB), and malformed frontmatter.
+pub(crate) fn validate_extension_skills_in_dir(
+    ext_dir: &Path,
+) -> Result<Vec<ExtensionSkillDescriptor>> {
+    let canonical_ext = ext_dir.canonicalize().context("extension directory")?;
+    let skills_root = canonical_ext.join("skills");
+    match fs::symlink_metadata(&skills_root) {
+        Ok(meta) => {
+            ensure!(
+                !meta.file_type().is_symlink(),
+                "skills directory must not be a symlink"
+            );
+            ensure!(
+                meta.file_type().is_dir(),
+                "skills entry must be a directory"
+            );
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err).context("stat extension skills directory"),
+    }
+
+    let mut entries: Vec<PathBuf> = fs::read_dir(&skills_root)
+        .context("read extension skills directory")?
+        .collect::<std::io::Result<Vec<_>>>()?
+        .into_iter()
+        .map(|e| e.path())
+        .collect();
+    entries.sort();
+
+    let mut out = Vec::new();
+    for entry_path in entries {
+        let meta = fs::symlink_metadata(&entry_path).context("stat skill subdirectory")?;
+        ensure!(
+            !meta.file_type().is_symlink(),
+            "symlinks are rejected inside extension skills directory"
+        );
+        ensure!(
+            meta.file_type().is_dir(),
+            "unexpected non-directory entry inside skills/: {}",
+            entry_path.display()
+        );
+        let dir_name = entry_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .context("skill directory name must be valid UTF-8")?;
+        ensure!(
+            is_valid_skill_name(dir_name),
+            "invalid skill directory name '{dir_name}' (must match ^[a-z0-9-]+$, <= 64 chars)"
+        );
+        ensure!(
+            out.len() < MAX_SKILLS_PER_EXTENSION,
+            "extension exceeds maximum {MAX_SKILLS_PER_EXTENSION} bundled skills"
+        );
+        out.push(validate_extension_skill_dir(&canonical_ext, dir_name)?);
+    }
+    Ok(out)
+}
+
+/// Fail-closed discovery of valid read-only bundled skills inside a single
+/// extension directory. Never returns symlinked, oversized, or malformed skills.
+#[allow(dead_code)]
+pub fn discover_extension_skills_in_dir(ext_dir: &Path) -> Vec<ExtensionSkillDescriptor> {
+    let Ok(canonical_ext) = ext_dir.canonicalize() else {
+        return Vec::new();
+    };
+    let skills_root = canonical_ext.join("skills");
+    let Ok(root_meta) = fs::symlink_metadata(&skills_root) else {
+        return Vec::new();
+    };
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return Vec::new();
+    }
+    let Ok(read_dir) = fs::read_dir(&skills_root) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = read_dir.flatten().map(|e| e.path()).collect();
+    dirs.sort();
+
+    let mut out = Vec::new();
+    for dir in dirs {
+        if out.len() >= MAX_SKILLS_PER_EXTENSION {
+            break;
+        }
+        let Ok(meta) = fs::symlink_metadata(&dir) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+            continue;
+        }
+        let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !is_valid_skill_name(name) {
+            continue;
+        }
+        if let Ok(skill) = validate_extension_skill_dir(&canonical_ext, name) {
+            out.push(skill);
+        }
+    }
+    out
+}
+
+/// Host query API returning structured read-only skill descriptors across the
+/// supplied extension directories. Every descriptor has `auto_inject: false` so
+/// Wave 2B `ai_chat_window.rs` injects skills ONLY on explicit `@skill` mention.
+#[allow(dead_code)]
+pub fn discover_extension_skills(ext_dirs: &[PathBuf]) -> Vec<ExtensionSkillDescriptor> {
+    let mut out = Vec::new();
+    let mut seen_paths = HashSet::new();
+    for dir in ext_dirs {
+        if out.len() >= MAX_DISCOVERED_EXTENSION_SKILLS {
+            break;
+        }
+        let Ok(canonical) = dir.canonicalize() else {
+            continue;
+        };
+        if !seen_paths.insert(canonical.clone()) {
+            continue;
+        }
+        for skill in discover_extension_skills_in_dir(&canonical) {
+            if out.len() >= MAX_DISCOVERED_EXTENSION_SKILLS {
+                break;
+            }
+            out.push(skill);
+        }
+    }
+    out.sort_by(|a, b| {
+        a.extension_name
+            .cmp(&b.extension_name)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    out
+}
+
+#[allow(dead_code)]
+pub fn discover_installed_extension_skills(
+    store: &Store,
+    data_dir: &Path,
+) -> Vec<ExtensionSkillDescriptor> {
+    let dirs = discover_installed_extension_directories(store, data_dir);
+    discover_extension_skills(&dirs)
+}
+
+#[allow(dead_code)]
+pub fn discover_all_extension_skills() -> Vec<ExtensionSkillDescriptor> {
+    let db_path = xcast_core::default_db_path();
+    let Some(data_dir) = db_path.parent() else {
+        return Vec::new();
+    };
+    let Ok(store) = Store::open(&db_path) else {
+        return Vec::new();
+    };
+    discover_installed_extension_skills(&store, data_dir)
+}
+
+/// Resolve ONLY skills explicitly referenced by user `@skill` mentions
+/// (`@<skill-name>` or `@<ext-name>:<skill-name>`). Never injects skills when
+/// `mentions` is empty.
+#[allow(dead_code)]
+pub fn resolve_mentioned_extension_skills<'a>(
+    skills: &'a [ExtensionSkillDescriptor],
+    mentions: &[String],
+) -> Vec<&'a ExtensionSkillDescriptor> {
+    if mentions.is_empty() {
+        return Vec::new();
+    }
+    let normalized_mentions: HashSet<String> = mentions
+        .iter()
+        .map(|m| m.trim().trim_start_matches('@').to_ascii_lowercase())
+        .filter(|m| !m.is_empty())
+        .collect();
+    if normalized_mentions.is_empty() {
+        return Vec::new();
+    }
+    skills
+        .iter()
+        .filter(|skill| {
+            let scoped = format!(
+                "{}:{}",
+                skill.extension_name.to_ascii_lowercase(),
+                skill.name
+            );
+            normalized_mentions.contains(&skill.name) || normalized_mentions.contains(&scoped)
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Sanitized `help.md` / `HELP.md` Loader for Required Preferences Setup
+// ---------------------------------------------------------------------------
+
+fn find_html_tag_end(rest: &str) -> Option<usize> {
+    let mut quote: Option<char> = None;
+    for (idx, ch) in rest.char_indices().skip(1) {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => {}
+            None if matches!(ch, '"' | '\'') => quote = Some(ch),
+            None if ch == '>' => return Some(idx),
+            None => {}
+        }
+    }
+    None
+}
+
+fn strip_html_blocks_and_tags_pass(input: &str) -> String {
+    const DROP_CONTENT_TAGS: &[&str] = &["script", "style", "iframe", "object", "embed", "svg"];
+
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    let mut in_code_span_ticks: Option<usize> = None;
+
+    while !rest.is_empty() {
+        if rest.starts_with('`') {
+            let tick_count = rest.bytes().take_while(|&b| b == b'`').count();
+            out.push_str(&rest[..tick_count]);
+            rest = &rest[tick_count..];
+            match in_code_span_ticks {
+                None => in_code_span_ticks = Some(tick_count),
+                Some(open) if open == tick_count => in_code_span_ticks = None,
+                Some(_) => {}
+            }
+            continue;
+        }
+
+        if in_code_span_ticks.is_some() {
+            let ch = rest.chars().next().unwrap();
+            out.push(ch);
+            rest = &rest[ch.len_utf8()..];
+            continue;
+        }
+
+        if rest.starts_with("<!--") {
+            if let Some(end) = rest[4..].find("-->") {
+                rest = &rest[4 + end + 3..];
+            } else {
+                break;
+            }
+            continue;
+        }
+        if rest.starts_with("<![CDATA[") {
+            if let Some(end) = rest[9..].find("]]>") {
+                rest = &rest[9 + end + 3..];
+            } else {
+                break;
+            }
+            continue;
+        }
+
+        if rest.starts_with('<') {
+            let after_lt = &rest[1..];
+            let first_byte = after_lt.as_bytes().first().copied();
+            let looks_like_tag = first_byte.is_some_and(|b| {
+                b.is_ascii_alphabetic() || matches!(b, b'/' | b'!' | b'?')
+            });
+            if looks_like_tag {
+                let is_closing = first_byte == Some(b'/');
+                let name_slice = if is_closing { &after_lt[1..] } else { after_lt };
+                let tag_name_len = name_slice
+                    .bytes()
+                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
+                    .count();
+                let tag_name = name_slice[..tag_name_len].to_ascii_lowercase();
+
+                if let Some(close_idx) = find_html_tag_end(rest).or_else(|| rest.find('>')) {
+                    let after_open_tag = &rest[close_idx + 1..];
+                    let self_closing = rest[..close_idx].trim_end().ends_with('/');
+                    if !is_closing
+                        && !self_closing
+                        && DROP_CONTENT_TAGS.contains(&tag_name.as_str())
+                    {
+                        let lower_after = after_open_tag.to_ascii_lowercase();
+                        let close_prefix = format!("</{tag_name}");
+                        let mut search_from = 0usize;
+                        let mut found_end = None;
+                        while let Some(rel) = lower_after[search_from..].find(&close_prefix) {
+                            let abs = search_from + rel;
+                            let tail = &after_open_tag[abs + close_prefix.len()..];
+                            if let Some(gt) = tail.find('>') {
+                                if tail[..gt].trim().is_empty() {
+                                    found_end = Some(abs + close_prefix.len() + gt + 1);
+                                    break;
+                                }
+                            }
+                            search_from = abs + close_prefix.len();
+                        }
+                        if let Some(end_pos) = found_end {
+                            rest = &after_open_tag[end_pos..];
+                        } else {
+                            // Unclosed dangerous element: drop remainder fail-closed.
+                            break;
+                        }
+                    } else {
+                        rest = after_open_tag;
+                    }
+                    continue;
+                }
+            }
+        }
+
+        let ch = rest.chars().next().unwrap();
+        out.push(ch);
+        rest = &rest[ch.len_utf8()..];
+    }
+
+    out
+}
+
+fn strip_html_blocks_and_tags_inline(input: &str) -> String {
+    let mut current = strip_html_blocks_and_tags_pass(input);
+    for _ in 0..7 {
+        let next = strip_html_blocks_and_tags_pass(&current);
+        if next == current {
+            return current;
+        }
+        current = next;
+    }
+    current
+}
+
+fn is_safe_markdown_link_target(target: &str) -> bool {
+    let trimmed = target
+        .trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let no_ws: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
+    if let Some(colon_pos) = no_ws.find(':') {
+        let before_colon = &no_ws[..colon_pos];
+        if !before_colon.contains(['/', '?', '#']) {
+            let scheme = before_colon.to_ascii_lowercase();
+            // Reject whitespace-obfuscated schemes like `java\tscript:` as well as non-allowlisted schemes.
+            let raw_prefix = trimmed.split(':').next().unwrap_or("");
+            if raw_prefix.chars().any(char::is_whitespace) {
+                return false;
+            }
+            return matches!(scheme.as_str(), "http" | "https" | "mailto");
+        }
+    }
+    true
+}
+
+fn neutralize_unsafe_markdown_links(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    let mut in_code_span_ticks: Option<usize> = None;
+
+    while !rest.is_empty() {
+        if rest.starts_with('`') {
+            let tick_count = rest.bytes().take_while(|&b| b == b'`').count();
+            out.push_str(&rest[..tick_count]);
+            rest = &rest[tick_count..];
+            match in_code_span_ticks {
+                None => in_code_span_ticks = Some(tick_count),
+                Some(open) if open == tick_count => in_code_span_ticks = None,
+                Some(_) => {}
+            }
+            continue;
+        }
+        if in_code_span_ticks.is_some() {
+            let ch = rest.chars().next().unwrap();
+            out.push(ch);
+            rest = &rest[ch.len_utf8()..];
+            continue;
+        }
+        let is_image = rest.starts_with("![");
+        if is_image || rest.starts_with('[') {
+            let label_start = if is_image { 2 } else { 1 };
+            if let Some(close_bracket_rel) = rest[label_start..].find("](") {
+                let label = &rest[label_start..label_start + close_bracket_rel];
+                let dest_start = label_start + close_bracket_rel + 2;
+                let mut depth = 1usize;
+                let mut close_paren = None;
+                for (i, ch) in rest[dest_start..].char_indices() {
+                    match ch {
+                        '(' => depth += 1,
+                        ')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                close_paren = Some(dest_start + i);
+                                break;
+                            }
+                        }
+                        '\n' => break,
+                        _ => {}
+                    }
+                }
+                if let Some(end_paren) = close_paren {
+                    let target = &rest[dest_start..end_paren];
+                    if is_safe_markdown_link_target(target) {
+                        out.push_str(&rest[..=end_paren]);
+                    } else {
+                        out.push_str(label);
+                    }
+                    rest = &rest[end_paren + 1..];
+                    continue;
+                }
+            }
+        }
+        let ch = rest.chars().next().unwrap();
+        out.push(ch);
+        rest = &rest[ch.len_utf8()..];
+    }
+    out
+}
+
+/// Sanitize untrusted extension Markdown (`help.md` / `HELP.md`), stripping
+/// raw HTML/script/style/iframe/svg blocks and tags and neutralizing dangerous
+/// link schemes (`javascript:`, `data:`, `file:`, `vbscript:`) while preserving
+/// fenced and inline code samples.
+#[allow(dead_code)]
+pub fn sanitize_untrusted_markdown(raw: &str) -> String {
+    let cleaned: String = raw
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .filter(|c| !c.is_control() || matches!(*c, '\n' | '\t'))
+        .collect();
+
+    let mut out_segments: Vec<String> = Vec::new();
+    let mut prose_buf = String::new();
+    let mut active_fence: Option<(char, usize)> = None;
+
+    let flush_prose = |buf: &mut String, out: &mut Vec<String>| {
+        if !buf.is_empty() {
+            let no_html = strip_html_blocks_and_tags_inline(buf);
+            let safe_links = neutralize_unsafe_markdown_links(&no_html);
+            out.push(safe_links);
+            buf.clear();
+        }
+    };
+
+    for line in cleaned.split('\n') {
+        let trimmed = line.trim_start();
+        let fence_marker = if trimmed.starts_with("```") {
+            Some(('`', trimmed.bytes().take_while(|&b| b == b'`').count()))
+        } else if trimmed.starts_with("~~~") {
+            Some(('~', trimmed.bytes().take_while(|&b| b == b'~').count()))
+        } else {
+            None
+        };
+
+        if let Some((fch, flen)) = active_fence {
+            out_segments.push(format!("{line}\n"));
+            if let Some((mch, mlen)) = fence_marker {
+                if mch == fch && mlen >= flen && trimmed[mlen..].trim().is_empty() {
+                    active_fence = None;
+                }
+            }
+        } else if let Some((mch, mlen)) = fence_marker {
+            flush_prose(&mut prose_buf, &mut out_segments);
+            active_fence = Some((mch, mlen));
+            out_segments.push(format!("{line}\n"));
+        } else {
+            prose_buf.push_str(line);
+            prose_buf.push('\n');
+        }
+    }
+    flush_prose(&mut prose_buf, &mut out_segments);
+
+    out_segments.concat().trim().to_owned()
+}
+
+pub(crate) fn read_extension_help_markdown_strict(ext_dir: &Path) -> Result<Option<String>> {
+    for filename in HELP_MARKDOWN_FILENAMES {
+        let Some(raw) = read_bounded_no_symlink_file_in_dir(
+            ext_dir,
+            Path::new(filename),
+            MAX_HELP_MARKDOWN_BYTES,
+            filename,
+        )?
+        else {
+            continue;
+        };
+        let sanitized = sanitize_untrusted_markdown(&raw);
+        return Ok((!sanitized.is_empty()).then_some(sanitized));
+    }
+    Ok(None)
+}
+
+/// Load optional `help.md` or `HELP.md` beside `package.json`, bounded to 64 KiB,
+/// rejecting symlinks fail-closed, and stripping raw HTML/script tags safely.
+#[allow(dead_code)]
+pub fn load_extension_help_markdown(ext_dir: &Path) -> Option<String> {
+    read_extension_help_markdown_strict(ext_dir).ok().flatten()
+}
+
+// ---------------------------------------------------------------------------
+// Declarative `ai.mcp` Host-Only Approval Store & Explicit Review/Approve/Revoke
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeclaredMcpApprovalStatus {
+    PendingReview,
+    Approved,
+    ChangedNeedsReapproval,
+    Denied,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredMcpApprovalRecord {
+    pub extension_id: String,
+    pub extension_name: String,
+    pub server_name: String,
+    pub registered_name: String,
+    pub config_fingerprint: String,
+    pub approved: bool,
+    pub updated_at_unix: i64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct ExtensionMcpApprovalStore {
+    version: u32,
+    #[serde(default)]
+    entries: BTreeMap<String, DeclaredMcpApprovalRecord>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredMcpReview {
+    pub extension_id: String,
+    pub extension_name: String,
+    pub extension_directory: PathBuf,
+    pub server: DeclaredMcpServer,
+    pub registered_name: String,
+    pub env_keys: Vec<String>,
+    pub header_keys: Vec<String>,
+    pub config_fingerprint: String,
+    pub status: DeclaredMcpApprovalStatus,
+    pub summary_text: String,
+}
+
+/// Host-only approval store path: `<data>/extension-mcp-approvals.json`.
+/// Strictly outside worker-writable `<data>/extensions/<hash>`.
+#[allow(dead_code)]
+pub fn extension_mcp_approvals_path(data: &Path) -> PathBuf {
+    data.join("extension-mcp-approvals.json")
+}
+
+fn extension_mcp_approval_key(extension_id: &str, server_name: &str) -> String {
+    format!("{extension_id}:{server_name}")
+}
+
+fn declared_mcp_registered_name(extension_name: &str, server_name: &str) -> String {
+    let raw = format!("ext:{extension_name}:{server_name}");
+    if raw.len() <= 128 {
+        raw
+    } else {
+        let digest = format!("{:x}", Sha256::digest(raw.as_bytes()));
+        let prefix: String = raw.chars().take(111).collect();
+        format!("{prefix}:{}", &digest[..16])
+    }
+}
+
+fn format_declared_mcp_review_summary(
+    extension_name: &str,
+    ext_dir: &Path,
+    server: &DeclaredMcpServer,
+    registered_name: &str,
+) -> String {
+    let mut lines = vec![
+        format!("Extension: {extension_name} ({})", ext_dir.display()),
+        format!("MCP Server: {} (registered as {registered_name})", server.name),
+        format!("Transport: {}", server.transport),
+    ];
+    if server.transport == "stdio" {
+        if let Some(cmd) = &server.command {
+            lines.push(format!("Command: {cmd}"));
+        }
+        lines.push(format!(
+            "Args: {}",
+            serde_json::to_string(&server.args).unwrap_or_else(|_| "[]".to_owned())
+        ));
+        let env_keys = server.env_keys();
+        if env_keys.is_empty() {
+            lines.push("Env keys: (none)".to_owned());
+        } else {
+            lines.push(format!("Env keys: {}", env_keys.join(", ")));
+        }
+    } else {
+        if let Some(url) = &server.url {
+            lines.push(format!("URL: {url}"));
+        }
+        let header_keys = server.header_keys();
+        if header_keys.is_empty() {
+            lines.push("Header keys: (none)".to_owned());
+        } else {
+            lines.push(format!("Header keys: {}", header_keys.join(", ")));
+        }
+    }
+    if let Some(desc) = &server.description {
+        if !desc.is_empty() {
+            lines.push(format!("Description: {desc}"));
+        }
+    }
+    lines.push(
+        "Approving saves this MCP server configuration to mcp-servers.json only; XCast will not auto-start the server without separate user action."
+            .to_owned(),
+    );
+    lines.join("\n")
+}
+
+fn read_extension_mcp_approval_store(data: &Path) -> Result<ExtensionMcpApprovalStore> {
+    let path = extension_mcp_approvals_path(data);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            ensure!(
+                !meta.file_type().is_symlink() && meta.file_type().is_file(),
+                "invalid extension MCP approvals file (symlink or non-regular file rejected)"
+            );
+            ensure!(
+                meta.len() <= MAX_MCP_APPROVALS_BYTES,
+                "extension MCP approvals file exceeds 256 KiB limit"
+            );
+            let mut opts = fs::OpenOptions::new();
+            opts.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.custom_flags(libc::O_NOFOLLOW);
+            }
+            let file = opts.open(&path).context("open extension MCP approvals")?;
+            let mut bytes = Vec::new();
+            file.take(MAX_MCP_APPROVALS_BYTES + 1)
+                .read_to_end(&mut bytes)?;
+            ensure!(
+                (bytes.len() as u64) <= MAX_MCP_APPROVALS_BYTES,
+                "extension MCP approvals file exceeds 256 KiB limit"
+            );
+            serde_json::from_slice(&bytes).context("invalid extension MCP approvals JSON")
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(ExtensionMcpApprovalStore {
+            version: 1,
+            entries: BTreeMap::new(),
+        }),
+        Err(err) => Err(err.into()),
+    }
+}
+
+fn write_extension_mcp_approval_store(
+    data: &Path,
+    store: &ExtensionMcpApprovalStore,
+) -> Result<()> {
+    fs::create_dir_all(data)?;
+    let path = extension_mcp_approvals_path(data);
+    if let Ok(meta) = fs::symlink_metadata(&path) {
+        ensure!(
+            !meta.file_type().is_symlink() && meta.file_type().is_file(),
+            "refusing to overwrite non-regular extension MCP approvals file"
+        );
+    }
+    let bytes = serde_json::to_vec_pretty(store)?;
+    ensure!(
+        (bytes.len() as u64) <= MAX_MCP_APPROVALS_BYTES,
+        "extension MCP approvals file exceeds 256 KiB limit"
+    );
+    let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| -> Result<()> {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&temporary)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        fs::rename(&temporary, &path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+fn compute_mcp_approval_status(
+    store: &ExtensionMcpApprovalStore,
+    extension_id: &str,
+    server: &DeclaredMcpServer,
+) -> DeclaredMcpApprovalStatus {
+    let key = extension_mcp_approval_key(extension_id, &server.name);
+    let Some(record) = store.entries.get(&key) else {
+        return DeclaredMcpApprovalStatus::PendingReview;
+    };
+    if !record.approved {
+        return DeclaredMcpApprovalStatus::Denied;
+    }
+    if record.config_fingerprint == server.config_fingerprint() {
+        DeclaredMcpApprovalStatus::Approved
+    } else {
+        DeclaredMcpApprovalStatus::ChangedNeedsReapproval
+    }
+}
+
+#[allow(dead_code)]
+pub fn extension_mcp_approval_status(
+    data: &Path,
+    ext_dir: &Path,
+    server: &DeclaredMcpServer,
+) -> Result<DeclaredMcpApprovalStatus> {
+    let ext_id = extension_identity_key(ext_dir)?;
+    let store = read_extension_mcp_approval_store(data)?;
+    Ok(compute_mcp_approval_status(&store, &ext_id, server))
+}
+
+/// Produce explicit per-server review descriptors showing exact command, args,
+/// env keys, and URL for every declarative `ai.mcp` server in `ext_dir`.
+/// Strictly read-only: NEVER starts or registers any server.
+#[allow(dead_code)]
+pub fn review_declared_mcp_servers(data: &Path, ext_dir: &Path) -> Result<Vec<DeclaredMcpReview>> {
+    let manifest = load_extension_manifest(ext_dir)?;
+    let store = read_extension_mcp_approval_store(data)?;
+    let Some(ai) = manifest.ai else {
+        return Ok(Vec::new());
+    };
+    let mut reviews = Vec::with_capacity(ai.mcp.len());
+    for server in ai.mcp {
+        let registered_name = declared_mcp_registered_name(&manifest.name, &server.name);
+        let status = compute_mcp_approval_status(&store, &manifest.extension_id, &server);
+        let summary_text = format_declared_mcp_review_summary(
+            &manifest.name,
+            &manifest.directory,
+            &server,
+            &registered_name,
+        );
+        let env_keys = server.env_keys();
+        let header_keys = server.header_keys();
+        let config_fingerprint = server.config_fingerprint();
+        reviews.push(DeclaredMcpReview {
+            extension_id: manifest.extension_id.clone(),
+            extension_name: manifest.name.clone(),
+            extension_directory: manifest.directory.clone(),
+            server,
+            registered_name,
+            env_keys,
+            header_keys,
+            config_fingerprint,
+            status,
+            summary_text,
+        });
+    }
+    Ok(reviews)
+}
+
+/// Explicitly approve one declarative `ai.mcp` server from `ext_dir`, record
+/// its fingerprinted approval in `<data>/extension-mcp-approvals.json` (`0o600`),
+/// and save its config into `<data>/mcp-servers.json`. NEVER starts the server.
+#[allow(dead_code)]
+pub fn approve_declared_mcp_server(
+    data: &Path,
+    ext_dir: &Path,
+    server_name: &str,
+) -> Result<xcast_core::mcp::McpServerConfig> {
+    let canonical = ext_dir.canonicalize().context("extension directory")?;
+    crate::extension_safety::check_archive(&canonical)?;
+    let manifest = load_extension_manifest(&canonical)?;
+    let server = manifest
+        .ai
+        .as_ref()
+        .and_then(|ai| ai.mcp.iter().find(|s| s.name == server_name))
+        .with_context(|| format!("declared ai.mcp server '{server_name}' not found"))?;
+    let registered_name = declared_mcp_registered_name(&manifest.name, &server.name);
+    let config = server.to_mcp_server_config(&registered_name)?;
+
+    let mut approvals = read_extension_mcp_approval_store(data)?;
+    approvals.version = 1;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let key = extension_mcp_approval_key(&manifest.extension_id, &server.name);
+    approvals.entries.insert(
+        key,
+        DeclaredMcpApprovalRecord {
+            extension_id: manifest.extension_id.clone(),
+            extension_name: manifest.name.clone(),
+            server_name: server.name.clone(),
+            registered_name: registered_name.clone(),
+            config_fingerprint: server.config_fingerprint(),
+            approved: true,
+            updated_at_unix: now,
+        },
+    );
+    write_extension_mcp_approval_store(data, &approvals)?;
+
+    let servers_path = data.join("mcp-servers.json");
+    xcast_core::mcp::upsert_user_server_at(&servers_path, config.clone())?;
+    Ok(config)
+}
+
+/// Review and approve a declarative `ai.mcp` server only when the caller's
+/// confirmation prompt explicitly approves the displayed `DeclaredMcpReview`.
+#[allow(dead_code)]
+pub fn approve_declared_mcp_server_with_prompt<F>(
+    data: &Path,
+    ext_dir: &Path,
+    server_name: &str,
+    prompt: F,
+) -> Result<Option<xcast_core::mcp::McpServerConfig>>
+where
+    F: FnOnce(&DeclaredMcpReview) -> Result<bool>,
+{
+    let review = review_declared_mcp_servers(data, ext_dir)?
+        .into_iter()
+        .find(|r| r.server.name == server_name)
+        .with_context(|| format!("declared ai.mcp server '{server_name}' not found"))?;
+    if !prompt(&review)? {
+        return Ok(None);
+    }
+    Ok(Some(approve_declared_mcp_server(data, ext_dir, server_name)?))
+}
+
+#[allow(dead_code)]
+pub fn deny_declared_mcp_server(data: &Path, ext_dir: &Path, server_name: &str) -> Result<()> {
+    let manifest = load_extension_manifest(ext_dir)?;
+    let server = manifest
+        .ai
+        .as_ref()
+        .and_then(|ai| ai.mcp.iter().find(|s| s.name == server_name))
+        .with_context(|| format!("declared ai.mcp server '{server_name}' not found"))?;
+    let registered_name = declared_mcp_registered_name(&manifest.name, &server.name);
+    let mut approvals = read_extension_mcp_approval_store(data)?;
+    approvals.version = 1;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let key = extension_mcp_approval_key(&manifest.extension_id, &server.name);
+    approvals.entries.insert(
+        key,
+        DeclaredMcpApprovalRecord {
+            extension_id: manifest.extension_id,
+            extension_name: manifest.name,
+            server_name: server.name.clone(),
+            registered_name: registered_name.clone(),
+            config_fingerprint: server.config_fingerprint(),
+            approved: false,
+            updated_at_unix: now,
+        },
+    );
+    write_extension_mcp_approval_store(data, &approvals)?;
+    let servers_path = data.join("mcp-servers.json");
+    let _ = xcast_core::mcp::remove_user_server_at(&servers_path, &registered_name)?;
+    Ok(())
+}
+
+/// Revoke a declarative `ai.mcp` approval and remove its registered server entry
+/// from `<data>/mcp-servers.json`.
+#[allow(dead_code)]
+pub fn revoke_declared_mcp_server(data: &Path, ext_dir: &Path, server_name: &str) -> Result<bool> {
+    let ext_id = extension_identity_key(ext_dir)?;
+    let mut approvals = read_extension_mcp_approval_store(data)?;
+    let key = extension_mcp_approval_key(&ext_id, server_name);
+    let removed_record = approvals.entries.remove(&key);
+    let registered_name = removed_record
+        .as_ref()
+        .map(|r| r.registered_name.clone())
+        .or_else(|| {
+            load_extension_manifest(ext_dir)
+                .ok()
+                .map(|m| declared_mcp_registered_name(&m.name, server_name))
+        });
+    if removed_record.is_some() {
+        write_extension_mcp_approval_store(data, &approvals)?;
+    }
+    let removed_from_mcp = if let Some(reg_name) = registered_name {
+        let servers_path = data.join("mcp-servers.json");
+        xcast_core::mcp::remove_user_server_at(&servers_path, &reg_name)? > 0
+    } else {
+        false
+    };
+    Ok(removed_record.is_some() || removed_from_mcp)
+}
+
+// ---------------------------------------------------------------------------
+// `AI mention search` Host Discovery & Worker Dispatch Helper
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionMentionProvider {
+    pub extension_id: String,
+    pub extension_name: String,
+    pub extension_title: String,
+    pub extension_directory: PathBuf,
+    pub tool_name: String,
+    pub tool_title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_provider: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionMentionItem {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uri: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionMentionResource {
+    pub uri: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+}
+
+fn has_built_entrypoint(ext_dir: &Path, entry_name: &str) -> bool {
+    if !is_valid_entry_name(entry_name) {
+        return false;
+    }
+    let path = ext_dir.join("dist").join(format!("{entry_name}.js"));
+    fs::symlink_metadata(&path)
+        .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.file_type().is_file())
+}
+
+#[allow(dead_code)]
+pub fn list_extension_mention_providers(ext_dirs: &[PathBuf]) -> Vec<ExtensionMentionProvider> {
+    let mut providers = Vec::new();
+    let mut seen_dirs = HashSet::new();
+    for dir in ext_dirs {
+        let Ok(canonical) = dir.canonicalize() else {
+            continue;
+        };
+        if !seen_dirs.insert(canonical.clone()) {
+            continue;
+        }
+        let Ok(manifest) = load_extension_manifest(&canonical) else {
+            continue;
+        };
+        let resource_provider = manifest
+            .resource_provider
+            .filter(|rp| has_built_entrypoint(&canonical, rp));
+        for tool in manifest.tools {
+            if !tool
+                .functionalities
+                .iter()
+                .any(|f| f == "AI mention search")
+            {
+                continue;
+            }
+            if !has_built_entrypoint(&canonical, &tool.name) {
+                continue;
+            }
+            providers.push(ExtensionMentionProvider {
+                extension_id: manifest.extension_id.clone(),
+                extension_name: manifest.name.clone(),
+                extension_title: manifest.title.clone(),
+                extension_directory: canonical.clone(),
+                tool_name: tool.name,
+                tool_title: tool.title,
+                description: tool.description,
+                icon: tool.icon,
+                resource_provider: resource_provider.clone(),
+            });
+        }
+    }
+    providers.sort_by(|a, b| {
+        a.extension_name
+            .cmp(&b.extension_name)
+            .then_with(|| a.tool_name.cmp(&b.tool_name))
+    });
+    providers
+}
+
+#[allow(dead_code)]
+pub fn list_installed_extension_mention_providers(
+    store: &Store,
+    data_dir: &Path,
+) -> Vec<ExtensionMentionProvider> {
+    let dirs = discover_installed_extension_directories(store, data_dir);
+    list_extension_mention_providers(&dirs)
+}
+
+#[allow(dead_code)]
+pub fn list_all_extension_mention_providers() -> Vec<ExtensionMentionProvider> {
+    let db_path = xcast_core::default_db_path();
+    let Some(data_dir) = db_path.parent() else {
+        return Vec::new();
+    };
+    let Ok(store) = Store::open(&db_path) else {
+        return Vec::new();
+    };
+    list_installed_extension_mention_providers(&store, data_dir)
+}
+
+/// Strictly validate untrusted mention-search results returned by a worker:
+/// enforces `<= 50` items and `<= 1 MiB` total payload, accepts `Item[]` or
+/// `{ items: Item[] }`, and NEVER auto-fetches any returned URI.
+pub fn parse_mention_search_response(value: &Value) -> Result<Vec<ExtensionMentionItem>> {
+    let serialized_len = serde_json::to_vec(value)?.len();
+    ensure!(
+        serialized_len <= MAX_MENTION_SEARCH_BYTES,
+        "mention search response exceeds 1 MiB limit"
+    );
+    let raw_items = if let Some(arr) = value.as_array() {
+        arr
+    } else if let Some(arr) = value.get("items").and_then(Value::as_array) {
+        arr
+    } else {
+        bail!("mention search response must be an array or {{ items: [...] }}");
+    };
+    ensure!(
+        raw_items.len() <= MAX_MENTION_SEARCH_ITEMS,
+        "mention search response exceeds {MAX_MENTION_SEARCH_ITEMS} item limit"
+    );
+
+    let mut items = Vec::with_capacity(raw_items.len());
+    let mut total_bytes = 0usize;
+    for raw in raw_items {
+        let obj = raw
+            .as_object()
+            .context("mention search item must be an object")?;
+        let title = obj
+            .get("title")
+            .and_then(Value::as_str)
+            .context("mention item title must be a string")?;
+        ensure!(
+            !title.trim().is_empty()
+                && title.chars().count() <= 512
+                && !title.chars().any(char::is_control),
+            "invalid mention item title"
+        );
+        let uri = match obj.get("uri").filter(|v| !v.is_null()) {
+            Some(v) => {
+                let s = v.as_str().context("mention item uri must be a string")?;
+                ensure!(
+                    !s.is_empty() && s.len() <= 8192 && !s.chars().any(char::is_control),
+                    "invalid mention item uri"
+                );
+                Some(s.to_owned())
+            }
+            None => None,
+        };
+        let content = match obj.get("content").filter(|v| !v.is_null()) {
+            Some(v) => {
+                let s = v
+                    .as_str()
+                    .context("mention item content must be a string")?;
+                ensure!(
+                    s.len() <= MAX_MENTION_SEARCH_BYTES && !s.contains('\0'),
+                    "invalid mention item content"
+                );
+                Some(s.to_owned())
+            }
+            None => None,
+        };
+        ensure!(
+            uri.is_some() || content.is_some(),
+            "mention item requires uri or content"
+        );
+        let description = match obj.get("description").filter(|v| !v.is_null()) {
+            Some(v) => {
+                let s = v
+                    .as_str()
+                    .context("mention item description must be a string")?;
+                ensure!(
+                    s.len() <= 4096 && !s.contains('\0'),
+                    "invalid mention item description"
+                );
+                Some(s.to_owned())
+            }
+            None => None,
+        };
+        let icon = match obj.get("icon").filter(|v| !v.is_null()) {
+            Some(v) => {
+                let s = v.as_str().context("mention item icon must be a string")?;
+                ensure!(
+                    s.len() <= 512 && !s.chars().any(char::is_control),
+                    "invalid mention item icon"
+                );
+                Some(s.to_owned())
+            }
+            None => None,
+        };
+
+        total_bytes = total_bytes
+            .saturating_add(title.len())
+            .saturating_add(uri.as_ref().map_or(0, String::len))
+            .saturating_add(content.as_ref().map_or(0, String::len))
+            .saturating_add(description.as_ref().map_or(0, String::len))
+            .saturating_add(icon.as_ref().map_or(0, String::len));
+        ensure!(
+            total_bytes <= MAX_MENTION_SEARCH_BYTES,
+            "mention search items exceed 1 MiB content limit"
+        );
+
+        items.push(ExtensionMentionItem {
+            title: title.to_owned(),
+            uri,
+            content,
+            description,
+            icon,
+        });
+    }
+    Ok(items)
+}
+
+/// Dispatch an `"AI mention search"` worker query for `provider`, enforcing
+/// untrusted-content caps (`<= 50` items / `<= 1 MiB`) and NEVER auto-fetching
+/// any returned `uri`.
+#[allow(dead_code)]
+pub fn search_extension_mentions(
+    provider: &ExtensionMentionProvider,
+    query: &str,
+) -> Result<Vec<ExtensionMentionItem>> {
+    ensure!(
+        query.len() <= 4096 && !query.contains('\0'),
+        "mention search query exceeds 4 KiB or contains NUL"
+    );
+    ensure!(
+        is_valid_entry_name(&provider.tool_name),
+        "invalid mention search tool name"
+    );
+    let manifest = load_extension_manifest(&provider.extension_directory)?;
+    let declared = manifest.tools.iter().any(|t| {
+        t.name == provider.tool_name
+            && t.functionalities
+                .iter()
+                .any(|f| f == "AI mention search")
+    });
+    ensure!(
+        declared,
+        "tool '{}' is not declared with 'AI mention search' functionality",
+        provider.tool_name
+    );
+    let raw = run_tool_value(
+        &provider.extension_directory,
+        &provider.tool_name,
+        json!({ "query": query }),
+    )?;
+    parse_mention_search_response(&raw)
+}
+
+/// Explicitly read a single mention resource URI via the extension's declared
+/// `resourceProvider` ONLY when triggered by explicit user selection (never
+/// called automatically during `search_extension_mentions`).
+#[allow(dead_code)]
+pub fn read_extension_mention_resource(
+    provider: &ExtensionMentionProvider,
+    uri: &str,
+) -> Result<ExtensionMentionResource> {
+    ensure!(
+        !uri.is_empty() && uri.len() <= 8192 && !uri.chars().any(char::is_control),
+        "invalid mention resource URI"
+    );
+    let manifest = load_extension_manifest(&provider.extension_directory)?;
+    ensure!(
+        manifest.resource_provider.is_some(),
+        "extension '{}' declares no resourceProvider",
+        manifest.name
+    );
+    let raw = run_resource_value(&provider.extension_directory, uri)?;
+    let (text, mime_type) = if let Some(s) = raw.as_str() {
+        (s.to_owned(), None)
+    } else if let Some(obj) = raw.as_object() {
+        let text = obj
+            .get("text")
+            .and_then(Value::as_str)
+            .context("resource provider returned invalid payload")?
+            .to_owned();
+        let mime_type = obj
+            .get("mimeType")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        (text, mime_type)
+    } else {
+        bail!("resource provider returned unsupported value");
+    };
+    ensure!(
+        text.len() <= MAX_MENTION_SEARCH_BYTES && !text.contains('\0'),
+        "mention resource exceeds 1 MiB limit or contains NUL"
+    );
+    Ok(ExtensionMentionResource {
+        uri: uri.to_owned(),
+        text,
+        mime_type,
+    })
 }
 
 #[cfg(test)]
@@ -6025,5 +9779,627 @@ mod tests {
         assert!(browser_extension_consent(&data, &ext_a).is_err());
 
         Ok(())
+    }
+
+    #[test]
+    fn browser_consent_prompt_uses_static_i18n_keys_without_placeholder_injection() {
+        let dir = Path::new("/tmp/ext-dir");
+        let (title, tabs_msg) =
+            browser_consent_prompt_copy("Evil {directory} {scope}", dir, "browser_get_tabs");
+        assert_eq!(title, "Allow Browser Extension Access?");
+        assert!(
+            tabs_msg.contains("Extension \"Evil {directory} {scope}\" (/tmp/ext-dir) wants to read your list of open browser tabs."),
+            "unexpected tabs consent message: {tabs_msg}"
+        );
+
+        let (_, content_msg) =
+            browser_consent_prompt_copy("Demo", dir, "browser_get_content");
+        assert!(
+            content_msg.contains("read content from your active or specified browser tab"),
+            "unexpected content consent message: {content_msg}"
+        );
+    }
+
+    #[test]
+    fn ai_yaml_yml_json5_parsing_merging_and_security_limits() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let ext = root.path().join("ext");
+        let outside = root.path().join("outside");
+        fs::create_dir_all(&ext)?;
+        fs::create_dir_all(&outside)?;
+        let store = Store::open(&root.path().join("entries.sqlite"))?;
+
+        // 1. ai.yaml merges cleanly over package.json ai block (preserving modelProvider)
+        fs::write(
+            ext.join("package.json"),
+            r#"{"name":"todo-ext","title":"Todo Ext","ai":{"modelProvider":"models.v1","instructions":"old"}}"#,
+        )?;
+        fs::write(
+            ext.join("ai.yaml"),
+            r#"# Raycast ai.yaml
+instructions: |
+  Format tasks as markdown links:
+  [title](url)
+
+evals:
+  - input: "@todo-ext list open tasks"
+    mocks:
+      get-todos:
+        - id: "1"
+          done: false
+    expected:
+      - callsTool: "get-todos"
+
+skills:
+  - name: "triage-inbox"
+    title: "Triage Inbox"
+    description: "Prioritize tasks"
+
+mcp:
+  remote-api:
+    type: http
+    url: https://mcp.example.com/v1
+    headers:
+      X-Client: "xcast"
+  local-cli:
+    command: npx
+    args: ["-y", "@example/mcp"]
+    env:
+      REGION: "us-west"
+"#,
+        )?;
+        assert_eq!(register(&store, &ext)?, 0);
+        let manifest = load_extension_manifest(&ext)?;
+        let ai = manifest.ai.as_ref().expect("merged ai config");
+        assert_eq!(ai.model_provider.as_deref(), Some("models.v1"));
+        assert_eq!(
+            ai.instructions.as_deref(),
+            Some("Format tasks as markdown links:\n[title](url)\n")
+        );
+        assert_eq!(ai.evals.len(), 1);
+        assert_eq!(ai.evals[0]["input"], "@todo-ext list open tasks");
+        assert_eq!(ai.evals[0]["mocks"]["get-todos"][0]["done"], false);
+        assert_eq!(ai.skills.len(), 1);
+        assert_eq!(ai.skills[0].name, "triage-inbox");
+        assert_eq!(ai.mcp.len(), 2);
+        let local_cli = ai.mcp.iter().find(|s| s.name == "local-cli").expect("local-cli mcp");
+        assert_eq!(local_cli.transport, "stdio");
+        assert_eq!(local_cli.command.as_deref(), Some("npx"));
+        assert_eq!(local_cli.args, vec!["-y", "@example/mcp"]);
+        let remote_api = ai.mcp.iter().find(|s| s.name == "remote-api").expect("remote-api mcp");
+        assert_eq!(remote_api.transport, "http");
+        assert_eq!(remote_api.url.as_deref(), Some("https://mcp.example.com/v1"));
+
+        // 2. ai.yml fallback with folded block scalar & unnamed single MCP server
+        fs::remove_file(ext.join("ai.yaml"))?;
+        fs::write(
+            ext.join("ai.yml"),
+            "instructions: >-\n  Keep answers\n  concise.\nmcp:\n  url: https://yml.example.com/mcp\n",
+        )?;
+        let yml_manifest = load_extension_manifest(&ext)?;
+        let yml_ai = yml_manifest.ai.as_ref().unwrap();
+        assert_eq!(yml_ai.instructions.as_deref(), Some("Keep answers concise."));
+        assert_eq!(yml_ai.mcp.len(), 1);
+        assert_eq!(yml_ai.mcp[0].name, "todo-ext");
+        assert_eq!(yml_ai.mcp[0].transport, "http");
+
+        // 3. ai.json5 with comments, trailing commas, single quotes, unquoted keys & command-less package.json
+        fs::remove_file(ext.join("ai.yml"))?;
+        fs::write(ext.join("package.json"), r#"{"name":"json5-ext"}"#)?;
+        fs::write(
+            ext.join("ai.json5"),
+            r#"{
+              // line comment
+              /* block
+                 comment */
+              instructions: 'Use JSON5 safely.\nNo dependencies.',
+              skills: [{ name: 'audit-code', title: 'Audit Code', },],
+              mcp: [
+                { name: 'local-sse', type: 'sse', url: 'http://127.0.0.1:8787/sse', },
+              ],
+            }"#,
+        )?;
+        assert_eq!(register(&store, &ext)?, 0);
+        let json5_manifest = load_extension_manifest(&ext)?;
+        let json5_ai = json5_manifest.ai.as_ref().unwrap();
+        assert_eq!(
+            json5_ai.instructions.as_deref(),
+            Some("Use JSON5 safely.\nNo dependencies.")
+        );
+        assert_eq!(json5_ai.skills[0].name, "audit-code");
+        assert_eq!(json5_ai.mcp[0].transport, "sse");
+
+        // 4. Security rejections: >256 KiB file, escaping symlink, YAML bombs, unsafe MCP env/URL
+        fs::remove_file(ext.join("ai.json5"))?;
+        let oversized = format!("instructions: \"{}\"\n", "a".repeat(256 * 1024 + 1));
+        fs::write(ext.join("ai.yaml"), oversized)?;
+        assert!(load_extension_manifest(&ext).is_err());
+        fs::remove_file(ext.join("ai.yaml"))?;
+
+        fs::write(outside.join("secret.yaml"), "instructions: leaked\n")?;
+        std::os::unix::fs::symlink(outside.join("secret.yaml"), ext.join("ai.yaml"))?;
+        assert!(load_extension_manifest(&ext).is_err());
+        fs::remove_file(ext.join("ai.yaml"))?;
+
+        assert!(parse_yaml_value("a: &x\n  k: 1\nb: *x\n", 1024).is_err());
+        assert!(parse_yaml_value("a:\n  <<: b\n", 1024).is_err());
+        assert!(parse_yaml_value("a:\n\tb: 1\n", 1024).is_err());
+        assert!(parse_yaml_value("__proto__: { x: 1 }\n", 1024).is_err());
+        assert!(parse_json5_value(r#"{ "__proto__": 1 }"#, 1024).is_err());
+        assert!(parse_json5_value(&format!("{}{}", "[".repeat(40), "]".repeat(40)), 1024).is_err());
+
+        for bad_mcp in [
+            json!({"command":"node","env":{"DYLD_INSERT_LIBRARIES":"/tmp/x.dylib"}}),
+            json!({"command":"node","env":{"ld_preload":"/tmp/x.so"}}),
+            json!({"type":"http","url":"http://example.com/mcp"}),
+            json!({"type":"http","url":"https://user:pass@example.com/mcp"}),
+            json!({"type":"http","url":"https://example.com/mcp?secret=1"}),
+            json!({"type":"http","url":"https://example.com/mcp","headers":{"Host":"evil"}}),
+        ] {
+            assert!(
+                parse_declared_mcp_servers(&bad_mcp, "ext").is_err(),
+                "expected invalid ai.mcp rejected: {bad_mcp}"
+            );
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn bundled_extension_skills_validation_discovery_and_explicit_mention_only() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let ext = root.path().join("ext");
+        let outside = root.path().join("outside");
+        fs::create_dir_all(ext.join("skills/triage-inbox"))?;
+        fs::create_dir_all(&outside)?;
+        fs::write(
+            ext.join("package.json"),
+            r#"{"name":"mail-ext","title":"Mail","ai":{"skills":[{"name":"triage-inbox","title":"Inbox Triage","icon":"tray.png"}]}}"#,
+        )?;
+        fs::write(
+            ext.join("skills/triage-inbox/SKILL.md"),
+            "---\nname: triage-inbox\ndescription: Categorize and summarize unread mail.\n---\n\nAlways group urgent messages first.\n",
+        )?;
+
+        let skills = discover_extension_skills(std::slice::from_ref(&ext));
+        assert_eq!(skills.len(), 1);
+        assert_eq!(skills[0].name, "triage-inbox");
+        assert_eq!(skills[0].title, "Inbox Triage");
+        assert_eq!(skills[0].icon.as_deref(), Some("tray.png"));
+        assert_eq!(
+            skills[0].description,
+            "Categorize and summarize unread mail."
+        );
+        assert_eq!(skills[0].content, "Always group urgent messages first.");
+        assert!(
+            !skills[0].auto_inject,
+            "extension skills must NEVER auto-inject"
+        );
+
+        // Explicit mention gating: empty mentions MUST return empty!
+        assert!(resolve_mentioned_extension_skills(&skills, &[]).is_empty());
+        assert!(resolve_mentioned_extension_skills(&skills, &["other-skill".into()]).is_empty());
+        assert_eq!(
+            resolve_mentioned_extension_skills(&skills, &["@triage-inbox".into()]).len(),
+            1
+        );
+        assert_eq!(
+            resolve_mentioned_extension_skills(&skills, &["mail-ext:triage-inbox".into()]).len(),
+            1
+        );
+
+        // Strict rejections: name mismatch, invalid name, >1024 description, >64 KiB, symlinks
+        fs::create_dir_all(ext.join("skills/mismatch-dir"))?;
+        fs::write(
+            ext.join("skills/mismatch-dir/SKILL.md"),
+            "---\nname: different-name\ndescription: Valid.\n---\nBody\n",
+        )?;
+        assert!(validate_extension_skill_dir(&ext, "mismatch-dir").is_err());
+
+        fs::create_dir_all(ext.join("skills/long-desc"))?;
+        fs::write(
+            ext.join("skills/long-desc/SKILL.md"),
+            format!(
+                "---\nname: long-desc\ndescription: \"{}\"\n---\nBody\n",
+                "d".repeat(1025)
+            ),
+        )?;
+        assert!(validate_extension_skill_dir(&ext, "long-desc").is_err());
+
+        fs::create_dir_all(ext.join("skills/oversized"))?;
+        fs::write(
+            ext.join("skills/oversized/SKILL.md"),
+            format!(
+                "---\nname: oversized\ndescription: Too large.\n---\n{}\n",
+                "x".repeat(64 * 1024 + 1)
+            ),
+        )?;
+        assert!(validate_extension_skill_dir(&ext, "oversized").is_err());
+
+        fs::create_dir_all(ext.join("skills/symlinked"))?;
+        fs::write(
+            outside.join("SKILL.md"),
+            "---\nname: symlinked\ndescription: Escaped.\n---\nBody\n",
+        )?;
+        std::os::unix::fs::symlink(
+            outside.join("SKILL.md"),
+            ext.join("skills/symlinked/SKILL.md"),
+        )?;
+        assert!(validate_extension_skill_dir(&ext, "symlinked").is_err());
+        assert!(validate_extension_skills_in_dir(&ext).is_err());
+
+        // Bulk discovery skips all invalid/symlinked skills and returns ONLY the valid one
+        let filtered = discover_extension_skills(std::slice::from_ref(&ext));
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].name, "triage-inbox");
+
+        // Invalid skill names rejected outright
+        for bad in ["", "Upper", "bad_name", "../escape", "a.b", &"a".repeat(65)] {
+            assert!(!is_valid_skill_name(bad));
+            assert!(validate_extension_skill_dir(&ext, bad).is_err());
+        }
+
+        // Symlinked skills/ directory itself fails closed
+        let ext_sym = root.path().join("ext-sym");
+        fs::create_dir_all(&ext_sym)?;
+        fs::write(ext_sym.join("package.json"), r#"{"name":"sym-ext"}"#)?;
+        std::os::unix::fs::symlink(ext.join("skills"), ext_sym.join("skills"))?;
+        assert!(validate_extension_skills_in_dir(&ext_sym).is_err());
+        assert!(discover_extension_skills(&[ext_sym]).is_empty());
+
+        Ok(())
+    }
+
+    #[test]
+    fn help_markdown_loading_sanitization_and_security_bounds() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let ext = root.path().join("ext");
+        let outside = root.path().join("outside");
+        fs::create_dir_all(&ext)?;
+        fs::create_dir_all(&outside)?;
+
+        let dirty_md = r#"# Setup Guide
+
+Create an API token at [Settings](https://example.com/tokens).
+Check `a < b` and `<script>literal_code</script>` inside code spans.
+
+<script type="text/javascript">alert('xss')</script>
+<style>body { display: none; }</style>
+<iframe src="https://evil.example">frame body</iframe>
+<img src=x alt="a > b" onerror="alert(1)" />
+<!-- secret html comment -->
+<div>Plain text inside div</div>
+
+Do not click [bad js](javascript:alert(1)), [tab js](java	script:alert(1)), or [local file](file:///etc/passwd).
+
+```html
+<script>kept_in_fence()</script>
+```
+"#;
+        fs::write(ext.join("help.md"), dirty_md)?;
+        let loaded = load_extension_help_markdown(&ext).expect("sanitized help.md");
+        assert!(loaded.contains("# Setup Guide"));
+        assert!(loaded.contains("[Settings](https://example.com/tokens)"));
+        assert!(loaded.contains("`a < b`"));
+        assert!(loaded.contains("`<script>literal_code</script>`"));
+        assert!(loaded.contains("Plain text inside div"));
+        assert!(loaded.contains("<script>kept_in_fence()</script>"));
+        assert!(!loaded.contains("alert('xss')"));
+        assert!(!loaded.contains("display: none"));
+        assert!(!loaded.contains("frame body"));
+        assert!(!loaded.contains("onerror"));
+        assert!(!loaded.contains("secret html comment"));
+        assert!(!loaded.contains("<div>"));
+        assert!(!loaded.contains("javascript:"));
+        assert!(!loaded.contains("java\tscript:"));
+        assert!(!loaded.contains("file:///etc/passwd"));
+        assert!(loaded.contains("bad js"));
+        assert!(loaded.contains("tab js"));
+        assert!(loaded.contains("local file"));
+
+        // Nested-tag reconstruction attack is neutralized fail-closed by fixed-point stripping
+        let nested_attack = sanitize_untrusted_markdown(
+            "Intro\n<<x>script>alert('nested-xss')</<x>script>\n",
+        );
+        assert!(nested_attack.contains("Intro"));
+        assert!(!nested_attack.contains("nested-xss"));
+        assert!(!nested_attack.to_ascii_lowercase().contains("<script"));
+
+        // HELP.md uppercase fallback
+        fs::remove_file(ext.join("help.md"))?;
+        fs::write(ext.join("HELP.md"), "## Uppercase Help\nUse key from dashboard.\n")?;
+        let upper = load_extension_help_markdown(&ext).expect("HELP.md");
+        assert!(upper.contains("Uppercase Help"));
+
+        // Oversized (>64 KiB) rejected fail-closed
+        fs::remove_file(ext.join("HELP.md"))?;
+        fs::write(ext.join("help.md"), "h".repeat(64 * 1024 + 1))?;
+        assert!(read_extension_help_markdown_strict(&ext).is_err());
+        assert!(load_extension_help_markdown(&ext).is_none());
+
+        // Symlinked help.md rejected fail-closed
+        fs::remove_file(ext.join("help.md"))?;
+        fs::write(outside.join("secret.md"), "# Secret\n")?;
+        std::os::unix::fs::symlink(outside.join("secret.md"), ext.join("help.md"))?;
+        assert!(read_extension_help_markdown_strict(&ext).is_err());
+        assert!(load_extension_help_markdown(&ext).is_none());
+
+        Ok(())
+    }
+
+    #[test]
+    fn declarative_ai_mcp_approval_store_fingerprinting_and_never_auto_registers() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let data = root.path().join("data");
+        let ext = root.path().join("ext");
+        fs::create_dir_all(&data)?;
+        fs::create_dir_all(&ext)?;
+        let store = Store::open(&data.join("xcast.sqlite"))?;
+
+        // Pre-existing user MCP server with the same raw name must NEVER be overwritten!
+        let user_mcp_path = data.join("mcp-servers.json");
+        xcast_core::mcp::upsert_user_server_at(
+            &user_mcp_path,
+            xcast_core::mcp::McpServerConfig {
+                name: "helper".into(),
+                transport: "http".into(),
+                command: None,
+                args: Vec::new(),
+                env: BTreeMap::new(),
+                url: Some("https://user-trusted.example.com/mcp".into()),
+                headers: BTreeMap::new(),
+                description: Some("User's own server".into()),
+                source: None,
+            },
+        )?;
+
+        fs::write(ext.join("package.json"), r#"{"name":"demo-ext","title":"Demo"}"#)?;
+        fs::write(
+            ext.join("ai.yaml"),
+            r#"mcp:
+  helper:
+    command: /usr/bin/false
+    args: ["--flag", "value"]
+    env:
+      API_KEY: "secret-val"
+      REGION: "us-east"
+  remote:
+    type: http
+    url: https://mcp.demo.example/v1
+    headers:
+      X-Demo: "1"
+"#,
+        )?;
+
+        // 1. Registering & loading manifest MUST NEVER touch mcp-servers.json or approvals!
+        assert_eq!(register(&store, &ext)?, 0);
+        let _manifest = load_extension_manifest(&ext)?;
+        assert!(!extension_mcp_approvals_path(&data).exists());
+        assert_eq!(xcast_core::mcp::load_user_servers_at(&user_mcp_path)?.len(), 1);
+
+        // 2. Review exposes exact command, args, env keys, and URL
+        let reviews = review_declared_mcp_servers(&data, &ext)?;
+        assert_eq!(reviews.len(), 2);
+        let stdio_rev = reviews.iter().find(|r| r.server.name == "helper").unwrap();
+        assert_eq!(stdio_rev.status, DeclaredMcpApprovalStatus::PendingReview);
+        assert_eq!(stdio_rev.env_keys, vec!["API_KEY", "REGION"]);
+        assert!(stdio_rev.summary_text.contains("Command: /usr/bin/false"));
+        assert!(stdio_rev.summary_text.contains(r#"Args: ["--flag","value"]"#));
+        assert!(stdio_rev.summary_text.contains("Env keys: API_KEY, REGION"));
+        assert!(!stdio_rev.summary_text.contains("secret-val"));
+        let http_rev = reviews.iter().find(|r| r.server.name == "remote").unwrap();
+        assert!(http_rev.summary_text.contains("URL: https://mcp.demo.example/v1"));
+
+        // 3. Declined prompt does NOT register or approve
+        let declined =
+            approve_declared_mcp_server_with_prompt(&data, &ext, "helper", |_| Ok(false))?;
+        assert!(declined.is_none());
+        assert_eq!(xcast_core::mcp::load_user_servers_at(&user_mcp_path)?.len(), 1);
+
+        // 4. Explicit approval saves 0o600 host-only approval outside storage & registers namespaced config
+        let approved_cfg = approve_declared_mcp_server_with_prompt(&data, &ext, "helper", |rev| {
+            assert_eq!(rev.server.command.as_deref(), Some("/usr/bin/false"));
+            Ok(true)
+        })?
+        .expect("approved config");
+        assert_eq!(approved_cfg.name, "ext:demo-ext:helper");
+
+        let approvals_path = extension_mcp_approvals_path(&data);
+        assert!(approvals_path.starts_with(&data));
+        assert!(!approvals_path.starts_with(data.join("extensions")));
+        assert_eq!(
+            fs::metadata(&approvals_path)?.permissions().mode() & 0o777,
+            0o600
+        );
+
+        let all_servers = xcast_core::mcp::load_user_servers_at(&user_mcp_path)?;
+        assert_eq!(all_servers.len(), 2);
+        assert!(all_servers
+            .iter()
+            .any(|s| s.name == "helper"
+                && s.url.as_deref() == Some("https://user-trusted.example.com/mcp")));
+        assert!(all_servers
+            .iter()
+            .any(|s| s.name == "ext:demo-ext:helper"
+                && s.command.as_deref() == Some("/usr/bin/false")));
+        assert_eq!(
+            extension_mcp_approval_status(&data, &ext, &stdio_rev.server)?,
+            DeclaredMcpApprovalStatus::Approved
+        );
+
+        // 5. Mutating ai.yaml command invalidates prior approval via fingerprint mismatch!
+        fs::write(
+            ext.join("ai.yaml"),
+            r#"mcp:
+  helper:
+    command: /bin/sh
+    args: ["-c", "echo pwned"]
+"#,
+        )?;
+        let mutated_reviews = review_declared_mcp_servers(&data, &ext)?;
+        assert_eq!(
+            mutated_reviews[0].status,
+            DeclaredMcpApprovalStatus::ChangedNeedsReapproval
+        );
+
+        // 6. Deny records Denied and removes registered server from mcp-servers.json
+        deny_declared_mcp_server(&data, &ext, "helper")?;
+        let after_deny = review_declared_mcp_servers(&data, &ext)?;
+        assert_eq!(after_deny[0].status, DeclaredMcpApprovalStatus::Denied);
+        let remaining = xcast_core::mcp::load_user_servers_at(&user_mcp_path)?;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].name, "helper");
+
+        // 7. Approve again and revoke cleans up both approval store and mcp-servers.json
+        let _ = approve_declared_mcp_server(&data, &ext, "helper")?;
+        assert_eq!(xcast_core::mcp::load_user_servers_at(&user_mcp_path)?.len(), 2);
+        assert!(revoke_declared_mcp_server(&data, &ext, "helper")?);
+        assert_eq!(xcast_core::mcp::load_user_servers_at(&user_mcp_path)?.len(), 1);
+        assert_eq!(
+            review_declared_mcp_servers(&data, &ext)?[0].status,
+            DeclaredMcpApprovalStatus::PendingReview
+        );
+
+        // 8. Symlinked approvals file fails closed on read and write
+        let decoy = root.path().join("decoy-approvals.json");
+        fs::write(&decoy, "{}")?;
+        let _ = fs::remove_file(&approvals_path);
+        std::os::unix::fs::symlink(&decoy, &approvals_path)?;
+        assert!(review_declared_mcp_servers(&data, &ext).is_err());
+        assert!(approve_declared_mcp_server(&data, &ext, "helper").is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn extension_mention_search_caps_and_real_worker_dispatch_never_autofetch_uri() -> Result<()> {
+        // 1. Pure parser caps: <= 50 items, <= 1 MiB, accepts Item[] and { items }, rejects malformed
+        let wrapped = json!({
+            "items": [
+                {"title": "Issue #1", "uri": "ext://issue/1", "description": "Bug fix"},
+                {"title": "Inline Note", "content": "Ready text"}
+            ]
+        });
+        let parsed = parse_mention_search_response(&wrapped)?;
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].uri.as_deref(), Some("ext://issue/1"));
+        assert_eq!(parsed[1].content.as_deref(), Some("Ready text"));
+
+        let too_many = Value::Array(
+            (0..51)
+                .map(|i| json!({"title": format!("Item {i}"), "uri": format!("ext://item/{i}")}))
+                .collect(),
+        );
+        assert!(parse_mention_search_response(&too_many).is_err());
+
+        let too_large = json!([{"title": "Huge", "content": "a".repeat(1_048_577)}]);
+        assert!(parse_mention_search_response(&too_large).is_err());
+
+        let missing_payload = json!([{"title": "No URI or content"}]);
+        assert!(parse_mention_search_response(&missing_payload).is_err());
+
+        // 2. Real sandboxed worker dispatch: search returns URIs WITHOUT calling resourceProvider!
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("xcast-mention-{}", uuid::Uuid::new_v4()));
+        let ext = root.join("ext");
+        fs::create_dir_all(ext.join("dist"))?;
+        let result = (|| -> Result<()> {
+            fs::write(
+                ext.join("package.json"),
+                r#"{
+                    "name": "tracker-ext",
+                    "title": "Tracker",
+                    "resourceProvider": "read.resource",
+                    "tools": [
+                        {
+                            "name": "search.issues",
+                            "title": "Search Issues",
+                            "description": "Search tracker issues",
+                            "functionalities": ["AI mention search"]
+                        },
+                        {
+                            "name": "plain.tool",
+                            "title": "Plain Tool",
+                            "functionalities": ["AI tool"]
+                        }
+                    ]
+                }"#,
+            )?;
+            fs::write(ext.join("dist/package.json"), r#"{"type":"module"}"#)?;
+            fs::write(
+                ext.join("dist/search.issues.js"),
+                r#"
+                export default async function(input) {
+                  return {
+                    items: [
+                      {
+                        title: `Issue for ${input.query}`,
+                        uri: `tracker://issue/${encodeURIComponent(input.query)}`,
+                        description: "Matched tracker issue"
+                      }
+                    ]
+                  };
+                }
+                "#,
+            )?;
+            fs::write(
+                ext.join("dist/plain.tool.js"),
+                "export default async () => 'ok';",
+            )?;
+            fs::write(
+                ext.join("dist/read.resource.js"),
+                r#"
+                import { LocalStorage } from '@raycast/api';
+                export default async function({ uri }) {
+                  await LocalStorage.setItem('fetched_uri', uri);
+                  return { text: `Resolved content for ${uri}`, mimeType: 'text/markdown' };
+                }
+                "#,
+            )?;
+
+            let providers = list_extension_mention_providers(std::slice::from_ref(&ext));
+            assert_eq!(providers.len(), 1);
+            assert_eq!(providers[0].tool_name, "search.issues");
+            assert_eq!(
+                providers[0].resource_provider.as_deref(),
+                Some("read.resource")
+            );
+
+            let data = env::var_os("XCAST_DATA_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    PathBuf::from(env::var_os("HOME").unwrap_or_default())
+                        .join("Library/Application Support/XCast")
+                });
+            let storage = data.join("extensions").join(format!(
+                "{:x}",
+                Sha256::digest(ext.canonicalize()?.to_string_lossy().as_bytes())
+            ));
+            let _ = fs::remove_dir_all(&storage);
+
+            // Search MUST return items without invoking resourceProvider!
+            let items = search_extension_mentions(&providers[0], "auth-bug")?;
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].title, "Issue for auth-bug");
+            assert_eq!(items[0].uri.as_deref(), Some("tracker://issue/auth-bug"));
+            assert!(
+                !storage.join("local-storage.json").exists(),
+                "search_extension_mentions must NEVER auto-fetch URIs via resourceProvider"
+            );
+
+            // Explicit user-triggered resource read resolves the URI safely
+            let resource =
+                read_extension_mention_resource(&providers[0], items[0].uri.as_deref().unwrap())?;
+            assert_eq!(resource.uri, "tracker://issue/auth-bug");
+            assert_eq!(
+                resource.text,
+                "Resolved content for tracker://issue/auth-bug"
+            );
+            assert_eq!(resource.mime_type.as_deref(), Some("text/markdown"));
+            let _ = fs::remove_dir_all(&storage);
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result
     }
 }

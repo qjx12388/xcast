@@ -753,16 +753,70 @@ pub fn parse_extension_manifest(
     source: GitHubExtensionRef,
     raw: &[u8],
 ) -> Result<CommunityExtensionPreview> {
+    parse_extension_manifest_with_ai(source, raw, None)
+}
+
+/// Parse a raw `package.json` manifest merged with an optional standalone
+/// `ai.yaml` / `ai.yml` / `ai.json5` file into a `CommunityExtensionPreview`
+/// without executing any extension code.
+pub fn parse_extension_manifest_with_ai(
+    source: GitHubExtensionRef,
+    raw: &[u8],
+    raw_ai: Option<(&str, &[u8])>,
+) -> Result<CommunityExtensionPreview> {
     ensure!(
         (raw.len() as u64) <= MAX_MANIFEST_BYTES,
         "Extension package.json exceeds 256 KiB limit"
     );
-    let manifest: Value =
+    let mut manifest: Value =
         serde_json::from_slice(raw).context("Extension package.json is not valid JSON")?;
     ensure!(
         manifest.is_object(),
         "Extension package.json must be a JSON object"
     );
+    if let Some((ai_filename, ai_bytes)) = raw_ai {
+        ensure!(
+            (ai_bytes.len() as u64) <= crate::extension::MAX_AI_CONFIG_BYTES,
+            "Extension {ai_filename} exceeds 256 KiB limit"
+        );
+        ensure!(
+            !ai_bytes.contains(&0),
+            "Extension {ai_filename} contains NUL byte"
+        );
+        let ai_text = std::str::from_utf8(ai_bytes)
+            .with_context(|| format!("Extension {ai_filename} must be valid UTF-8"))?;
+        let parsed_ai = if ai_filename.ends_with(".json5") {
+            crate::extension::parse_json5_value(
+                ai_text,
+                crate::extension::MAX_AI_CONFIG_BYTES as usize,
+            )?
+        } else {
+            crate::extension::parse_yaml_value(
+                ai_text,
+                crate::extension::MAX_AI_CONFIG_BYTES as usize,
+            )?
+        };
+        let ai_map = parsed_ai
+            .as_object()
+            .cloned()
+            .with_context(|| format!("Extension {ai_filename} root value must be an object"))?;
+        let pkg_obj = manifest.as_object_mut().expect("verified JSON object");
+        if let Some(existing) = pkg_obj.get("ai") {
+            ensure!(
+                existing.is_null() || existing.is_object(),
+                "Extension package.json 'ai' must be an object"
+            );
+        }
+        let mut merged = pkg_obj
+            .get("ai")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        for (k, v) in ai_map {
+            merged.insert(k, v);
+        }
+        pkg_obj.insert("ai".to_owned(), Value::Object(merged));
+    }
 
     let name = clean_manifest_str(&manifest["name"], 128);
     ensure!(!name.is_empty(), "Extension package.json is missing 'name'");
@@ -896,19 +950,13 @@ pub fn parse_extension_manifest(
 
     let has_ai = match manifest.get("ai") {
         None | Some(Value::Null) => false,
-        Some(Value::Object(ai_obj)) => {
-            if let Some(provider_val) = ai_obj.get("modelProvider").filter(|v| !v.is_null()) {
-                let provider = provider_val
-                    .as_str()
-                    .context("Extension package.json 'ai.modelProvider' must be a string")?;
-                ensure!(
-                    is_safe_entry_name(provider),
-                    "Invalid ai.modelProvider name '{provider}' in package.json"
-                );
-            }
+        Some(ai_val) => {
+            let ai_obj = ai_val
+                .as_object()
+                .context("Extension package.json 'ai' must be an object")?;
+            let _ = crate::extension::parse_extension_ai_config(ai_val, &name)?;
             !ai_obj.is_empty()
         }
-        Some(_) => bail!("Extension package.json 'ai' must be an object"),
     };
 
     ensure!(
@@ -948,7 +996,8 @@ pub fn parse_extension_manifest(
     })
 }
 
-/// Fetch and parse `package.json` (max 256 KiB) for a validated `GitHubExtensionRef`.
+/// Fetch and parse `package.json` (max 256 KiB) and optional `ai.yaml`/`ai.yml`/`ai.json5`
+/// for a validated `GitHubExtensionRef`.
 pub fn fetch_extension_preview(ext: &GitHubExtensionRef) -> Result<CommunityExtensionPreview> {
     let url = ext.raw_manifest_url();
     let client = github_http_client(HTTP_TIMEOUT)?;
@@ -956,7 +1005,214 @@ pub fn fetch_extension_preview(ext: &GitHubExtensionRef) -> Result<CommunityExte
         anyhow::anyhow!("Could not fetch extension manifest from GitHub ({err})")
     })?;
     let bytes = read_bounded_response(response, MAX_MANIFEST_BYTES)?;
-    parse_extension_manifest(ext.clone(), &bytes)
+    match parse_extension_manifest(ext.clone(), &bytes) {
+        Ok(preview) => Ok(preview),
+        Err(initial_err) => {
+            // Command-less extensions may declare their AI config in `ai.yaml`/`ai.yml`/`ai.json5`.
+            for filename in crate::extension::AI_CONFIG_FILENAMES {
+                let Ok(ai_url) = ext.raw_file_url(filename) else {
+                    continue;
+                };
+                let Ok(resp) = client.get(&ai_url).send() else {
+                    continue;
+                };
+                if resp.status() == reqwest::StatusCode::NOT_FOUND {
+                    continue;
+                }
+                let ai_bytes =
+                    read_bounded_response(resp, crate::extension::MAX_AI_CONFIG_BYTES)?;
+                return parse_extension_manifest_with_ai(
+                    ext.clone(),
+                    &bytes,
+                    Some((filename, &ai_bytes)),
+                );
+            }
+            Err(initial_err)
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CopiedCommunityAssets {
+    pub ai_config: Option<String>,
+    pub help_markdown: Option<String>,
+    pub skills: Vec<String>,
+}
+
+fn find_exact_root_filename(root: &Path, candidates: &[&str]) -> Result<Option<String>> {
+    let mut exact_entries = HashSet::new();
+    for entry in fs::read_dir(root).context("read extension directory")? {
+        let entry = entry?;
+        if let Some(name) = entry.file_name().to_str() {
+            exact_entries.insert(name.to_owned());
+        }
+    }
+    for candidate in candidates {
+        if exact_entries.contains(*candidate) {
+            return Ok(Some((*candidate).to_owned()));
+        }
+    }
+    Ok(None)
+}
+
+/// Safely copy `ai.yaml`/`ai.yml`/`ai.json5`, bundled `skills/<name>/SKILL.md`,
+/// and `help.md`/`HELP.md` from `src_root` into `dst_root`, rejecting symlinks,
+/// path traversal, oversized files, and invalid `SKILL.md` frontmatter.
+#[allow(dead_code)]
+pub fn copy_community_extension_assets(
+    src_root: &Path,
+    dst_root: &Path,
+) -> Result<CopiedCommunityAssets> {
+    let canonical_src = src_root
+        .canonicalize()
+        .context("canonicalize source extension directory")?;
+    fs::create_dir_all(dst_root).context("create destination extension directory")?;
+    let mut copied = CopiedCommunityAssets::default();
+
+    // 1. Optional ai.yaml / ai.yml / ai.json5 (<= 256 KiB, no symlinks, valid object).
+    if let Some(ai_filename) =
+        find_exact_root_filename(&canonical_src, crate::extension::AI_CONFIG_FILENAMES)?
+    {
+        let raw = crate::extension::read_bounded_no_symlink_file_in_dir(
+            &canonical_src,
+            Path::new(&ai_filename),
+            crate::extension::MAX_AI_CONFIG_BYTES,
+            &ai_filename,
+        )?
+        .with_context(|| format!("missing {ai_filename}"))?;
+        let parsed = if ai_filename.ends_with(".json5") {
+            crate::extension::parse_json5_value(
+                &raw,
+                crate::extension::MAX_AI_CONFIG_BYTES as usize,
+            )?
+        } else {
+            crate::extension::parse_yaml_value(
+                &raw,
+                crate::extension::MAX_AI_CONFIG_BYTES as usize,
+            )?
+        };
+        ensure!(
+            parsed.is_object(),
+            "{ai_filename} root value must be an object"
+        );
+        write_staged_file(dst_root, &ai_filename, raw.as_bytes())?;
+        copied.ai_config = Some(ai_filename);
+    }
+
+    // 2. Optional help.md / HELP.md (<= 64 KiB, no symlinks).
+    if let Some(help_filename) =
+        find_exact_root_filename(&canonical_src, crate::extension::HELP_MARKDOWN_FILENAMES)?
+    {
+        let raw = crate::extension::read_bounded_no_symlink_file_in_dir(
+            &canonical_src,
+            Path::new(&help_filename),
+            crate::extension::MAX_HELP_MARKDOWN_BYTES,
+            &help_filename,
+        )?
+        .with_context(|| format!("missing {help_filename}"))?;
+        write_staged_file(dst_root, &help_filename, raw.as_bytes())?;
+        copied.help_markdown = Some(help_filename);
+    }
+
+    // 3. Optional bundled skills/<name>/SKILL.md (<= 64 KiB, strict frontmatter, no symlinks).
+    let skills_root = canonical_src.join("skills");
+    match fs::symlink_metadata(&skills_root) {
+        Ok(meta) => {
+            ensure!(
+                !meta.file_type().is_symlink(),
+                "symlinks are rejected in community extension skills directory"
+            );
+            ensure!(
+                meta.file_type().is_dir(),
+                "extension skills entry must be a directory"
+            );
+            let mut entries: Vec<PathBuf> = fs::read_dir(&skills_root)
+                .context("read skills directory")?
+                .collect::<std::io::Result<Vec<_>>>()?
+                .into_iter()
+                .map(|e| e.path())
+                .collect();
+            entries.sort();
+            for entry_path in entries {
+                let entry_meta =
+                    fs::symlink_metadata(&entry_path).context("stat skill directory")?;
+                ensure!(
+                    !entry_meta.file_type().is_symlink(),
+                    "symlinks are rejected inside skills directory"
+                );
+                ensure!(
+                    entry_meta.file_type().is_dir(),
+                    "non-directory entry rejected inside skills/: {}",
+                    entry_path.display()
+                );
+                let dir_name = entry_path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .context("skill directory name must be valid UTF-8")?;
+                ensure!(
+                    crate::extension::is_valid_skill_name(dir_name),
+                    "invalid skill directory name '{dir_name}' (must match ^[a-z0-9-]+$, <= 64 chars)"
+                );
+                let rel_skill = format!("skills/{dir_name}/SKILL.md");
+                let raw = crate::extension::read_bounded_no_symlink_file_in_dir(
+                    &canonical_src,
+                    Path::new(&rel_skill),
+                    crate::extension::MAX_SKILL_MARKDOWN_BYTES,
+                    &rel_skill,
+                )?
+                .with_context(|| format!("missing {rel_skill}"))?;
+                let _ = crate::extension::parse_skill_md_strict(dir_name, &raw)?;
+                write_staged_file(dst_root, &rel_skill, raw.as_bytes())?;
+                copied.skills.push(dir_name.to_owned());
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err).context("stat extension skills directory"),
+    }
+
+    Ok(copied)
+}
+
+/// Strictly validate all staged AI config, bundled `SKILL.md` files, and
+/// `help.md`/`HELP.md` inside `staging_root` prior to installing.
+pub(crate) fn validate_staged_community_assets(staging_root: &Path) -> Result<CopiedCommunityAssets> {
+    let ai_config = crate::extension::load_optional_ai_config_file(staging_root)?
+        .map(|(filename, _)| filename);
+    let help_markdown = if crate::extension::read_extension_help_markdown_strict(staging_root)?
+        .is_some()
+    {
+        find_exact_root_filename(staging_root, crate::extension::HELP_MARKDOWN_FILENAMES)?
+    } else {
+        None
+    };
+    let skills = crate::extension::validate_extension_skills_in_dir(staging_root)?
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
+    Ok(CopiedCommunityAssets {
+        ai_config,
+        help_markdown,
+        skills,
+    })
+}
+
+fn file_size_limit_for_rel_path(rel_path: &str) -> Result<u64> {
+    if crate::extension::AI_CONFIG_FILENAMES.contains(&rel_path) {
+        return Ok(crate::extension::MAX_AI_CONFIG_BYTES);
+    }
+    if crate::extension::HELP_MARKDOWN_FILENAMES.contains(&rel_path) {
+        return Ok(crate::extension::MAX_HELP_MARKDOWN_BYTES);
+    }
+    let parts: Vec<&str> = rel_path.split('/').collect();
+    if parts.len() == 3 && parts[0] == "skills" && parts[2] == "SKILL.md" {
+        ensure!(
+            crate::extension::is_valid_skill_name(parts[1]),
+            "Invalid skill directory name '{}' in community extension",
+            parts[1]
+        );
+        return Ok(crate::extension::MAX_SKILL_MARKDOWN_BYTES);
+    }
+    Ok(MAX_SINGLE_FILE_BYTES)
 }
 
 fn ensure_no_symlinks_in_ancestors(root: &Path, target: &Path) -> Result<()> {
@@ -987,6 +1243,7 @@ fn ensure_no_symlinks_in_ancestors(root: &Path, target: &Path) -> Result<()> {
 fn write_staged_file(staging_root: &Path, rel_path: &str, bytes: &[u8]) -> Result<PathBuf> {
     let clean_rel = validate_safe_relative_path(rel_path)?;
     let target = staging_root.join(&clean_rel);
+    ensure_no_symlinks_in_ancestors(staging_root, &target)?;
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -1065,6 +1322,12 @@ fn download_extension_tree(
             let clean_rel = validate_safe_relative_path(&rel_path)?;
 
             if entry_type == "dir" {
+                if rel_dir.as_deref() == Some("skills") {
+                    ensure!(
+                        crate::extension::is_valid_skill_name(entry_name),
+                        "Invalid skill directory name '{entry_name}' in GitHub extension"
+                    );
+                }
                 queue.push((Some(rel_path), depth + 1));
             } else if entry_type == "file" {
                 ensure!(
@@ -1076,17 +1339,18 @@ fn download_extension_tree(
                     budget.files <= MAX_EXTENSION_FILES,
                     "Extension exceeds maximum file count ({MAX_EXTENSION_FILES})"
                 );
+                let max_file_bytes = file_size_limit_for_rel_path(&rel_path)?;
                 let declared_size = entry["size"].as_u64().unwrap_or(0);
                 ensure!(
-                    declared_size <= MAX_SINGLE_FILE_BYTES,
-                    "File '{rel_path}' exceeds 5 MiB limit"
+                    declared_size <= max_file_bytes,
+                    "File '{rel_path}' exceeds {max_file_bytes} byte limit"
                 );
                 let raw_url = ext.raw_file_url(&rel_path)?;
                 let file_resp = client
                     .get(&raw_url)
                     .send()
                     .with_context(|| format!("download '{rel_path}' from GitHub"))?;
-                let file_bytes = read_bounded_response(file_resp, MAX_SINGLE_FILE_BYTES)?;
+                let file_bytes = read_bounded_response(file_resp, max_file_bytes)?;
                 budget.bytes = budget
                     .bytes
                     .checked_add(file_bytes.len() as u64)
@@ -1607,10 +1871,21 @@ fn install_community_extension_at(
         let client = github_http_client(DOWNLOAD_TIMEOUT)?;
         download_extension_tree(&client, &preview.source, &staging)?;
 
-        // Re-verify downloaded package.json matches previewed manifest name and is valid.
+        // Re-verify downloaded package.json + optional ai.yaml/ai.yml/ai.json5 and
+        // strictly validate bundled skills & help.md before building or installing.
+        let staged_assets = validate_staged_community_assets(&staging)?;
         let downloaded_manifest = fs::read(staging.join("package.json"))?;
-        let verified_preview =
-            parse_extension_manifest(preview.source.clone(), &downloaded_manifest)?;
+        let staged_ai_bytes = match staged_assets.ai_config.as_deref() {
+            Some(filename) => Some((filename.to_owned(), fs::read(staging.join(filename))?)),
+            None => None,
+        };
+        let verified_preview = parse_extension_manifest_with_ai(
+            preview.source.clone(),
+            &downloaded_manifest,
+            staged_ai_bytes
+                .as_ref()
+                .map(|(name, bytes)| (name.as_str(), bytes.as_slice())),
+        )?;
         ensure!(
             verified_preview.name == preview.name,
             "Downloaded package.json name '{}' does not match previewed '{}'",
@@ -1619,6 +1894,8 @@ fn install_community_extension_at(
         );
 
         build_community_extension(&staging, &verified_preview)?;
+        // Re-verify staged assets after build to guard against unexpected changes.
+        let _ = validate_staged_community_assets(&staging)?;
 
         let receipt = CommunityInstallReceipt {
             source: preview.source.clone(),
@@ -2061,6 +2338,193 @@ mod tests {
                 PathBuf::from("/usr/bin"),
                 PathBuf::from("/bin"),
             ]
+        );
+    }
+
+    #[test]
+    fn parse_extension_manifest_with_ai_merges_yaml_json5_and_rejects_unsafe_configs() {
+        let source = parse_github_extension_url("https://github.com/acme/ai-ext").unwrap();
+        let pkg = br#"{"name":"ai-ext","title":"AI Ext"}"#;
+
+        let yaml = br#"
+instructions: |
+  Cite issue links.
+skills:
+  - name: triage-inbox
+    title: Triage Inbox
+mcp:
+  type: http
+  url: https://mcp.example.com/v1
+"#;
+        let preview =
+            parse_extension_manifest_with_ai(source.clone(), pkg, Some(("ai.yaml", yaml))).unwrap();
+        assert_eq!(preview.name, "ai-ext");
+        assert!(preview.commands.is_empty());
+
+        let json5 = br#"{
+          // json5 comment
+          instructions: 'Keep brief.',
+          mcp: { command: 'npx', args: ['-y', '@example/mcp'], },
+        }"#;
+        let preview_j5 =
+            parse_extension_manifest_with_ai(source.clone(), pkg, Some(("ai.json5", json5)))
+                .unwrap();
+        assert_eq!(preview_j5.name, "ai-ext");
+
+        // Oversized ai.yaml (> 256 KiB) rejected
+        let huge = vec![b'a'; (crate::extension::MAX_AI_CONFIG_BYTES as usize) + 1];
+        assert!(
+            parse_extension_manifest_with_ai(source.clone(), pkg, Some(("ai.yaml", &huge)))
+                .is_err()
+        );
+
+        // Forbidden env var in ai.mcp rejected
+        let bad_mcp = br#"
+mcp:
+  command: node
+  env:
+    DYLD_INSERT_LIBRARIES: /tmp/evil.dylib
+"#;
+        assert!(
+            parse_extension_manifest_with_ai(source.clone(), pkg, Some(("ai.yaml", bad_mcp)))
+                .is_err()
+        );
+
+        // Invalid skill name rejected
+        let bad_skill = b"skills:\n  - name: ../escape\n";
+        assert!(
+            parse_extension_manifest_with_ai(source, pkg, Some(("ai.yaml", bad_skill))).is_err()
+        );
+    }
+
+    #[test]
+    fn copy_community_extension_assets_copies_safely_and_rejects_symlinks_oversize_and_bad_skills() {
+        let root = tempfile::tempdir().unwrap();
+        let src = root.path().join("src");
+        let dst = root.path().join("dst");
+        let outside = root.path().join("outside");
+        fs::create_dir_all(src.join("skills/triage-inbox")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        fs::write(
+            src.join("package.json"),
+            r#"{"name":"community-demo","title":"Community Demo"}"#,
+        )
+        .unwrap();
+        fs::write(
+            src.join("ai.yaml"),
+            "instructions: |\n  Be helpful.\nskills:\n  - name: triage-inbox\n",
+        )
+        .unwrap();
+        fs::write(src.join("HELP.md"), "# Setup\nEnter your API token.\n").unwrap();
+        fs::write(
+            src.join("skills/triage-inbox/SKILL.md"),
+            "---\nname: triage-inbox\ndescription: Organize incoming alerts.\n---\n\nPrioritize P0 first.\n",
+        )
+        .unwrap();
+
+        let copied = copy_community_extension_assets(&src, &dst).unwrap();
+        assert_eq!(copied.ai_config.as_deref(), Some("ai.yaml"));
+        assert_eq!(copied.help_markdown.as_deref(), Some("HELP.md"));
+        assert_eq!(copied.skills, vec!["triage-inbox"]);
+        assert!(dst.join("ai.yaml").is_file());
+        assert!(dst.join("HELP.md").is_file());
+        assert!(dst.join("skills/triage-inbox/SKILL.md").is_file());
+
+        fs::copy(src.join("package.json"), dst.join("package.json")).unwrap();
+        let validated = validate_staged_community_assets(&dst).unwrap();
+        assert_eq!(validated, copied);
+
+        // Size caps by relative path
+        assert_eq!(
+            file_size_limit_for_rel_path("ai.yaml").unwrap(),
+            crate::extension::MAX_AI_CONFIG_BYTES
+        );
+        assert_eq!(
+            file_size_limit_for_rel_path("ai.json5").unwrap(),
+            crate::extension::MAX_AI_CONFIG_BYTES
+        );
+        assert_eq!(
+            file_size_limit_for_rel_path("help.md").unwrap(),
+            crate::extension::MAX_HELP_MARKDOWN_BYTES
+        );
+        assert_eq!(
+            file_size_limit_for_rel_path("HELP.md").unwrap(),
+            crate::extension::MAX_HELP_MARKDOWN_BYTES
+        );
+        assert_eq!(
+            file_size_limit_for_rel_path("skills/triage-inbox/SKILL.md").unwrap(),
+            crate::extension::MAX_SKILL_MARKDOWN_BYTES
+        );
+        assert!(file_size_limit_for_rel_path("skills/Bad_Name/SKILL.md").is_err());
+
+        // 1. Escaping symlink ai.yaml rejected
+        let bad_ai = root.path().join("bad-ai");
+        fs::create_dir_all(&bad_ai).unwrap();
+        fs::write(outside.join("leak.yaml"), "instructions: leaked\n").unwrap();
+        std::os::unix::fs::symlink(outside.join("leak.yaml"), bad_ai.join("ai.yaml")).unwrap();
+        assert!(copy_community_extension_assets(&bad_ai, &root.path().join("out-1")).is_err());
+
+        // 2. Oversized help.md (> 64 KiB) rejected
+        let bad_help = root.path().join("bad-help");
+        fs::create_dir_all(&bad_help).unwrap();
+        fs::write(bad_help.join("help.md"), "h".repeat(64 * 1024 + 1)).unwrap();
+        assert!(copy_community_extension_assets(&bad_help, &root.path().join("out-2")).is_err());
+
+        // 3. Symlinked help.md rejected
+        let sym_help = root.path().join("sym-help");
+        fs::create_dir_all(&sym_help).unwrap();
+        fs::write(outside.join("secret.md"), "# Secret").unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.md"), sym_help.join("help.md")).unwrap();
+        assert!(copy_community_extension_assets(&sym_help, &root.path().join("out-3")).is_err());
+
+        // 4. Symlinked SKILL.md rejected
+        let sym_skill = root.path().join("sym-skill");
+        fs::create_dir_all(sym_skill.join("skills/my-skill")).unwrap();
+        fs::write(
+            outside.join("SKILL.md"),
+            "---\nname: my-skill\ndescription: Leak\n---\nBody\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(
+            outside.join("SKILL.md"),
+            sym_skill.join("skills/my-skill/SKILL.md"),
+        )
+        .unwrap();
+        assert!(copy_community_extension_assets(&sym_skill, &root.path().join("out-4")).is_err());
+
+        // 5. Frontmatter name mismatch & oversized SKILL.md rejected
+        let bad_fm = root.path().join("bad-fm");
+        fs::create_dir_all(bad_fm.join("skills/dir-a")).unwrap();
+        fs::write(
+            bad_fm.join("skills/dir-a/SKILL.md"),
+            "---\nname: dir-b\ndescription: Mismatch\n---\nBody\n",
+        )
+        .unwrap();
+        assert!(copy_community_extension_assets(&bad_fm, &root.path().join("out-5")).is_err());
+
+        let big_skill = root.path().join("big-skill");
+        fs::create_dir_all(big_skill.join("skills/big-one")).unwrap();
+        fs::write(
+            big_skill.join("skills/big-one/SKILL.md"),
+            format!(
+                "---\nname: big-one\ndescription: Big\n---\n{}\n",
+                "x".repeat(64 * 1024 + 1)
+            ),
+        )
+        .unwrap();
+        assert!(copy_community_extension_assets(&big_skill, &root.path().join("out-6")).is_err());
+
+        // 6. Pre-existing destination symlink `dst/skills -> outside` MUST be rejected BEFORE creating subdirs!
+        let trapped_dst = root.path().join("trapped-dst");
+        let victim_outside = root.path().join("victim-outside");
+        fs::create_dir_all(&trapped_dst).unwrap();
+        fs::create_dir_all(&victim_outside).unwrap();
+        std::os::unix::fs::symlink(&victim_outside, trapped_dst.join("skills")).unwrap();
+        assert!(copy_community_extension_assets(&src, &trapped_dst).is_err());
+        assert!(
+            !victim_outside.join("triage-inbox").exists(),
+            "write_staged_file must never create subdirectories through a pre-existing symlink"
         );
     }
 }
