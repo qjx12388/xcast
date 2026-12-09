@@ -832,6 +832,22 @@ async fn require_audit_role(
     Ok((account, role))
 }
 
+fn prepare_policy_for_save(
+    team: Uuid,
+    mut policy: EnterprisePolicy,
+) -> Result<EnterprisePolicy, ApiError> {
+    if policy.org_id.is_empty() {
+        policy.org_id = team.to_string();
+    }
+    policy
+        .validate()
+        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid enterprise policy"))?;
+    policy.blocked_websites =
+        xcast_core::enterprise_policy::normalize_blocked_websites(&policy.blocked_websites)
+            .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid enterprise policy"))?;
+    Ok(policy)
+}
+
 pub async fn get_policy(
     State(state): State<AppState>,
     PeerIp(peer): PeerIp,
@@ -848,12 +864,16 @@ pub async fn get_policy(
     .await
     .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
     Ok(Json(match row {
-        Some(r) => json!({
-            "team_id": team,
-            "version": r.get::<i64, _>("version"),
-            "updated_at": r.get::<String, _>("updated_at"),
-            "policy": r.get::<Value, _>("policy"),
-        }),
+        Some(r) => {
+            let pol: EnterprisePolicy = serde_json::from_value(r.get::<Value, _>("policy"))
+                .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "invalid enterprise policy"))?;
+            json!({
+                "team_id": team,
+                "version": r.get::<i64, _>("version"),
+                "updated_at": r.get::<String, _>("updated_at"),
+                "policy": pol,
+            })
+        }
         None => {
             let def = EnterprisePolicy {
                 org_id: team.to_string(),
@@ -874,15 +894,10 @@ pub async fn put_policy(
     PeerIp(peer): PeerIp,
     headers: HeaderMap,
     Path(team): Path<Uuid>,
-    Json(mut policy): Json<EnterprisePolicy>,
+    Json(policy): Json<EnterprisePolicy>,
 ) -> Result<Json<Value>, ApiError> {
     let (actor, _) = require_policy_role(&state, &headers, peer, team).await?;
-    if policy.org_id.is_empty() {
-        policy.org_id = team.to_string();
-    }
-    policy
-        .validate()
-        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid enterprise policy"))?;
+    let policy = prepare_policy_for_save(team, policy)?;
     let val = serde_json::to_value(&policy)
         .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid policy JSON"))?;
     let ip_str = extract_client_ip(&headers, peer).map(|ip| ip.to_string());
@@ -4057,6 +4072,72 @@ mod tests {
         assert_eq!(
             resolve_import_metadata_overrides(&omit_body, None),
             (false, "member".into(), None, None)
+        );
+    }
+
+    #[test]
+    fn enterprise_policy_blocked_websites_validation_normalization_and_merge() {
+        let team = Uuid::new_v4();
+        let saved = prepare_policy_for_save(
+            team,
+            EnterprisePolicy {
+                blocked_websites: vec![
+                    "https://Portal.Bank.com/login".into(),
+                    "*.chase.com".into(),
+                    "CHASE.COM.".into(),
+                ],
+                ..Default::default()
+            },
+        )
+        .ok()
+        .expect("valid enterprise policy should succeed");
+        assert_eq!(saved.org_id, team.to_string());
+        assert_eq!(
+            saved.blocked_websites,
+            vec!["portal.bank.com", "chase.com"]
+        );
+
+        let bad = prepare_policy_for_save(
+            team,
+            EnterprisePolicy {
+                blocked_websites: vec!["*".into()],
+                ..Default::default()
+            },
+        );
+        assert_eq!(bad.err().expect("wildcard must fail").0, StatusCode::BAD_REQUEST);
+
+        let bad_scheme = prepare_policy_for_save(
+            team,
+            EnterprisePolicy {
+                blocked_websites: vec!["javascript:alert(1)".into()],
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            bad_scheme.err().expect("bad scheme must fail").0,
+            StatusCode::BAD_REQUEST
+        );
+
+        // Legacy persisted policy JSON without blocked_websites defaults cleanly to []
+        let legacy: EnterprisePolicy = serde_json::from_value(json!({
+            "schema_version": 1,
+            "org_id": team.to_string(),
+            "sync_allowed": true
+        }))
+        .unwrap();
+        assert!(legacy.blocked_websites.is_empty());
+
+        let merged = EnterprisePolicy::merge_all(&[
+            saved,
+            EnterprisePolicy {
+                org_id: "other-org".into(),
+                blocked_websites: vec!["mail.google.com".into()],
+                ..Default::default()
+            },
+        ]);
+        assert_eq!(
+            merged.blocked_websites,
+            vec!["portal.bank.com", "chase.com", "mail.google.com"]
         );
     }
 }

@@ -398,6 +398,44 @@ fn validate_command_interval(command: &Value) -> Result<()> {
     Ok(())
 }
 
+fn is_valid_entry_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !name.contains("..")
+        && !name.contains('/')
+        && !name.contains('\\')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+fn validate_named_entries(value: Option<&Value>, label: &str) -> Result<usize> {
+    let Some(value) = value else {
+        return Ok(0);
+    };
+    if value.is_null() {
+        return Ok(0);
+    }
+    let items = value
+        .as_array()
+        .with_context(|| format!("{label} must be an array"))?;
+    let mut seen = HashSet::new();
+    for item in items {
+        let name = item["name"]
+            .as_str()
+            .with_context(|| format!("{label} item name required"))?;
+        if !is_valid_entry_name(name) {
+            bail!("invalid {label} name: {name}");
+        }
+        if !seen.insert(name) {
+            bail!("duplicate {label} name: {name}");
+        }
+    }
+    Ok(items.len())
+}
+
 pub fn register(store: &Store, directory: &Path) -> Result<usize> {
     let directory = directory.canonicalize().context("extension directory")?;
     let manifest: Value = serde_json::from_slice(&fs::read(directory.join("package.json"))?)?;
@@ -410,9 +448,44 @@ pub fn register(store: &Store, directory: &Path) -> Result<usize> {
     if name.is_empty() {
         bail!("extension name required");
     }
-    let commands = manifest["commands"]
-        .as_array()
-        .context("extension commands required")?;
+    // Tolerate manifest.widgets without failing manifest loading.
+    let _ = manifest.get("widgets");
+    validate_named_entries(manifest.get("preferences"), "preference")?;
+    let tool_count = validate_named_entries(manifest.get("tools"), "tool")?;
+    let has_resource_provider = match manifest.get("resourceProvider") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(provider)) => {
+            if !is_valid_entry_name(provider) {
+                bail!("invalid resourceProvider name: {provider}");
+            }
+            true
+        }
+        Some(_) => bail!("resourceProvider must be a string"),
+    };
+    let has_ai = match manifest.get("ai") {
+        None | Some(Value::Null) => false,
+        Some(Value::Object(ai_obj)) => {
+            if let Some(provider) = ai_obj.get("modelProvider") {
+                if !provider.is_null() {
+                    let provider = provider
+                        .as_str()
+                        .context("ai.modelProvider must be a string")?;
+                    if !is_valid_entry_name(provider) {
+                        bail!("invalid ai.modelProvider name: {provider}");
+                    }
+                }
+            }
+            !ai_obj.is_empty()
+        }
+        Some(_) => bail!("manifest ai must be an object"),
+    };
+    let empty_commands = Vec::new();
+    let commands = match manifest.get("commands") {
+        None | Some(Value::Null) => &empty_commands,
+        Some(value) => value
+            .as_array()
+            .context("extension commands must be an array")?,
+    };
     let prefix = format!(
         "extension:{:x}:",
         Sha256::digest(directory.to_string_lossy().as_bytes())
@@ -425,13 +498,11 @@ pub fn register(store: &Store, directory: &Path) -> Result<usize> {
         }
         validate_command_interval(item)?;
         let command = item["name"].as_str().context("command name required")?;
-        if command.is_empty()
-            || !command
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        {
+        if !is_valid_entry_name(command) {
             bail!("invalid command name: {command}");
         }
+        validate_named_entries(item.get("preferences"), "command preference")?;
+        validate_named_entries(item.get("arguments"), "command argument")?;
         if !names.insert(command) {
             bail!("duplicate command name: {command}");
         }
@@ -456,7 +527,7 @@ pub fn register(store: &Store, directory: &Path) -> Result<usize> {
             target,
         });
     }
-    if entries.is_empty() {
+    if entries.is_empty() && tool_count == 0 && !has_resource_provider && !has_ai {
         bail!("extension has no supported commands");
     }
     store.replace_extension_entries(&prefix, &entries)?;
@@ -473,6 +544,9 @@ pub fn run_with_launch(directory: &Path, command: &str, launch: Value) -> Result
 }
 
 pub fn run_tool_value(directory: &Path, tool: &str, input: Value) -> Result<Value> {
+    if !is_valid_entry_name(tool) {
+        bail!("invalid tool name: {tool}");
+    }
     let (tx, rx) = mpsc::channel();
     run_inner(
         directory,
@@ -1112,7 +1186,10 @@ fn run_inner(
                     if message["method"] == "http_fetch" {
                         let call_id = message["call_id"].clone();
                         let streaming = message["payload"]["stream"] == true;
-                        let request = match http_requests.start(&message["payload"]) {
+                        let allow_private = crate::extension_http::env_allows_private_network();
+                        let request = match http_requests
+                            .start_with_private_network(&message["payload"], allow_private)
+                        {
                             Ok(request) => request,
                             Err(error) => {
                                 writeln!(
@@ -1268,6 +1345,7 @@ fn run_inner(
                             &directory,
                             command,
                             &storage,
+                            &data,
                         )
                     } {
                         Ok(value) => {
@@ -1492,11 +1570,7 @@ fn launch_command(
     dispatch: bool,
 ) -> Result<Value> {
     let name = payload["name"].as_str().context("command name required")?;
-    if name.is_empty()
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    {
+    if !is_valid_entry_name(name) {
         bail!("invalid command name");
     }
     let mode = payload["type"].as_str().context("launch type required")?;
@@ -1829,7 +1903,7 @@ fn edit_preferences(
         let name = declaration["name"]
             .as_str()
             .context("preference name required")?;
-        if name.is_empty() || name.len() > 128 {
+        if !is_valid_entry_name(name) {
             bail!("invalid preference name");
         }
         let title = declaration["title"].as_str().unwrap_or(name);
@@ -2507,12 +2581,308 @@ fn open_requires_approval(payload: &Value) -> Result<bool> {
     }))
 }
 
+const BROWSER_CONSENT_MAX_BYTES: u64 = 256 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BrowserConsentPromptOutcome {
+    Allow { remember: bool },
+    Deny { remember: bool },
+    Headless,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct BrowserConsentEntry {
+    name: String,
+    allowed: bool,
+    updated_at_unix: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct BrowserConsentStore {
+    version: u32,
+    #[serde(default)]
+    extensions: std::collections::BTreeMap<String, BrowserConsentEntry>,
+}
+
+fn browser_consent_store_path(data: &Path) -> PathBuf {
+    // Stored strictly in host-only `data` (never inside worker-writable `storage`)
+    // so untrusted extensions cannot forge or tamper with consent decisions.
+    data.join("browser-extension-consent.json")
+}
+
+fn extension_identity_key(directory: &Path) -> Result<String> {
+    let canonical = directory.canonicalize().context("extension directory")?;
+    Ok(format!(
+        "{:x}",
+        Sha256::digest(canonical.to_string_lossy().as_bytes())
+    ))
+}
+
+fn extension_display_name(directory: &Path) -> String {
+    fs::read(directory.join("package.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+        .and_then(|manifest| {
+            manifest["title"]
+                .as_str()
+                .or_else(|| manifest["name"].as_str())
+                .map(str::to_owned)
+        })
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| {
+            directory
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Unknown".to_owned())
+        })
+}
+
+fn read_browser_consent_store(data: &Path) -> Result<BrowserConsentStore> {
+    let path = browser_consent_store_path(data);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                bail!("invalid browser consent file");
+            }
+            if meta.len() > BROWSER_CONSENT_MAX_BYTES {
+                bail!("browser consent file exceeds 256 KiB limit");
+            }
+            let bytes = fs::read(&path)?;
+            if bytes.len() as u64 > BROWSER_CONSENT_MAX_BYTES {
+                bail!("browser consent file exceeds 256 KiB limit");
+            }
+            serde_json::from_slice(&bytes).context("invalid browser consent JSON")
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(BrowserConsentStore {
+            version: 1,
+            extensions: std::collections::BTreeMap::new(),
+        }),
+        Err(err) => Err(err.into()),
+    }
+}
+
+fn write_browser_consent_store(data: &Path, store: &BrowserConsentStore) -> Result<()> {
+    use std::fs::OpenOptions;
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::create_dir_all(data)?;
+    let path = browser_consent_store_path(data);
+    if let Ok(meta) = fs::symlink_metadata(&path) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            bail!("refusing to overwrite non-regular browser consent file");
+        }
+    }
+    let bytes = serde_json::to_vec_pretty(store)?;
+    if bytes.len() as u64 > BROWSER_CONSENT_MAX_BYTES {
+        bail!("browser consent file exceeds 256 KiB limit");
+    }
+    let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| -> Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        fs::rename(&temporary, &path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn browser_extension_consent(data: &Path, directory: &Path) -> Result<Option<bool>> {
+    let key = extension_identity_key(directory)?;
+    let store = read_browser_consent_store(data)?;
+    Ok(store.extensions.get(&key).map(|entry| entry.allowed))
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn set_browser_extension_consent(data: &Path, directory: &Path, allowed: bool) -> Result<()> {
+    let key = extension_identity_key(directory)?;
+    let mut store = read_browser_consent_store(data)?;
+    store.version = 1;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    store.extensions.insert(
+        key,
+        BrowserConsentEntry {
+            name: extension_display_name(directory),
+            allowed,
+            updated_at_unix: now,
+        },
+    );
+    write_browser_consent_store(data, &store)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn clear_browser_extension_consent(data: &Path, directory: &Path) -> Result<()> {
+    let key = extension_identity_key(directory)?;
+    let mut store = read_browser_consent_store(data)?;
+    if store.extensions.remove(&key).is_some() {
+        write_browser_consent_store(data, &store)?;
+    }
+    Ok(())
+}
+
+fn is_headless_session() -> bool {
+    cfg!(test)
+        || env::var("XCAST_HEADLESS").ok().as_deref() == Some("1")
+        || env::var("CI")
+            .ok()
+            .is_some_and(|val| !val.is_empty() && val != "0")
+}
+
+fn prompt_browser_extension_consent(
+    ext_name: &str,
+    directory: &Path,
+    operation: &str,
+) -> Result<BrowserConsentPromptOutcome> {
+    if is_headless_session() {
+        return Ok(BrowserConsentPromptOutcome::Headless);
+    }
+    let scope_desc = if operation == "browser_get_tabs" {
+        crate::i18n::text("read your list of open browser tabs")
+    } else {
+        crate::i18n::text("read content from your active or specified browser tab")
+    };
+    let title = crate::i18n::text("Allow Browser Extension Access?");
+    let message = crate::i18n::text(&format!(
+        "Extension \"{ext_name}\" ({}) wants to {scope_desc}.\nBlocked websites remain protected and are never shared.\nCheck \"Do not show this message again\" to remember this decision for this extension.",
+        directory.display()
+    ));
+    let output = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(include_str!("alert.applescript"))
+        .args([
+            title.as_str(),
+            message.as_str(),
+            &crate::i18n::text("Allow"),
+            &crate::i18n::text("Deny"),
+            "true",
+            "default",
+            "cancel",
+            "",
+        ])
+        .output();
+    let Ok(output) = output else {
+        return Ok(BrowserConsentPromptOutcome::Headless);
+    };
+    if !output.status.success() {
+        if String::from_utf8_lossy(&output.stderr).contains("(-128)") {
+            return Ok(BrowserConsentPromptOutcome::Deny { remember: false });
+        }
+        return Ok(BrowserConsentPromptOutcome::Headless);
+    }
+    let answer = String::from_utf8(output.stdout)?;
+    let Some((choice, checked)) = answer.trim().split_once(',') else {
+        return Ok(BrowserConsentPromptOutcome::Headless);
+    };
+    let remember = checked == "true";
+    match choice {
+        "true" => Ok(BrowserConsentPromptOutcome::Allow { remember }),
+        "false" => Ok(BrowserConsentPromptOutcome::Deny { remember }),
+        _ => Ok(BrowserConsentPromptOutcome::Headless),
+    }
+}
+
+fn ensure_browser_extension_consent_with<F>(
+    data: &Path,
+    directory: &Path,
+    operation: &str,
+    prompt: F,
+) -> Result<()>
+where
+    F: FnOnce(&str, &Path, &str) -> Result<BrowserConsentPromptOutcome>,
+{
+    let canonical = directory.canonicalize().context("extension directory")?;
+    let ext_name = extension_display_name(&canonical);
+    if let Some(decision) = browser_extension_consent(data, &canonical)? {
+        if decision {
+            return Ok(());
+        }
+        bail!("Browser access was denied for extension '{ext_name}'");
+    }
+    match prompt(&ext_name, &canonical, operation)? {
+        BrowserConsentPromptOutcome::Allow { remember } => {
+            crate::extension_safety::check_archive(&canonical)?;
+            if remember {
+                set_browser_extension_consent(data, &canonical, true)?;
+            }
+            Ok(())
+        }
+        BrowserConsentPromptOutcome::Deny { remember } => {
+            if remember {
+                set_browser_extension_consent(data, &canonical, false)?;
+            }
+            bail!("Browser access was denied for extension '{ext_name}'");
+        }
+        BrowserConsentPromptOutcome::Headless => {
+            bail!(
+                "Browser access for extension '{ext_name}' requires explicit user consent (headless session denied)"
+            );
+        }
+    }
+}
+
+fn extension_browser_call(
+    data: &Path,
+    directory: &Path,
+    method: &str,
+    payload: &Value,
+) -> Result<Value> {
+    extension_browser_call_with(data, directory, method, payload, prompt_browser_extension_consent)
+}
+
+fn extension_browser_call_with<F>(
+    data: &Path,
+    directory: &Path,
+    method: &str,
+    payload: &Value,
+    prompt: F,
+) -> Result<Value>
+where
+    F: FnOnce(&str, &Path, &str) -> Result<BrowserConsentPromptOutcome>,
+{
+    ensure_browser_extension_consent_with(data, directory, method, prompt)?;
+    let blocked = browser_bridge::effective_blocked_websites()?;
+    match method {
+        "browser_get_tabs" => {
+            let result = browser_bridge::request("get_tabs", &Value::Null)?;
+            if blocked.is_empty() {
+                return Ok(result);
+            }
+            let tabs = result
+                .as_array()
+                .context("expected array from browser get_tabs")?;
+            let filtered: Vec<Value> = tabs
+                .iter()
+                .filter(|tab| {
+                    tab.get("url").and_then(Value::as_str).is_some_and(|url| {
+                        !xcast_core::enterprise_policy::url_matches_blocked_websites(url, &blocked)
+                    })
+                })
+                .cloned()
+                .collect();
+            Ok(Value::Array(filtered))
+        }
+        "browser_get_content" => browser_bridge::request("get_content", payload),
+        _ => bail!("unsupported browser extension method"),
+    }
+}
+
 fn host_call(
     message: &Value,
     selected_text: Option<&str>,
     directory: &Path,
     command: &str,
     storage: &Path,
+    data: &Path,
 ) -> Result<Value> {
     let payload = &message["payload"];
     match message["method"].as_str() {
@@ -2580,8 +2950,12 @@ fn host_call(
                 .to_owned(),
         )),
         Some("window_get_active") => window_management_request("active", payload),
-        Some("browser_get_tabs") => browser_bridge::request("get_tabs", &Value::Null),
-        Some("browser_get_content") => browser_bridge::request("get_content", payload),
+        Some("browser_get_tabs") => {
+            extension_browser_call(data, directory, "browser_get_tabs", &Value::Null)
+        }
+        Some("browser_get_content") => {
+            extension_browser_call(data, directory, "browser_get_content", payload)
+        }
         Some("window_get_windows") => window_management_request("windows", payload),
         Some("window_get_desktops") => window_management_request("desktops", payload),
         Some("window_set_bounds") => window_management_request("set", payload),
@@ -4423,12 +4797,20 @@ mod tests {
                 Some("selected words"),
                 Path::new("/"),
                 "test",
-                Path::new("/")
+                Path::new("/"),
+                Path::new("/"),
             )?,
             "selected words"
         );
         assert!(
-            host_call(&request, None, Path::new("/"), "test", Path::new("/"))
+            host_call(
+                &request,
+                None,
+                Path::new("/"),
+                "test",
+                Path::new("/"),
+                Path::new("/"),
+            )
                 .unwrap_err()
                 .to_string()
                 .contains("no text was selected")
@@ -5370,5 +5752,278 @@ mod tests {
         let _ = fs::remove_dir_all(root);
         let _ = fs::remove_file(secret);
         result
+    }
+
+    #[test]
+    fn manifest_allows_commandless_tools_resource_ai_dotted_names_and_widgets() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("xcast-manifest-compat-{}", uuid::Uuid::new_v4()));
+        let ext = root.join("ext");
+        fs::create_dir_all(ext.join("dist"))?;
+        let result = (|| -> Result<()> {
+            let store = Store::open(&root.join("entries.sqlite"))?;
+
+            // 1. Command-less extensions are allowed when tools, resourceProvider, or ai is declared
+            for manifest in [
+                r#"{"name":"tools-only","tools":[{"name":"lookup.item","title":"Lookup"}]}"#,
+                r#"{"name":"tools-empty-cmds","commands":[],"tools":[{"name":"search.docs"}]}"#,
+                r#"{"name":"resource-only","resourceProvider":"docs.provider"}"#,
+                r#"{"name":"ai-only","commands":[],"ai":{"instructions":"Be concise","modelProvider":"models.v1"}}"#,
+            ] {
+                fs::write(ext.join("package.json"), manifest)?;
+                assert_eq!(register(&store, &ext)?, 0, "manifest should register: {manifest}");
+            }
+
+            // Command-less extension with no tools, resourceProvider, or ai still fails
+            for empty_manifest in [
+                r#"{"name":"empty"}"#,
+                r#"{"name":"empty-arr","commands":[]}"#,
+                r#"{"name":"empty-tools","commands":[],"tools":[]}"#,
+                r#"{"name":"empty-ai","commands":[],"ai":{}}"#,
+            ] {
+                fs::write(ext.join("package.json"), empty_manifest)?;
+                assert!(register(&store, &ext).is_err(), "manifest should fail: {empty_manifest}");
+            }
+
+            // 2. Dotted entry names + manifest.widgets succeed
+            fs::write(ext.join("dist/search.v2.js"), "export default async () => {};")?;
+            fs::write(
+                ext.join("package.json"),
+                r#"{
+                    "name":"dotted-ext",
+                    "preferences":[{"name":"api.endpoint","type":"textfield"}],
+                    "tools":[{"name":"fetch.record"}],
+                    "widgets":[{"name":"clock","title":"Clock"}],
+                    "commands":[{
+                        "name":"search.v2",
+                        "title":"Search V2",
+                        "mode":"no-view",
+                        "preferences":[{"name":"page.size","type":"textfield"}],
+                        "arguments":[{"name":"filter.mode","type":"text"}]
+                    }]
+                }"#,
+            )?;
+            assert_eq!(register(&store, &ext)?, 1);
+
+            // Dotted command name also accepted by launch_command
+            let (tx, _rx) = mpsc::channel();
+            assert_eq!(
+                launch_command(
+                    &json!({"name":"search.v2","type":"userInitiated","arguments":{"filter.mode":"all"},"context":{}}),
+                    &ext,
+                    Some(&tx),
+                    false,
+                )?,
+                Value::Null
+            );
+
+            // 3. Traversal / unsafe names strictly rejected across all entry name positions
+            for bad in ["..", "../escape", "a..b", "a/b", "a\\b", ".", ".hidden", "trailing."] {
+                assert!(!is_valid_entry_name(bad), "expected rejected: {bad}");
+                assert!(run_tool_value(&ext, bad, json!({})).is_err());
+                fs::write(
+                    ext.join("package.json"),
+                    serde_json::to_string(&json!({
+                        "name": "bad-cmd",
+                        "commands": [{"name": bad, "mode": "no-view"}]
+                    }))?,
+                )?;
+                assert!(register(&store, &ext).is_err(), "command must reject {bad}");
+
+                fs::write(
+                    ext.join("package.json"),
+                    serde_json::to_string(&json!({
+                        "name": "bad-tool",
+                        "tools": [{"name": bad}]
+                    }))?,
+                )?;
+                assert!(register(&store, &ext).is_err(), "tool must reject {bad}");
+
+                fs::write(
+                    ext.join("package.json"),
+                    serde_json::to_string(&json!({
+                        "name": "bad-pref",
+                        "preferences": [{"name": bad, "type": "textfield"}],
+                        "commands": [{"name": "search.v2", "mode": "no-view"}]
+                    }))?,
+                )?;
+                assert!(register(&store, &ext).is_err(), "preference must reject {bad}");
+
+                fs::write(
+                    ext.join("package.json"),
+                    serde_json::to_string(&json!({
+                        "name": "bad-arg",
+                        "commands": [{
+                            "name": "search.v2",
+                            "mode": "no-view",
+                            "arguments": [{"name": bad, "type": "text"}]
+                        }]
+                    }))?,
+                )?;
+                assert!(register(&store, &ext).is_err(), "argument must reject {bad}");
+            }
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result
+    }
+
+    #[test]
+    fn browser_consent_fails_closed_headless_persists_per_extension_and_blocks_sites() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let managed = xcast_core::enterprise_policy::ManagedPolicyEnvelope {
+            source: xcast_core::enterprise_policy::PolicySource::Mdm,
+            fetched_at_unix: xcast_core::enterprise_policy::unix_now(),
+            policy: xcast_core::enterprise_policy::EnterprisePolicy {
+                org_id: "acme".into(),
+                blocked_websites: vec!["bank.example.com".into()],
+                ..Default::default()
+            },
+        };
+        let bridge_scope = browser_bridge::TestBridgeScope::new(Some(managed));
+        let data = bridge_scope.data_dir().to_path_buf();
+        browser_bridge::set_personal_blocked_websites(&["private.mail.test".into()])?;
+
+        let ext_a = data.join("ext-a");
+        let ext_b = data.join("ext-b");
+        fs::create_dir_all(&ext_a)?;
+        fs::create_dir_all(&ext_b)?;
+        fs::write(ext_a.join("package.json"), r#"{"name":"ext-a","title":"Ext A"}"#)?;
+        fs::write(ext_b.join("package.json"), r#"{"name":"ext-b","title":"Ext B"}"#)?;
+
+        // 1. Default headless call without prior consent MUST fail closed (never connects to bridge)
+        let err = extension_browser_call(&data, &ext_a, "browser_get_tabs", &Value::Null)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("consent"), "expected consent denial: {err}");
+
+        // 2. Interactive denial with remember=true persists denial and skips re-prompting
+        let mut prompt_calls = 0usize;
+        let denied = extension_browser_call_with(
+            &data,
+            &ext_a,
+            "browser_get_tabs",
+            &Value::Null,
+            |_, _, _| {
+                prompt_calls += 1;
+                Ok(BrowserConsentPromptOutcome::Deny { remember: true })
+            },
+        );
+        assert!(denied.is_err());
+        assert_eq!(prompt_calls, 1);
+        assert_eq!(browser_extension_consent(&data, &ext_a)?, Some(false));
+        assert_eq!(browser_extension_consent(&data, &ext_b)?, None);
+
+        let denied_again = extension_browser_call_with(
+            &data,
+            &ext_a,
+            "browser_get_tabs",
+            &Value::Null,
+            |_, _, _| {
+                prompt_calls += 1;
+                Ok(BrowserConsentPromptOutcome::Allow { remember: true })
+            },
+        );
+        assert!(denied_again.is_err());
+        assert_eq!(prompt_calls, 1, "cached denial must not re-prompt");
+
+        // Consent file lives in host-only data dir with 0o600 permissions
+        let consent_path = browser_consent_store_path(&data);
+        assert_eq!(fs::metadata(&consent_path)?.permissions().mode() & 0o777, 0o600);
+
+        // 3. Clear and grant consent for ext-a; ext-b remains unconsented
+        clear_browser_extension_consent(&data, &ext_a)?;
+        let (mut peer, handle) = browser_bridge::install_test_client_for_extension_tests("Chrome");
+        let mut reader = BufReader::new(peer.try_clone()?);
+
+        // Grant ext-a and fetch tabs: blocked sites + subdomains must never be returned
+        let data_for_tabs = data.clone();
+        let ext_a_for_tabs = ext_a.clone();
+        let tabs_thread = thread::spawn(move || {
+            extension_browser_call_with(
+                &data_for_tabs,
+                &ext_a_for_tabs,
+                "browser_get_tabs",
+                &Value::Null,
+                |_, _, _| Ok(BrowserConsentPromptOutcome::Allow { remember: true }),
+            )
+        });
+        let mut line = String::new();
+        reader.read_line(&mut line)?;
+        let sent: Value = serde_json::from_str(&line)?;
+        assert_eq!(sent["method"], "get_tabs");
+        writeln!(
+            peer,
+            "{}",
+            json!({
+                "id": sent["id"],
+                "ok": true,
+                "value": [
+                    {"id": 1, "url": "https://docs.example.org/"},
+                    {"id": 2, "url": "https://login.bank.example.com/"},
+                    {"id": 3, "url": "https://private.mail.test/inbox"},
+                    {"id": 4, "url": "https://notbank.example.com/"}
+                ]
+            })
+        )?;
+        let tabs = tabs_thread.join().unwrap()?;
+        let urls: Vec<&str> = tabs
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["url"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            urls,
+            vec!["https://docs.example.org/", "https://notbank.example.com/"]
+        );
+        assert_eq!(browser_extension_consent(&data, &ext_a)?, Some(true));
+
+        // ext-b still fails closed headless (per-extension isolation!)
+        assert!(extension_browser_call(&data, &ext_b, "browser_get_tabs", &Value::Null).is_err());
+
+        // Subsequent browser_get_content for ext-a uses cached grant (works even headless)
+        // and rejects blocked website content
+        let data_for_content = data.clone();
+        let ext_a_for_content = ext_a.clone();
+        let content_thread = thread::spawn(move || {
+            extension_browser_call(
+                &data_for_content,
+                &ext_a_for_content,
+                "browser_get_content",
+                &json!({"format": "text"}),
+            )
+        });
+        line.clear();
+        reader.read_line(&mut line)?;
+        let sent: Value = serde_json::from_str(&line)?;
+        assert_eq!(sent["method"], "get_content");
+        writeln!(
+            peer,
+            "{}",
+            json!({
+                "id": sent["id"],
+                "ok": true,
+                "value": "SECRET",
+                "tabUrl": "https://sub.bank.example.com/transfer"
+            })
+        )?;
+        assert!(content_thread
+            .join()
+            .unwrap()
+            .unwrap_err()
+            .to_string()
+            .contains("blocked website"));
+
+        drop(reader);
+        drop(peer);
+        handle.join().unwrap();
+
+        // 4. Symlinked consent file fails closed
+        let decoy = data.join("decoy.json");
+        fs::rename(&consent_path, &decoy)?;
+        std::os::unix::fs::symlink(&decoy, &consent_path)?;
+        assert!(browser_extension_consent(&data, &ext_a).is_err());
+
+        Ok(())
     }
 }

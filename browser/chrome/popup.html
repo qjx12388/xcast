@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>XCast Browser Bridge</title>
+  <style>
+    body { font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; width: 300px; margin: 12px; color: #1a1a1a; }
+    h1 { font-size: 14px; margin: 0 0 8px; }
+    h2 { font-size: 12px; margin: 12px 0 4px; color: #444; }
+    .status { padding: 6px 8px; border-radius: 6px; background: #f3f4f6; margin-bottom: 10px; }
+    .row { display: flex; gap: 6px; }
+    input, textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 6px; border: 1px solid #cbd5e1; border-radius: 5px; }
+    button { padding: 6px 10px; border: 0; border-radius: 5px; background: #111827; color: #fff; cursor: pointer; font: inherit; }
+    button.secondary { background: #e5e7eb; color: #111827; }
+    .err { color: #b91c1c; margin-top: 6px; min-height: 16px; }
+    .muted { color: #6b7280; font-size: 11px; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <h1>XCast Browser Bridge</h1>
+  <div id="status" class="status">Checking pairing status…</div>
+  <div id="pair-section">
+    <h2>Pair with 6-Digit Code</h2>
+    <div class="row">
+      <input id="code" type="text" inputmode="numeric" maxlength="6" placeholder="123456" />
+      <button id="pair-btn" type="button">Pair</button>
+    </div>
+    <div class="muted">Codes expire after 2 minutes (5 attempts max).</div>
+  </div>
+  <div id="unpair-section" style="display:none">
+    <button id="unpair-btn" class="secondary" type="button">Unpair Browser</button>
+  </div>
+  <h2>Blocked Websites (Local)</h2>
+  <textarea id="blocked" rows="4" placeholder="bank.example.com&#10;mail.google.com"></textarea>
+  <div class="row" style="margin-top:6px">
+    <button id="save-blocked" type="button">Save Blocked Sites</button>
+  </div>
+  <div id="host-blocked" class="muted"></div>
+  <div id="error" class="err"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -189,6 +189,8 @@ pub struct EnterprisePolicy {
     pub require_sso: bool,
     #[serde(default)]
     pub ip_allowlist: Vec<String>,
+    #[serde(default)]
+    pub blocked_websites: Vec<String>,
     #[serde(default = "default_audit_retention")]
     pub audit_retention_days: u32,
     #[serde(default = "default_stale_hours")]
@@ -211,6 +213,7 @@ impl Default for EnterprisePolicy {
             require_2fa: false,
             require_sso: false,
             ip_allowlist: Vec::new(),
+            blocked_websites: Vec::new(),
             audit_retention_days: default_audit_retention(),
             policy_max_stale_hours: default_stale_hours(),
         }
@@ -230,6 +233,225 @@ fn validate_string_list(items: &[String], label: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Normalize and validate a single `blocked_websites` domain rule.
+/// Accepts bare domains (`bank.com`), wildcard subdomain prefixes (`*.bank.com`, `.bank.com`),
+/// or `http(s)://` URLs and normalizes them to a canonical lowercase hostname.
+pub fn normalize_blocked_website(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    ensure!(
+        !trimmed.is_empty() && trimmed.len() <= 256 && !trimmed.chars().any(char::is_control),
+        "invalid blocked_websites entry"
+    );
+    let mut value = trimmed.to_ascii_lowercase();
+    if let Some(scheme_idx) = value.find("://") {
+        let scheme = &value[..scheme_idx];
+        ensure!(
+            scheme == "http" || scheme == "https",
+            "blocked_websites URL must use http:// or https://"
+        );
+        value = value[scheme_idx + 3..].to_owned();
+    }
+    if let Some(cut) = value.find(['/', '?', '#']) {
+        value.truncate(cut);
+    }
+    ensure!(
+        !value.is_empty()
+            && !value.contains('@')
+            && !value.contains('\\')
+            && !value.chars().any(char::is_whitespace),
+        "invalid blocked_websites host"
+    );
+
+    if let Some(after_open) = value.strip_prefix('[') {
+        let end = after_open
+            .find(']')
+            .context("malformed IPv6 host in blocked_websites")?;
+        let inner = &after_open[..end];
+        let tail = &after_open[end + 1..];
+        if let Some(port_str) = tail.strip_prefix(':') {
+            port_str
+                .parse::<u16>()
+                .context("invalid port in blocked_websites")?;
+        } else {
+            ensure!(tail.is_empty(), "invalid IPv6 host in blocked_websites");
+        }
+        let addr: Ipv6Addr = inner
+            .parse()
+            .context("invalid IPv6 address in blocked_websites")?;
+        return Ok(addr.to_string());
+    }
+
+    if let Some((host_part, port_part)) = value.rsplit_once(':') {
+        ensure!(
+            !port_part.is_empty() && port_part.bytes().all(|b| b.is_ascii_digit()),
+            "invalid port in blocked_websites"
+        );
+        port_part
+            .parse::<u16>()
+            .context("invalid port in blocked_websites")?;
+        value = host_part.to_owned();
+    }
+
+    if let Some(rest) = value.strip_prefix("*.") {
+        ensure!(
+            !rest.starts_with('.'),
+            "invalid wildcard domain in blocked_websites"
+        );
+        value = rest.to_owned();
+    } else if let Some(rest) = value.strip_prefix('.') {
+        ensure!(
+            !rest.starts_with('.'),
+            "invalid leading dot in blocked_websites"
+        );
+        value = rest.to_owned();
+    }
+    if let Some(stripped) = value.strip_suffix('.') {
+        ensure!(
+            !stripped.ends_with('.'),
+            "invalid trailing dot in blocked_websites"
+        );
+        value = stripped.to_owned();
+    }
+
+    ensure!(
+        !value.is_empty() && value.len() <= 253 && !value.contains('*') && !value.contains(".."),
+        "invalid domain in blocked_websites"
+    );
+    if let Ok(ip) = value.parse::<IpAddr>() {
+        return Ok(ip.to_string());
+    }
+    ensure!(
+        value == "localhost" || value.contains('.'),
+        "blocked_websites entry must be a valid domain"
+    );
+    for label in value.split('.') {
+        ensure!(
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+            "invalid domain label in blocked_websites"
+        );
+    }
+    Ok(value)
+}
+
+pub fn normalize_blocked_websites(items: &[String]) -> Result<Vec<String>> {
+    ensure!(
+        items.len() <= MAX_LIST_ENTRIES,
+        "blocked_websites exceeds {MAX_LIST_ENTRIES} entries"
+    );
+    let mut out = Vec::with_capacity(items.len());
+    for entry in items {
+        let norm = normalize_blocked_website(entry)?;
+        if !out.contains(&norm) {
+            out.push(norm);
+        }
+    }
+    Ok(out)
+}
+
+/// Extract a canonical lowercase hostname from a browser URL (pure std, no network).
+pub fn extract_url_host(raw_url: &str) -> Option<String> {
+    let mut s = raw_url.trim();
+    if s.is_empty() || s.chars().any(char::is_control) {
+        return None;
+    }
+    loop {
+        let lower_prefix = s.get(..12).map(|p| p.to_ascii_lowercase());
+        if lower_prefix.as_deref() == Some("view-source:") {
+            s = s[12..].trim_start();
+        } else {
+            break;
+        }
+    }
+    let scheme_end = s.find("://")?;
+    let scheme = &s[..scheme_end];
+    if scheme.is_empty()
+        || !scheme
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+    {
+        return None;
+    }
+    let rest = &s[scheme_end + 3..];
+    let authority = match rest.find(['/', '?', '#']) {
+        Some(idx) => &rest[..idx],
+        None => rest,
+    };
+    let hostport = match authority.rfind('@') {
+        Some(idx) => &authority[idx + 1..],
+        None => authority,
+    };
+    if hostport.is_empty() {
+        return None;
+    }
+    let host = if let Some(after_open) = hostport.strip_prefix('[') {
+        let end = after_open.find(']')?;
+        let inner = &after_open[..end];
+        if let Ok(v6) = inner.parse::<Ipv6Addr>() {
+            v6.to_string()
+        } else {
+            inner.to_ascii_lowercase()
+        }
+    } else if let Some((h, port)) = hostport.rsplit_once(':') {
+        if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) {
+            h.to_ascii_lowercase()
+        } else {
+            hostport.to_ascii_lowercase()
+        }
+    } else {
+        hostport.to_ascii_lowercase()
+    };
+    let cleaned = host.trim_end_matches('.').to_owned();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
+/// Match a host against a blocked domain rule (exact domain OR any subdomain).
+pub fn host_matches_blocked_domain(host: &str, blocked_pattern: &str) -> bool {
+    let Ok(domain) = normalize_blocked_website(blocked_pattern) else {
+        return false;
+    };
+    let raw_host = host.trim().trim_start_matches('[').trim_end_matches(']');
+    let norm_host = if let Ok(ip) = raw_host.parse::<IpAddr>() {
+        ip.to_string()
+    } else {
+        raw_host.trim_end_matches('.').to_ascii_lowercase()
+    };
+    if norm_host.is_empty() {
+        return false;
+    }
+    if norm_host == domain {
+        return true;
+    }
+    if domain.parse::<IpAddr>().is_ok() {
+        return false;
+    }
+    norm_host.len() > domain.len() + 1
+        && norm_host.ends_with(&domain)
+        && norm_host.as_bytes()[norm_host.len() - domain.len() - 1] == b'.'
+}
+
+/// Check whether a URL matches any entry in `blocked_websites` (domain or subdomain).
+pub fn url_matches_blocked_websites(raw_url: &str, blocked_websites: &[String]) -> bool {
+    if blocked_websites.is_empty() {
+        return false;
+    }
+    let Some(host) = extract_url_host(raw_url) else {
+        return false;
+    };
+    blocked_websites
+        .iter()
+        .any(|entry| host_matches_blocked_domain(&host, entry))
 }
 
 fn pattern_matches(pattern: &str, value: &str) -> bool {
@@ -423,6 +645,17 @@ impl EnterprisePolicy {
             }
         };
 
+        let mut blocked_websites = Vec::new();
+        for p in policies {
+            for site in &p.blocked_websites {
+                let norm = normalize_blocked_website(site)
+                    .unwrap_or_else(|_| site.trim().to_ascii_lowercase());
+                if !norm.is_empty() && !blocked_websites.contains(&norm) {
+                    blocked_websites.push(norm);
+                }
+            }
+        }
+
         let policy_max_stale_hours = policies
             .iter()
             .map(|p| p.policy_max_stale_hours)
@@ -448,6 +681,7 @@ impl EnterprisePolicy {
             require_2fa: policies.iter().any(|p| p.require_2fa),
             require_sso: policies.iter().any(|p| p.require_sso),
             ip_allowlist,
+            blocked_websites,
             audit_retention_days,
             policy_max_stale_hours,
         }
@@ -485,6 +719,22 @@ impl EnterprisePolicy {
         for cidr in &self.ip_allowlist {
             IpCidr::parse(cidr)?;
         }
+        validate_string_list(&self.blocked_websites, "blocked_websites")?;
+        for site in &self.blocked_websites {
+            normalize_blocked_website(site)?;
+        }
+        Ok(())
+    }
+
+    pub fn is_website_blocked(&self, raw_url: &str) -> bool {
+        url_matches_blocked_websites(raw_url, &self.blocked_websites)
+    }
+
+    pub fn check_website_allowed(&self, raw_url: &str) -> Result<()> {
+        ensure!(
+            !self.is_website_blocked(raw_url),
+            "website is blocked by organization enterprise policy"
+        );
         Ok(())
     }
 
@@ -708,6 +958,14 @@ impl ManagedPolicyEnvelope {
             "cached organization policy expired; refresh enterprise policy before syncing"
         );
         self.policy.check_sync_allowed(e2ee_enabled, categories)
+    }
+
+    pub fn enforce_website_allowed(&self, raw_url: &str, now_unix: i64) -> Result<()> {
+        ensure!(
+            !self.is_stale(now_unix),
+            "cached organization policy expired; refresh enterprise policy before accessing browser data"
+        );
+        self.policy.check_website_allowed(raw_url)
     }
 }
 
@@ -1062,5 +1320,98 @@ mod tests {
             std::os::unix::fs::symlink(dir.path().join("nonexistent.json"), &mdm_link).unwrap();
             assert!(load_managed_policy_from(&mdm_link, &cache).is_err());
         }
+    }
+
+    #[test]
+    fn blocked_websites_matches_domains_subdomains_merges_union_and_validates() {
+        assert_eq!(normalize_blocked_website("Bank.Example.COM.").unwrap(), "bank.example.com");
+        assert_eq!(normalize_blocked_website("*.Chase.com").unwrap(), "chase.com");
+        assert_eq!(normalize_blocked_website(".mail.google.com").unwrap(), "mail.google.com");
+        assert_eq!(
+            normalize_blocked_website("https://Portal.Bank.com:8443/login?a=1").unwrap(),
+            "portal.bank.com"
+        );
+        for bad in [
+            "",
+            "   ",
+            "*",
+            "com",
+            "foo..bar.com",
+            "-bad.com",
+            "bad-.com",
+            "javascript:alert(1)",
+            "ftp://bank.com",
+            "user@bank.com",
+            "bad host.com",
+            "a*b.com",
+        ] {
+            assert!(normalize_blocked_website(bad).is_err(), "expected invalid: {bad}");
+        }
+
+        let policy = EnterprisePolicy {
+            blocked_websites: vec!["bank.com".into(), "*.mail.google.com".into()],
+            ..Default::default()
+        };
+        policy.validate().unwrap();
+        assert!(policy.is_website_blocked("https://bank.com/"));
+        assert!(policy.is_website_blocked("https://login.bank.com/auth"));
+        assert!(policy.is_website_blocked("https://a.b.bank.com:8443/x"));
+        assert!(policy.is_website_blocked("https://BANK.COM./account"));
+        assert!(policy.is_website_blocked("view-source:https://sub.bank.com/secret"));
+        assert!(policy.is_website_blocked("https://mail.google.com/mail/u/0/"));
+        assert!(policy.is_website_blocked("https://clients.mail.google.com/"));
+
+        assert!(!policy.is_website_blocked("https://notbank.com/"));
+        assert!(!policy.is_website_blocked("https://bank.com.evil.org/"));
+        assert!(!policy.is_website_blocked("https://google.com/"));
+        assert!(!policy.is_website_blocked("https://docs.google.com/"));
+
+        // Invalid blocked_websites fails policy.validate()
+        let invalid = EnterprisePolicy {
+            blocked_websites: vec!["*".into()],
+            ..Default::default()
+        };
+        assert!(invalid.validate().is_err());
+
+        // Legacy policy JSON without blocked_websites deserializes cleanly with empty Vec
+        let legacy: EnterprisePolicy = serde_json::from_str(r#"{"org_id":"acme"}"#).unwrap();
+        assert!(legacy.blocked_websites.is_empty());
+
+        // merge_all unions blocked_websites across orgs (denylist = union)
+        let merged = EnterprisePolicy::merge_all(&[
+            EnterprisePolicy {
+                org_id: "org-a".into(),
+                blocked_websites: vec!["Bank.com".into(), "hr.corp.com".into()],
+                ..Default::default()
+            },
+            EnterprisePolicy {
+                org_id: "org-b".into(),
+                blocked_websites: vec![],
+                ..Default::default()
+            },
+            EnterprisePolicy {
+                org_id: "org-c".into(),
+                blocked_websites: vec!["*.bank.com".into(), "payroll.internal".into()],
+                ..Default::default()
+            },
+        ]);
+        assert_eq!(
+            merged.blocked_websites,
+            vec!["bank.com", "hr.corp.com", "payroll.internal"]
+        );
+
+        // Stale server-cached policy fails closed on enforce_website_allowed
+        let envelope = ManagedPolicyEnvelope {
+            source: PolicySource::ServerCache,
+            fetched_at_unix: 1000,
+            policy: EnterprisePolicy {
+                policy_max_stale_hours: 1,
+                blocked_websites: vec!["bank.com".into()],
+                ..Default::default()
+            },
+        };
+        assert!(envelope.enforce_website_allowed("https://example.com", 2000).is_ok());
+        assert!(envelope.enforce_website_allowed("https://sub.bank.com", 2000).is_err());
+        assert!(envelope.enforce_website_allowed("https://example.com", 10_000).is_err());
     }
 }
