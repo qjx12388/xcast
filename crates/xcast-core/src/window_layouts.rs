@@ -11,11 +11,16 @@ use std::{
 pub const MAX_GAP_PX: u32 = 64;
 pub const MAX_UNDO_PER_WINDOW: usize = 10;
 pub const MAX_UNDO_WINDOWS: usize = 64;
+pub const MAX_UNDO_BATCHES: usize = 10;
 pub const MAX_LAYOUTS: usize = 50;
+pub const MAX_CUSTOM_GRID_DIM: u8 = 6;
 pub const WINDOW_CYCLE_TIMEOUT: Duration = Duration::from_secs(3);
 const MIN_INCREMENTAL_WIDTH: f64 = 200.0;
 const MIN_INCREMENTAL_HEIGHT: f64 = 150.0;
 const NUDGE_STEP_PX: f64 = 80.0;
+const TILE_SORT_Y_BUCKET_PX: f64 = 48.0;
+const CASCADE_STEP_PX: f64 = 36.0;
+const CASCADE_WINDOW_RATIO: f64 = 0.72;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WindowRect {
@@ -538,11 +543,18 @@ pub struct UndoSnapshot {
     pub bounds: SavedBounds,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct UndoBatch {
+    pub label: String,
+    pub entries: Vec<(String, UndoSnapshot)>,
+}
+
 #[derive(Debug, Default)]
 pub struct WindowUndoHistory {
     stacks: HashMap<String, Vec<UndoSnapshot>>,
     order: Vec<String>,
     last_window_id: Option<String>,
+    batches: Vec<UndoBatch>,
 }
 
 impl WindowUndoHistory {
@@ -562,6 +574,70 @@ impl WindowUndoHistory {
             self.stacks.remove(&evicted);
         }
         self.last_window_id = Some(window_id.to_owned());
+    }
+
+    pub fn record_batch(
+        &mut self,
+        label: impl Into<String>,
+        entries: Vec<(String, UndoSnapshot)>,
+    ) {
+        if entries.is_empty() {
+            return;
+        }
+        let mut seen = HashSet::with_capacity(entries.len());
+        let mut deduped = Vec::with_capacity(entries.len());
+        for (window_id, snapshot) in entries {
+            if seen.insert(window_id.clone()) {
+                deduped.push((window_id, snapshot));
+            }
+        }
+        // Record in reverse order so the primary (first/active) window stays most-recent
+        // for single-window fallback restore while every tiled window is individually restorable.
+        for (window_id, snapshot) in deduped.iter().rev() {
+            self.record(window_id, snapshot.clone());
+        }
+        self.batches.push(UndoBatch {
+            label: label.into(),
+            entries: deduped,
+        });
+        if self.batches.len() > MAX_UNDO_BATCHES {
+            let overflow = self.batches.len() - MAX_UNDO_BATCHES;
+            self.batches.drain(0..overflow);
+        }
+    }
+
+    pub fn pop_batch(&mut self) -> Option<UndoBatch> {
+        let batch = self.batches.pop()?;
+        for (window_id, snapshot) in &batch.entries {
+            if self
+                .stacks
+                .get(window_id)
+                .and_then(|stack| stack.last())
+                == Some(snapshot)
+            {
+                if let Some(stack) = self.stacks.get_mut(window_id) {
+                    stack.pop();
+                    if stack.is_empty() {
+                        self.stacks.remove(window_id);
+                        self.order.retain(|existing| existing != window_id);
+                    }
+                }
+            }
+        }
+        self.last_window_id = self
+            .last_window_id
+            .take()
+            .filter(|id| self.stacks.contains_key(id))
+            .or_else(|| self.order.last().cloned());
+        Some(batch)
+    }
+
+    pub fn batch_count(&self) -> usize {
+        self.batches.len()
+    }
+
+    pub fn peek_batch(&self) -> Option<&UndoBatch> {
+        self.batches.last()
     }
 
     pub fn pop(&mut self, active_window_id: Option<&str>) -> Option<(String, UndoSnapshot)> {
@@ -1347,6 +1423,1947 @@ pub fn pick_slot_window<'a>(
     None
 }
 
+// ============================================================================
+// Pixel-Exact Grid Geometry, Individual Grid Slot Catalog & Same-App Tiling
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GridCellSpec {
+    pub cols: u8,
+    pub rows: u8,
+    pub col: u8,
+    pub row: u8,
+    pub col_span: u8,
+    pub row_span: u8,
+}
+
+impl GridCellSpec {
+    pub fn new(cols: u8, rows: u8, col: u8, row: u8) -> Result<Self> {
+        Self::with_span(cols, rows, col, row, 1, 1)
+    }
+
+    pub fn with_span(
+        cols: u8,
+        rows: u8,
+        col: u8,
+        row: u8,
+        col_span: u8,
+        row_span: u8,
+    ) -> Result<Self> {
+        let spec = Self {
+            cols,
+            rows,
+            col,
+            row,
+            col_span,
+            row_span,
+        };
+        spec.validate()
+    }
+
+    pub fn validate(self) -> Result<Self> {
+        validate_grid_cell(
+            self.cols,
+            self.rows,
+            self.col,
+            self.row,
+            self.col_span,
+            self.row_span,
+        )?;
+        Ok(self)
+    }
+
+    pub fn slot_index(self) -> usize {
+        usize::from(self.row) * usize::from(self.cols) + usize::from(self.col)
+    }
+
+    pub fn slot_number(self) -> usize {
+        self.slot_index() + 1
+    }
+}
+
+fn validate_grid_cell(
+    cols: u8,
+    rows: u8,
+    col: u8,
+    row: u8,
+    col_span: u8,
+    row_span: u8,
+) -> Result<()> {
+    if cols == 0 || rows == 0 {
+        bail!("Grid dimensions must be at least 1x1 (got {cols}x{rows})");
+    }
+    if col_span == 0 || row_span == 0 {
+        bail!("Grid cell span must be at least 1x1 (got {col_span}x{row_span})");
+    }
+    if u16::from(col) + u16::from(col_span) > u16::from(cols) {
+        bail!(
+            "Grid column range {}..{} exceeds {cols} columns",
+            col,
+            u16::from(col) + u16::from(col_span)
+        );
+    }
+    if u16::from(row) + u16::from(row_span) > u16::from(rows) {
+        bail!(
+            "Grid row range {}..{} exceeds {rows} rows",
+            row,
+            u16::from(row) + u16::from(row_span)
+        );
+    }
+    Ok(())
+}
+
+fn validate_frame(frame: WindowRect) -> Result<()> {
+    if ![frame.x, frame.y, frame.width, frame.height]
+        .into_iter()
+        .all(f64::is_finite)
+    {
+        bail!("Display frame contains non-finite coordinates");
+    }
+    if frame.width <= 0.0 || frame.height <= 0.0 {
+        bail!(
+            "Display frame dimensions must be positive (got {}x{})",
+            frame.width,
+            frame.height
+        );
+    }
+    Ok(())
+}
+
+/// Partition a 1D display span `[frame_start, frame_start + frame_len]` into `count`
+/// integer-aligned cells with perimeter `outer` and inter-cell `inner` gaps.
+///
+/// Adjacent spans `[c0..c1]` and `[c1..c2]` are guaranteed to be separated by the exact
+/// clamped `inner` gap (0 when `inner == 0`) with zero 1px rounding seams or overlaps,
+/// and every returned segment has length `>= 1.0`.
+fn partition_axis_span(
+    frame_start: f64,
+    frame_len: f64,
+    gaps: WindowGaps,
+    count: usize,
+    index: usize,
+    span: usize,
+) -> (f64, f64) {
+    let start = frame_start.round();
+    let end = (frame_start + frame_len).round().max(start + 1.0);
+    let total_len = end - start;
+    let count_f = count as f64;
+
+    if total_len < count_f {
+        let seg_start = start
+            + (total_len * (index as f64) / count_f)
+                .floor()
+                .min((total_len - 1.0).max(0.0));
+        let seg_end = (start + (total_len * ((index + span) as f64) / count_f).ceil())
+            .max(seg_start + 1.0);
+        return (seg_start, (seg_end - seg_start).max(1.0));
+    }
+
+    let req_outer = f64::from(gaps.outer.min(MAX_GAP_PX));
+    let req_inner = f64::from(gaps.inner.min(MAX_GAP_PX));
+    let inner_count = count.saturating_sub(1) as f64;
+    let budget = (total_len - count_f).max(0.0);
+    let requested_total_gaps = 2.0 * req_outer + inner_count * req_inner;
+
+    let (outer, inner) = if requested_total_gaps <= budget || requested_total_gaps <= 0.0 {
+        (req_outer, req_inner)
+    } else {
+        let scale = budget / requested_total_gaps;
+        ((req_outer * scale).floor(), (req_inner * scale).floor())
+    };
+
+    let usable = (total_len - 2.0 * outer - inner_count * inner).max(count_f);
+    let usable_int = usable.round() as u128;
+    let count_int = count as u128;
+
+    let edge = |k: usize| -> f64 {
+        let k_int = k as u128;
+        ((2 * usable_int * k_int + count_int) / (2 * count_int)) as f64
+    };
+
+    let area_start = start + outer;
+    let c0 = index;
+    let c1 = index + span;
+    let p0 = area_start + edge(c0) + (c0 as f64) * inner;
+    let p1 = area_start + edge(c1) + ((c1 - 1) as f64) * inner;
+    (p0, (p1 - p0).max(1.0))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compute_grid_cell_rect(
+    frame: WindowRect,
+    gaps: WindowGaps,
+    cols: u8,
+    rows: u8,
+    col: u8,
+    row: u8,
+    col_span: u8,
+    row_span: u8,
+) -> Result<WindowRect> {
+    validate_frame(frame)?;
+    validate_grid_cell(cols, rows, col, row, col_span, row_span)?;
+    let (x, width) = partition_axis_span(
+        frame.x,
+        frame.width,
+        gaps,
+        usize::from(cols),
+        usize::from(col),
+        usize::from(col_span),
+    );
+    let (y, height) = partition_axis_span(
+        frame.y,
+        frame.height,
+        gaps,
+        usize::from(rows),
+        usize::from(row),
+        usize::from(row_span),
+    );
+    Ok(WindowRect {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
+pub fn compute_grid_cell_spec_rect(
+    frame: WindowRect,
+    gaps: WindowGaps,
+    cell: GridCellSpec,
+) -> Result<WindowRect> {
+    compute_grid_cell_rect(
+        frame,
+        gaps,
+        cell.cols,
+        cell.rows,
+        cell.col,
+        cell.row,
+        cell.col_span,
+        cell.row_span,
+    )
+}
+
+fn has_any_active_user_desktop(desktops: &[DesktopInfo]) -> bool {
+    desktops.iter().any(|desktop| {
+        desktop.active
+            && desktop.desktop_type != "fullscreen"
+            && desktop.frame.width > 0.0
+            && desktop.frame.height > 0.0
+    })
+}
+
+fn window_is_on_inactive_space(
+    window: &WindowInfo,
+    desktops: &[DesktopInfo],
+    active_desktops: &[DesktopInfo],
+) -> bool {
+    if window.desktop_id.is_empty() || !has_any_active_user_desktop(desktops) {
+        return false;
+    }
+    if let Some(found) = desktops.iter().find(|d| d.id == window.desktop_id) {
+        return !found.active || found.desktop_type == "fullscreen";
+    }
+    if window.desktop_id.starts_with("space:")
+        && desktops.iter().any(|d| d.id.starts_with("space:"))
+    {
+        return !active_desktops.iter().any(|d| d.id == window.desktop_id);
+    }
+    false
+}
+
+pub fn compute_grid_cell_target(
+    window: &WindowInfo,
+    desktops: &[DesktopInfo],
+    gaps: WindowGaps,
+    cell: GridCellSpec,
+    target_desktop_id: Option<&str>,
+) -> Result<PresetTarget> {
+    cell.validate()?;
+    if window.fullscreen {
+        bail!("Exit fullscreen before positioning this window");
+    }
+    if !window.positionable {
+        bail!("Window cannot be moved via Accessibility");
+    }
+    if !window.resizable {
+        bail!("Window cannot be resized");
+    }
+    let active = usable_active_desktops(desktops);
+    if active.is_empty() {
+        bail!("No active desktop display available");
+    }
+
+    let window_desktop = desktops
+        .iter()
+        .find(|d| !window.desktop_id.is_empty() && d.id == window.desktop_id);
+    let cur_idx = resolve_desktop_index(window, &active);
+    let cur_active = &active[cur_idx];
+    let has_active = has_any_active_user_desktop(desktops);
+
+    let (target_desktop, emit_desktop_id) =
+        if let Some(tid) = target_desktop_id.map(str::trim).filter(|s| !s.is_empty()) {
+            let target = desktops
+                .iter()
+                .find(|d| d.id == tid)
+                .with_context(|| format!("Target desktop `{tid}` is unavailable"))?;
+            if target.desktop_type == "fullscreen"
+                || target.frame.width <= 0.0
+                || target.frame.height <= 0.0
+            {
+                bail!("Target desktop `{tid}` is not a usable display");
+            }
+            let desktop_differs = if !window.desktop_id.is_empty() {
+                window.desktop_id != target.id
+            } else {
+                cur_active.id != target.id
+            };
+            if desktop_differs {
+                if has_active && !target.active {
+                    bail!(
+                        "Cannot move window to inactive desktop Space `{}`",
+                        target.id
+                    );
+                }
+                if window_is_on_inactive_space(window, desktops, &active) {
+                    bail!(
+                        "Cannot move window from inactive desktop Space `{}`",
+                        window.desktop_id
+                    );
+                }
+                let win_screen = window_desktop
+                    .map(|d| d.screen_id.as_str())
+                    .unwrap_or(cur_active.screen_id.as_str());
+                if !win_screen.is_empty()
+                    && !target.screen_id.is_empty()
+                    && win_screen == target.screen_id
+                {
+                    bail!(
+                        "Cannot move window across Spaces on the same display (`{}` -> `{}`)",
+                        window.desktop_id,
+                        target.id
+                    );
+                }
+            }
+            (target, desktop_differs.then(|| target.id.clone()))
+        } else {
+            let resolved = if let Some(wd) = window_desktop {
+                if has_active && !wd.active {
+                    if let Some(same_screen_active) = active
+                        .iter()
+                        .find(|d| !wd.screen_id.is_empty() && d.screen_id == wd.screen_id)
+                    {
+                        same_screen_active
+                    } else {
+                        cur_active
+                    }
+                } else {
+                    cur_active
+                }
+            } else {
+                cur_active
+            };
+            (resolved, None)
+        };
+
+    let rect = compute_grid_cell_spec_rect(target_desktop.frame, gaps, cell)?;
+    Ok(PresetTarget {
+        desktop_id: emit_desktop_id,
+        rect,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AppTileLayout {
+    AutoGrid,
+    HalvesHorizontal,
+    HalvesVertical,
+    Quarters,
+    ThirdsHorizontal,
+    ThirdsVertical,
+    FourthsHorizontal,
+    FifthsHorizontal,
+    Sixths,
+    SixthsVertical,
+    Eighths,
+    EighthsVertical,
+    Ninths,
+    Tenths,
+    TenthsVertical,
+    Twelfths,
+    TwelfthsVertical,
+    MasterStackHalf,
+    MasterStackTwoThirds,
+    Cascade,
+    CustomGrid { cols: u8, rows: u8 },
+}
+
+pub fn auto_grid_dimensions(window_count: usize) -> (u8, u8) {
+    match window_count {
+        0 | 1 => (1, 1),
+        2 => (2, 1),
+        3 => (3, 1),
+        4 => (2, 2),
+        5..=6 => (3, 2),
+        7..=8 => (4, 2),
+        9 => (3, 3),
+        10 => (5, 2),
+        11..=12 => (4, 3),
+        n => {
+            let cols = (n as f64).sqrt().ceil() as usize;
+            let rows = n.div_ceil(cols.max(1));
+            (
+                cols.min(usize::from(u8::MAX)) as u8,
+                rows.min(usize::from(u8::MAX)) as u8,
+            )
+        }
+    }
+}
+
+impl AppTileLayout {
+    pub const BUILTIN_ALL: &'static [Self] = &[
+        Self::AutoGrid,
+        Self::HalvesHorizontal,
+        Self::HalvesVertical,
+        Self::Quarters,
+        Self::ThirdsHorizontal,
+        Self::ThirdsVertical,
+        Self::FourthsHorizontal,
+        Self::FifthsHorizontal,
+        Self::Sixths,
+        Self::SixthsVertical,
+        Self::Eighths,
+        Self::EighthsVertical,
+        Self::Ninths,
+        Self::Tenths,
+        Self::TenthsVertical,
+        Self::Twelfths,
+        Self::TwelfthsVertical,
+        Self::MasterStackHalf,
+        Self::MasterStackTwoThirds,
+        Self::Cascade,
+    ];
+
+    pub fn custom_grid(cols: u8, rows: u8) -> Result<Self> {
+        if !(1..=MAX_CUSTOM_GRID_DIM).contains(&cols) || !(1..=MAX_CUSTOM_GRID_DIM).contains(&rows)
+        {
+            bail!(
+                "Custom grid dimensions must be between 1x1 and {MAX_CUSTOM_GRID_DIM}x{MAX_CUSTOM_GRID_DIM} (got {cols}x{rows})"
+            );
+        }
+        Ok(Self::CustomGrid { cols, rows })
+    }
+
+    pub fn from_grid_dims(cols: u8, rows: u8) -> Option<Self> {
+        if !(1..=MAX_CUSTOM_GRID_DIM).contains(&cols) || !(1..=MAX_CUSTOM_GRID_DIM).contains(&rows)
+        {
+            return None;
+        }
+        Some(match (cols, rows) {
+            (2, 1) => Self::HalvesHorizontal,
+            (1, 2) => Self::HalvesVertical,
+            (2, 2) => Self::Quarters,
+            (3, 1) => Self::ThirdsHorizontal,
+            (1, 3) => Self::ThirdsVertical,
+            (4, 1) => Self::FourthsHorizontal,
+            (5, 1) => Self::FifthsHorizontal,
+            (3, 2) => Self::Sixths,
+            (2, 3) => Self::SixthsVertical,
+            (4, 2) => Self::Eighths,
+            (2, 4) => Self::EighthsVertical,
+            (3, 3) => Self::Ninths,
+            (5, 2) => Self::Tenths,
+            (2, 5) => Self::TenthsVertical,
+            (4, 3) => Self::Twelfths,
+            (3, 4) => Self::TwelfthsVertical,
+            _ => Self::CustomGrid { cols, rows },
+        })
+    }
+
+    pub fn grid_dimensions(self) -> Option<(u8, u8)> {
+        match self {
+            Self::HalvesHorizontal => Some((2, 1)),
+            Self::HalvesVertical => Some((1, 2)),
+            Self::Quarters => Some((2, 2)),
+            Self::ThirdsHorizontal => Some((3, 1)),
+            Self::ThirdsVertical => Some((1, 3)),
+            Self::FourthsHorizontal => Some((4, 1)),
+            Self::FifthsHorizontal => Some((5, 1)),
+            Self::Sixths => Some((3, 2)),
+            Self::SixthsVertical => Some((2, 3)),
+            Self::Eighths => Some((4, 2)),
+            Self::EighthsVertical => Some((2, 4)),
+            Self::Ninths => Some((3, 3)),
+            Self::Tenths => Some((5, 2)),
+            Self::TenthsVertical => Some((2, 5)),
+            Self::Twelfths => Some((4, 3)),
+            Self::TwelfthsVertical => Some((3, 4)),
+            Self::CustomGrid { cols, rows }
+                if (1..=MAX_CUSTOM_GRID_DIM).contains(&cols)
+                    && (1..=MAX_CUSTOM_GRID_DIM).contains(&rows) =>
+            {
+                Some((cols, rows))
+            }
+            Self::AutoGrid
+            | Self::MasterStackHalf
+            | Self::MasterStackTwoThirds
+            | Self::Cascade
+            | Self::CustomGrid { .. } => None,
+        }
+    }
+
+    pub fn id(self) -> String {
+        match self {
+            Self::AutoGrid => "auto".to_owned(),
+            Self::HalvesHorizontal => "halves-horizontal".to_owned(),
+            Self::HalvesVertical => "halves-vertical".to_owned(),
+            Self::Quarters => "quarters".to_owned(),
+            Self::ThirdsHorizontal => "thirds-horizontal".to_owned(),
+            Self::ThirdsVertical => "thirds-vertical".to_owned(),
+            Self::FourthsHorizontal => "fourths-horizontal".to_owned(),
+            Self::FifthsHorizontal => "fifths-horizontal".to_owned(),
+            Self::Sixths => "sixths".to_owned(),
+            Self::SixthsVertical => "sixths-vertical".to_owned(),
+            Self::Eighths => "eighths".to_owned(),
+            Self::EighthsVertical => "eighths-vertical".to_owned(),
+            Self::Ninths => "ninths".to_owned(),
+            Self::Tenths => "tenths".to_owned(),
+            Self::TenthsVertical => "tenths-vertical".to_owned(),
+            Self::Twelfths => "twelfths".to_owned(),
+            Self::TwelfthsVertical => "twelfths-vertical".to_owned(),
+            Self::MasterStackHalf => "master-stack-half".to_owned(),
+            Self::MasterStackTwoThirds => "master-stack-two-thirds".to_owned(),
+            Self::Cascade => "cascade".to_owned(),
+            Self::CustomGrid { cols, rows } => format!("custom-{cols}x{rows}"),
+        }
+    }
+
+    pub fn title(self) -> String {
+        match self {
+            Self::AutoGrid => "Auto Grid".to_owned(),
+            Self::HalvesHorizontal => "Halves (Left / Right)".to_owned(),
+            Self::HalvesVertical => "Halves (Top / Bottom)".to_owned(),
+            Self::Quarters => "Quarters (2×2)".to_owned(),
+            Self::ThirdsHorizontal => "Thirds (3 Columns)".to_owned(),
+            Self::ThirdsVertical => "Thirds (3 Rows)".to_owned(),
+            Self::FourthsHorizontal => "Fourths (4 Columns)".to_owned(),
+            Self::FifthsHorizontal => "Fifths (5 Columns)".to_owned(),
+            Self::Sixths => "Sixths (3×2)".to_owned(),
+            Self::SixthsVertical => "Sixths Vertical (2×3)".to_owned(),
+            Self::Eighths => "Eighths (4×2)".to_owned(),
+            Self::EighthsVertical => "Eighths Vertical (2×4)".to_owned(),
+            Self::Ninths => "Ninths (3×3)".to_owned(),
+            Self::Tenths => "Tenths (5×2)".to_owned(),
+            Self::TenthsVertical => "Tenths Vertical (2×5)".to_owned(),
+            Self::Twelfths => "Twelfths (4×3)".to_owned(),
+            Self::TwelfthsVertical => "Twelfths Vertical (3×4)".to_owned(),
+            Self::MasterStackHalf => "Master + Stack (1/2)".to_owned(),
+            Self::MasterStackTwoThirds => "Master + Stack (2/3)".to_owned(),
+            Self::Cascade => "Cascade".to_owned(),
+            Self::CustomGrid { cols, rows } => format!("Custom Grid ({cols}×{rows})"),
+        }
+    }
+
+    pub fn subtitle(self) -> String {
+        match self {
+            Self::AutoGrid => "Automatically pick the best grid for the open window count".to_owned(),
+            Self::HalvesHorizontal => "2 side-by-side columns (2×1)".to_owned(),
+            Self::HalvesVertical => "2 stacked rows (1×2)".to_owned(),
+            Self::Quarters => "4 equal quadrants (2×2)".to_owned(),
+            Self::ThirdsHorizontal => "3 side-by-side columns (3×1)".to_owned(),
+            Self::ThirdsVertical => "3 stacked rows (1×3)".to_owned(),
+            Self::FourthsHorizontal => "4 side-by-side columns (4×1)".to_owned(),
+            Self::FifthsHorizontal => "5 side-by-side columns (5×1)".to_owned(),
+            Self::Sixths => "6 tiles in 3 columns × 2 rows".to_owned(),
+            Self::SixthsVertical => "6 tiles in 2 columns × 3 rows".to_owned(),
+            Self::Eighths => "8 tiles in 4 columns × 2 rows".to_owned(),
+            Self::EighthsVertical => "8 tiles in 2 columns × 4 rows".to_owned(),
+            Self::Ninths => "9 tiles in 3 columns × 3 rows".to_owned(),
+            Self::Tenths => "10 tiles in 5 columns × 2 rows".to_owned(),
+            Self::TenthsVertical => "10 tiles in 2 columns × 5 rows".to_owned(),
+            Self::Twelfths => "12 tiles in 4 columns × 3 rows".to_owned(),
+            Self::TwelfthsVertical => "12 tiles in 3 columns × 4 rows".to_owned(),
+            Self::MasterStackHalf => "Active window on left half, remaining windows stacked on right".to_owned(),
+            Self::MasterStackTwoThirds => "Active window on left two-thirds, remaining windows stacked on right".to_owned(),
+            Self::Cascade => "Stepped diagonal cascade bounded inside the display".to_owned(),
+            Self::CustomGrid { cols, rows } => {
+                format!("{} tiles in {cols} columns × {rows} rows", usize::from(cols) * usize::from(rows))
+            }
+        }
+    }
+
+    pub fn slot_count(self, window_count: usize) -> usize {
+        match self {
+            Self::AutoGrid => {
+                if window_count == 0 {
+                    0
+                } else {
+                    let (cols, rows) = auto_grid_dimensions(window_count);
+                    usize::from(cols) * usize::from(rows)
+                }
+            }
+            Self::MasterStackHalf | Self::MasterStackTwoThirds | Self::Cascade => window_count,
+            _ => self
+                .grid_dimensions()
+                .map_or(0, |(cols, rows)| usize::from(cols) * usize::from(rows)),
+        }
+    }
+
+    pub fn keywords(self) -> Vec<String> {
+        let base: &[&str] = match self {
+            Self::AutoGrid => &["auto", "automatic", "grid", "smart", "tile"],
+            Self::HalvesHorizontal => &["halves", "half", "2x1", "left/right", "side by side"],
+            Self::HalvesVertical => &["halves", "half", "1x2", "top/bottom", "vertical", "stacked"],
+            Self::Quarters => &["quarters", "quarter", "2x2", "quad", "quadrants", "4"],
+            Self::ThirdsHorizontal => &["thirds", "third", "3x1", "3 columns"],
+            Self::ThirdsVertical => &["thirds", "third", "1x3", "3 rows", "vertical"],
+            Self::FourthsHorizontal => &["fourths", "fourth", "4x1", "4 columns"],
+            Self::FifthsHorizontal => &["fifths", "fifth", "5x1", "5 columns"],
+            Self::Sixths => &["sixths", "sixth", "3x2", "6"],
+            Self::SixthsVertical => &["sixths", "sixth", "2x3", "vertical", "6"],
+            Self::Eighths => &["eighths", "eighth", "4x2", "8"],
+            Self::EighthsVertical => &["eighths", "eighth", "2x4", "vertical", "8"],
+            Self::Ninths => &["ninths", "ninth", "3x3", "9"],
+            Self::Tenths => &["tenths", "tenth", "5x2", "10"],
+            Self::TenthsVertical => &["tenths", "tenth", "2x5", "vertical", "10"],
+            Self::Twelfths => &["twelfths", "twelfth", "4x3", "12"],
+            Self::TwelfthsVertical => &["twelfths", "twelfth", "3x4", "vertical", "12"],
+            Self::MasterStackHalf => &["master", "stack", "master stack", "1/2", "half"],
+            Self::MasterStackTwoThirds => &["master", "stack", "2/3", "two thirds", "master 2/3"],
+            Self::Cascade => &["cascade", "stepped", "diagonal", "staircase"],
+            Self::CustomGrid { cols, rows } => {
+                return vec![
+                    "custom".to_owned(),
+                    "grid".to_owned(),
+                    format!("{cols}x{rows}"),
+                    format!("{cols}×{rows}"),
+                    format!("custom-{cols}x{rows}"),
+                ];
+            }
+        };
+        base.iter().map(|item| (*item).to_owned()).collect()
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        let normalized = normalize_query_text(raw);
+        if normalized.is_empty() {
+            return None;
+        }
+        if let Some(rest) = normalized
+            .strip_prefix("custom-")
+            .or_else(|| normalized.strip_prefix("custom "))
+        {
+            let (cols, rows) = parse_cxr_dims(rest.trim())?;
+            return Self::custom_grid(cols, rows).ok();
+        }
+        if let Some((cols, rows)) = parse_cxr_dims(&normalized) {
+            return Self::from_grid_dims(cols, rows);
+        }
+        match normalized.as_str() {
+            "auto" | "auto-grid" | "auto grid" | "automatic" | "grid" => Some(Self::AutoGrid),
+            "halves" | "half" | "halves-horizontal" | "halves horizontal" | "left/right"
+            | "left right" | "side by side" | "side-by-side" => Some(Self::HalvesHorizontal),
+            "halves-vertical" | "halves vertical" | "top/bottom" | "top bottom" | "stacked" => {
+                Some(Self::HalvesVertical)
+            }
+            "quarters" | "quarter" | "quad" | "quadrants" => Some(Self::Quarters),
+            "thirds" | "third" | "thirds-horizontal" | "thirds horizontal" | "3 columns" => {
+                Some(Self::ThirdsHorizontal)
+            }
+            "thirds-vertical" | "thirds vertical" | "3 rows" => Some(Self::ThirdsVertical),
+            "fourths" | "fourth" | "fourths-horizontal" | "fourths horizontal" | "4 columns" => {
+                Some(Self::FourthsHorizontal)
+            }
+            "fifths" | "fifth" | "fifths-horizontal" | "fifths horizontal" | "5 columns" => {
+                Some(Self::FifthsHorizontal)
+            }
+            "sixths" | "sixth" | "sixths-horizontal" | "sixths horizontal" => Some(Self::Sixths),
+            "sixths-vertical" | "sixths vertical" => Some(Self::SixthsVertical),
+            "eighths" | "eighth" | "eighths-horizontal" | "eighths horizontal" => {
+                Some(Self::Eighths)
+            }
+            "eighths-vertical" | "eighths vertical" => Some(Self::EighthsVertical),
+            "ninths" | "ninth" => Some(Self::Ninths),
+            "tenths" | "tenth" | "tenths-horizontal" | "tenths horizontal" => Some(Self::Tenths),
+            "tenths-vertical" | "tenths vertical" => Some(Self::TenthsVertical),
+            "twelfths" | "twelfth" | "twelfths-horizontal" | "twelfths horizontal" => {
+                Some(Self::Twelfths)
+            }
+            "twelfths-vertical" | "twelfths vertical" => Some(Self::TwelfthsVertical),
+            "master" | "master-stack" | "master stack" | "master-stack-half"
+            | "master stack half" | "master 1/2" | "master half" | "main stack" | "main+stack" => {
+                Some(Self::MasterStackHalf)
+            }
+            "master 2/3"
+            | "master-2/3"
+            | "master two thirds"
+            | "master two-thirds"
+            | "master-two-thirds"
+            | "master-stack-two-thirds"
+            | "master stack two thirds"
+            | "master stack two-thirds"
+            | "2/3 master" => Some(Self::MasterStackTwoThirds),
+            "cascade" | "stepped" | "diagonal" | "staircase" => Some(Self::Cascade),
+            _ => None,
+        }
+    }
+}
+
+fn normalize_query_text(raw: &str) -> String {
+    let lowered = raw.trim().to_lowercase().replace('×', "x");
+    lowered
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn parse_cxr_dims(token: &str) -> Option<(u8, u8)> {
+    let trimmed = token.trim();
+    let (left, right) = trimmed
+        .split_once('x')
+        .or_else(|| trimmed.split_once(" by "))?;
+    let cols: u8 = left.trim().parse().ok()?;
+    let rows: u8 = right.trim().parse().ok()?;
+    if (1..=MAX_CUSTOM_GRID_DIM).contains(&cols) && (1..=MAX_CUSTOM_GRID_DIM).contains(&rows) {
+        Some((cols, rows))
+    } else {
+        None
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GridPositionSlot {
+    pub id: String,
+    pub layout: AppTileLayout,
+    pub cell: GridCellSpec,
+    pub index: usize,
+    pub label: String,
+    pub short_label: String,
+    pub keywords: Vec<String>,
+}
+
+fn row_position_word(row: u8, rows: u8) -> String {
+    match (row, rows) {
+        (0, 2) => "Top Row".to_owned(),
+        (1, 2) => "Bottom Row".to_owned(),
+        (0, 3) => "Top Row".to_owned(),
+        (1, 3) => "Middle Row".to_owned(),
+        (2, 3) => "Bottom Row".to_owned(),
+        _ => format!("Row {}/{rows}", row + 1),
+    }
+}
+
+fn grid_cell_label_and_short(
+    layout: AppTileLayout,
+    cols: u8,
+    rows: u8,
+    col: u8,
+    row: u8,
+) -> (String, String) {
+    let slot_num = usize::from(row) * usize::from(cols) + usize::from(col) + 1;
+    match layout {
+        AppTileLayout::HalvesHorizontal => match col {
+            0 => ("Left Half".to_owned(), "Left".to_owned()),
+            _ => ("Right Half".to_owned(), "Right".to_owned()),
+        },
+        AppTileLayout::HalvesVertical => match row {
+            0 => ("Top Half".to_owned(), "Top".to_owned()),
+            _ => ("Bottom Half".to_owned(), "Bottom".to_owned()),
+        },
+        AppTileLayout::Quarters => match (row, col) {
+            (0, 0) => ("Top-Left Quarter".to_owned(), "TL".to_owned()),
+            (0, 1) => ("Top-Right Quarter".to_owned(), "TR".to_owned()),
+            (1, 0) => ("Bottom-Left Quarter".to_owned(), "BL".to_owned()),
+            _ => ("Bottom-Right Quarter".to_owned(), "BR".to_owned()),
+        },
+        AppTileLayout::ThirdsHorizontal => match col {
+            0 => ("Left Third".to_owned(), "Left".to_owned()),
+            1 => ("Center Third".to_owned(), "Center".to_owned()),
+            _ => ("Right Third".to_owned(), "Right".to_owned()),
+        },
+        AppTileLayout::ThirdsVertical => match row {
+            0 => ("Top Third".to_owned(), "Top".to_owned()),
+            1 => ("Middle Third".to_owned(), "Middle".to_owned()),
+            _ => ("Bottom Third".to_owned(), "Bottom".to_owned()),
+        },
+        AppTileLayout::FourthsHorizontal => (
+            format!("Col {}/4 (Fourth #{slot_num})", col + 1),
+            format!("C{}", col + 1),
+        ),
+        AppTileLayout::FifthsHorizontal => (
+            format!("Col {}/5 (Fifth #{slot_num})", col + 1),
+            format!("C{}", col + 1),
+        ),
+        AppTileLayout::Sixths => match (row, col) {
+            (0, 0) => ("Top-Left Sixth".to_owned(), "TL".to_owned()),
+            (0, 1) => ("Top-Center Sixth".to_owned(), "TC".to_owned()),
+            (0, 2) => ("Top-Right Sixth".to_owned(), "TR".to_owned()),
+            (1, 0) => ("Bottom-Left Sixth".to_owned(), "BL".to_owned()),
+            (1, 1) => ("Bottom-Center Sixth".to_owned(), "BC".to_owned()),
+            _ => ("Bottom-Right Sixth".to_owned(), "BR".to_owned()),
+        },
+        AppTileLayout::SixthsVertical => {
+            let side = if col == 0 { "Left" } else { "Right" };
+            (
+                format!(
+                    "{} · {side} (Sixth #{slot_num})",
+                    row_position_word(row, rows)
+                ),
+                format!("R{}C{}", row + 1, col + 1),
+            )
+        }
+        AppTileLayout::Eighths => (
+            format!(
+                "{} · Col {}/4 (Eighth #{slot_num})",
+                row_position_word(row, rows),
+                col + 1
+            ),
+            format!("R{}C{}", row + 1, col + 1),
+        ),
+        AppTileLayout::EighthsVertical => {
+            let side = if col == 0 { "Left" } else { "Right" };
+            (
+                format!("Row {}/4 · {side} (Eighth #{slot_num})", row + 1),
+                format!("R{}C{}", row + 1, col + 1),
+            )
+        }
+        AppTileLayout::Ninths => match (row, col) {
+            (0, 0) => ("Top-Left Ninth".to_owned(), "TL".to_owned()),
+            (0, 1) => ("Top-Center Ninth".to_owned(), "TC".to_owned()),
+            (0, 2) => ("Top-Right Ninth".to_owned(), "TR".to_owned()),
+            (1, 0) => ("Middle-Left Ninth".to_owned(), "ML".to_owned()),
+            (1, 1) => ("Center Ninth".to_owned(), "C".to_owned()),
+            (1, 2) => ("Middle-Right Ninth".to_owned(), "MR".to_owned()),
+            (2, 0) => ("Bottom-Left Ninth".to_owned(), "BL".to_owned()),
+            (2, 1) => ("Bottom-Center Ninth".to_owned(), "BC".to_owned()),
+            _ => ("Bottom-Right Ninth".to_owned(), "BR".to_owned()),
+        },
+        AppTileLayout::Tenths => (
+            format!(
+                "{} · Col {}/5 (Tenth #{slot_num})",
+                row_position_word(row, rows),
+                col + 1
+            ),
+            format!("R{}C{}", row + 1, col + 1),
+        ),
+        AppTileLayout::TenthsVertical => {
+            let side = if col == 0 { "Left" } else { "Right" };
+            (
+                format!("Row {}/5 · {side} (Tenth #{slot_num})", row + 1),
+                format!("R{}C{}", row + 1, col + 1),
+            )
+        }
+        AppTileLayout::Twelfths => (
+            format!(
+                "{} · Col {}/4 (Twelfth #{slot_num})",
+                row_position_word(row, rows),
+                col + 1
+            ),
+            format!("R{}C{}", row + 1, col + 1),
+        ),
+        AppTileLayout::TwelfthsVertical => (
+            format!(
+                "Row {}/4 · Col {}/3 (Twelfth #{slot_num})",
+                row + 1,
+                col + 1
+            ),
+            format!("R{}C{}", row + 1, col + 1),
+        ),
+        _ => {
+            let label = if cols == 1 && rows == 1 {
+                "Full Display (1×1)".to_owned()
+            } else if rows == 1 {
+                format!("Col {}/{cols} ({cols}×1 Grid · #{slot_num})", col + 1)
+            } else if cols == 1 {
+                format!("Row {}/{rows} (1×{rows} Grid · #{slot_num})", row + 1)
+            } else {
+                format!(
+                    "{} · Col {}/{cols} ({cols}×{rows} Grid · #{slot_num})",
+                    row_position_word(row, rows),
+                    col + 1
+                )
+            };
+            (label, format!("R{}C{}", row + 1, col + 1))
+        }
+    }
+}
+
+pub fn grid_position_slots_for_layout(layout: AppTileLayout) -> Vec<GridPositionSlot> {
+    match layout {
+        AppTileLayout::MasterStackHalf => {
+            let left = GridCellSpec {
+                cols: 2,
+                rows: 1,
+                col: 0,
+                row: 0,
+                col_span: 1,
+                row_span: 1,
+            };
+            let right = GridCellSpec {
+                cols: 2,
+                rows: 1,
+                col: 1,
+                row: 0,
+                col_span: 1,
+                row_span: 1,
+            };
+            return vec![
+                GridPositionSlot {
+                    id: "grid:master-stack-half:0".to_owned(),
+                    layout,
+                    cell: left,
+                    index: 0,
+                    label: "Master Left Half".to_owned(),
+                    short_label: "Master".to_owned(),
+                    keywords: vec![
+                        "master".to_owned(),
+                        "left".to_owned(),
+                        "half".to_owned(),
+                        "1".to_owned(),
+                    ],
+                },
+                GridPositionSlot {
+                    id: "grid:master-stack-half:1".to_owned(),
+                    layout,
+                    cell: right,
+                    index: 1,
+                    label: "Stack Right Half".to_owned(),
+                    short_label: "Stack".to_owned(),
+                    keywords: vec![
+                        "stack".to_owned(),
+                        "right".to_owned(),
+                        "half".to_owned(),
+                        "2".to_owned(),
+                    ],
+                },
+            ];
+        }
+        AppTileLayout::MasterStackTwoThirds => {
+            let left = GridCellSpec {
+                cols: 3,
+                rows: 1,
+                col: 0,
+                row: 0,
+                col_span: 2,
+                row_span: 1,
+            };
+            let right = GridCellSpec {
+                cols: 3,
+                rows: 1,
+                col: 2,
+                row: 0,
+                col_span: 1,
+                row_span: 1,
+            };
+            return vec![
+                GridPositionSlot {
+                    id: "grid:master-stack-two-thirds:0".to_owned(),
+                    layout,
+                    cell: left,
+                    index: 0,
+                    label: "Master Left Two-Thirds".to_owned(),
+                    short_label: "2/3".to_owned(),
+                    keywords: vec![
+                        "master".to_owned(),
+                        "two thirds".to_owned(),
+                        "2/3".to_owned(),
+                        "left".to_owned(),
+                    ],
+                },
+                GridPositionSlot {
+                    id: "grid:master-stack-two-thirds:1".to_owned(),
+                    layout,
+                    cell: right,
+                    index: 1,
+                    label: "Stack Right Third".to_owned(),
+                    short_label: "1/3".to_owned(),
+                    keywords: vec![
+                        "stack".to_owned(),
+                        "right".to_owned(),
+                        "third".to_owned(),
+                        "1/3".to_owned(),
+                    ],
+                },
+            ];
+        }
+        _ => {}
+    }
+
+    let Some((cols, rows)) = layout.grid_dimensions() else {
+        return Vec::new();
+    };
+    let layout_id = layout.id();
+    let total = usize::from(cols) * usize::from(rows);
+    let mut slots = Vec::with_capacity(total);
+    for row in 0..rows {
+        for col in 0..cols {
+            let index = usize::from(row) * usize::from(cols) + usize::from(col);
+            let slot_num = index + 1;
+            let cell = GridCellSpec {
+                cols,
+                rows,
+                col,
+                row,
+                col_span: 1,
+                row_span: 1,
+            };
+            let (label, short_label) = grid_cell_label_and_short(layout, cols, rows, col, row);
+            let mut keywords = layout.keywords();
+            keywords.push(format!("{cols}x{rows} {slot_num}"));
+            keywords.push(format!("{cols}x{rows} {},{}", row + 1, col + 1));
+            keywords.push(format!("r{}c{}", row + 1, col + 1));
+            keywords.push(label.to_lowercase());
+            slots.push(GridPositionSlot {
+                id: format!("grid:{layout_id}:{row},{col}"),
+                layout,
+                cell,
+                index,
+                label,
+                short_label,
+                keywords,
+            });
+        }
+    }
+    slots
+}
+
+fn slot_tuple_at(layout: AppTileLayout, index: usize) -> Option<(AppTileLayout, GridCellSpec, String)> {
+    let slots = grid_position_slots_for_layout(layout);
+    let slot = slots.get(index)?;
+    Some((slot.layout, slot.cell, slot.label.clone()))
+}
+
+fn parse_named_grid_phrase(phrase: &str) -> Option<(AppTileLayout, usize)> {
+    let clean = phrase.replace(['-', '_'], " ");
+    let normalized = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    match normalized.as_str() {
+        "left half" | "first half" => Some((AppTileLayout::HalvesHorizontal, 0)),
+        "right half" | "second half" | "last half" => Some((AppTileLayout::HalvesHorizontal, 1)),
+        "top half" | "upper half" => Some((AppTileLayout::HalvesVertical, 0)),
+        "bottom half" | "lower half" => Some((AppTileLayout::HalvesVertical, 1)),
+
+        "top left quarter" | "upper left quarter" | "tl quarter" | "first quarter" => {
+            Some((AppTileLayout::Quarters, 0))
+        }
+        "top right quarter" | "upper right quarter" | "tr quarter" | "second quarter" => {
+            Some((AppTileLayout::Quarters, 1))
+        }
+        "bottom left quarter" | "lower left quarter" | "bl quarter" | "third quarter" => {
+            Some((AppTileLayout::Quarters, 2))
+        }
+        "bottom right quarter"
+        | "lower right quarter"
+        | "br quarter"
+        | "fourth quarter"
+        | "last quarter" => Some((AppTileLayout::Quarters, 3)),
+
+        "left third" | "first third" => Some((AppTileLayout::ThirdsHorizontal, 0)),
+        "center third" | "middle third" | "second third" => {
+            Some((AppTileLayout::ThirdsHorizontal, 1))
+        }
+        "right third" | "last third" | "third third" => Some((AppTileLayout::ThirdsHorizontal, 2)),
+        "top third" | "upper third" => Some((AppTileLayout::ThirdsVertical, 0)),
+        "bottom third" | "lower third" => Some((AppTileLayout::ThirdsVertical, 2)),
+
+        "first fourth" | "left fourth" => Some((AppTileLayout::FourthsHorizontal, 0)),
+        "second fourth" => Some((AppTileLayout::FourthsHorizontal, 1)),
+        "third fourth" => Some((AppTileLayout::FourthsHorizontal, 2)),
+        "fourth fourth" | "last fourth" | "right fourth" => {
+            Some((AppTileLayout::FourthsHorizontal, 3))
+        }
+
+        "first fifth" | "left fifth" => Some((AppTileLayout::FifthsHorizontal, 0)),
+        "second fifth" => Some((AppTileLayout::FifthsHorizontal, 1)),
+        "third fifth" => Some((AppTileLayout::FifthsHorizontal, 2)),
+        "fourth fifth" => Some((AppTileLayout::FifthsHorizontal, 3)),
+        "fifth fifth" | "last fifth" | "right fifth" => Some((AppTileLayout::FifthsHorizontal, 4)),
+
+        "top left sixth" | "tl sixth" => Some((AppTileLayout::Sixths, 0)),
+        "top center sixth" | "top middle sixth" | "tc sixth" => Some((AppTileLayout::Sixths, 1)),
+        "top right sixth" | "tr sixth" => Some((AppTileLayout::Sixths, 2)),
+        "bottom left sixth" | "bl sixth" => Some((AppTileLayout::Sixths, 3)),
+        "bottom center sixth" | "bottom middle sixth" | "bc sixth" => {
+            Some((AppTileLayout::Sixths, 4))
+        }
+        "bottom right sixth" | "br sixth" => Some((AppTileLayout::Sixths, 5)),
+
+        "top left ninth" | "tl ninth" => Some((AppTileLayout::Ninths, 0)),
+        "top center ninth" | "top middle ninth" | "tc ninth" => Some((AppTileLayout::Ninths, 1)),
+        "top right ninth" | "tr ninth" => Some((AppTileLayout::Ninths, 2)),
+        "middle left ninth" | "center left ninth" | "ml ninth" => Some((AppTileLayout::Ninths, 3)),
+        "center ninth" | "middle ninth" | "middle center ninth" => Some((AppTileLayout::Ninths, 4)),
+        "middle right ninth" | "center right ninth" | "mr ninth" => {
+            Some((AppTileLayout::Ninths, 5))
+        }
+        "bottom left ninth" | "bl ninth" => Some((AppTileLayout::Ninths, 6)),
+        "bottom center ninth" | "bottom middle ninth" | "bc ninth" => {
+            Some((AppTileLayout::Ninths, 7))
+        }
+        "bottom right ninth" | "br ninth" => Some((AppTileLayout::Ninths, 8)),
+
+        _ => None,
+    }
+}
+
+fn parse_cell_index_for_layout(layout: AppTileLayout, cell_spec: &str) -> Option<usize> {
+    let (cols, rows) = layout.grid_dimensions()?;
+    let total = usize::from(cols) * usize::from(rows);
+    let mut spec = cell_spec.trim();
+    for prefix in ["slot ", "cell ", "#"] {
+        if let Some(rest) = spec.strip_prefix(prefix) {
+            spec = rest.trim();
+        }
+    }
+    if spec.is_empty() {
+        return None;
+    }
+
+    // 1. 1-based linear slot index, e.g. "1", "3", "10".
+    if let Ok(slot_num) = spec.parse::<usize>() {
+        if (1..=total).contains(&slot_num) {
+            return Some(slot_num - 1);
+        }
+        return None;
+    }
+
+    // 2. Explicit labeled coordinates: "r2c3", "r2 c3", "row 2 col 3", "row 2, col 3", "c3r2", "col 3 row 2".
+    if let Some((row_num, col_num)) = parse_labeled_row_col(spec) {
+        if (1..=rows).contains(&row_num) && (1..=cols).contains(&col_num) {
+            return Some(usize::from(row_num - 1) * usize::from(cols) + usize::from(col_num - 1));
+        }
+        return None;
+    }
+
+    // 3. 1-based row,col coordinate pair, e.g. "2,3" or "2, 3".
+    if let Some((row_part, col_part)) = spec.split_once(',') {
+        let row_num: u8 = row_part.trim().parse().ok()?;
+        let col_num: u8 = col_part.trim().parse().ok()?;
+        if (1..=rows).contains(&row_num) && (1..=cols).contains(&col_num) {
+            return Some(usize::from(row_num - 1) * usize::from(cols) + usize::from(col_num - 1));
+        }
+        return None;
+    }
+
+    // 4. Layout-specific named cell positions.
+    let clean = spec
+        .replace(['-', '_'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    match layout {
+        AppTileLayout::HalvesHorizontal => match clean.as_str() {
+            "left" | "l" | "first" => Some(0),
+            "right" | "r" | "second" | "last" => Some(1),
+            _ => None,
+        },
+        AppTileLayout::HalvesVertical => match clean.as_str() {
+            "top" | "t" | "upper" | "first" => Some(0),
+            "bottom" | "b" | "lower" | "second" | "last" => Some(1),
+            _ => None,
+        },
+        AppTileLayout::Quarters => match clean.as_str() {
+            "top left" | "upper left" | "tl" | "first" => Some(0),
+            "top right" | "upper right" | "tr" | "second" => Some(1),
+            "bottom left" | "lower left" | "bl" | "third" => Some(2),
+            "bottom right" | "lower right" | "br" | "fourth" | "last" => Some(3),
+            _ => None,
+        },
+        AppTileLayout::ThirdsHorizontal => match clean.as_str() {
+            "left" | "l" | "first" => Some(0),
+            "center" | "middle" | "c" | "m" | "second" => Some(1),
+            "right" | "r" | "third" | "last" => Some(2),
+            _ => None,
+        },
+        AppTileLayout::ThirdsVertical => match clean.as_str() {
+            "top" | "t" | "upper" | "first" => Some(0),
+            "middle" | "center" | "m" | "c" | "second" => Some(1),
+            "bottom" | "b" | "lower" | "third" | "last" => Some(2),
+            _ => None,
+        },
+        AppTileLayout::Sixths => match clean.as_str() {
+            "top left" | "tl" => Some(0),
+            "top center" | "top middle" | "tc" => Some(1),
+            "top right" | "tr" => Some(2),
+            "bottom left" | "bl" => Some(3),
+            "bottom center" | "bottom middle" | "bc" => Some(4),
+            "bottom right" | "br" => Some(5),
+            _ => None,
+        },
+        AppTileLayout::Ninths => match clean.as_str() {
+            "top left" | "tl" => Some(0),
+            "top center" | "top middle" | "tc" => Some(1),
+            "top right" | "tr" => Some(2),
+            "middle left" | "center left" | "ml" => Some(3),
+            "center" | "middle" | "middle center" | "c" => Some(4),
+            "middle right" | "center right" | "mr" => Some(5),
+            "bottom left" | "bl" => Some(6),
+            "bottom center" | "bottom middle" | "bc" => Some(7),
+            "bottom right" | "br" => Some(8),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn parse_labeled_row_col(spec: &str) -> Option<(u8, u8)> {
+    let compact = spec.replace([' ', ','], "");
+    if let Some(rest) = compact.strip_prefix("row") {
+        let (r, c) = rest
+            .split_once("col")
+            .or_else(|| rest.split_once('c'))?;
+        return Some((r.parse().ok()?, c.parse().ok()?));
+    }
+    if let Some(rest) = compact.strip_prefix("col") {
+        let (c, r) = rest
+            .split_once("row")
+            .or_else(|| rest.split_once('r'))?;
+        return Some((r.parse().ok()?, c.parse().ok()?));
+    }
+    if let Some(rest) = compact.strip_prefix('r') {
+        let (r, c) = rest.split_once('c')?;
+        return Some((r.parse().ok()?, c.parse().ok()?));
+    }
+    if let Some(rest) = compact.strip_prefix('c') {
+        let (c, r) = rest.split_once('r')?;
+        return Some((r.parse().ok()?, c.parse().ok()?));
+    }
+    None
+}
+
+pub fn parse_grid_position(input: &str) -> Option<(AppTileLayout, GridCellSpec, String)> {
+    let normalized = normalize_query_text(input);
+    if normalized.is_empty() {
+        return None;
+    }
+
+    if let Some((layout, idx)) = parse_named_grid_phrase(&normalized) {
+        return slot_tuple_at(layout, idx);
+    }
+
+    let tokens: Vec<&str> = normalized.split_whitespace().collect();
+    if tokens.len() < 2 {
+        return None;
+    }
+
+    // Try 2-token layout prefixes first (e.g. "sixths vertical 4", "custom 6x2 5"),
+    // then 1-token layout prefixes (e.g. "quarters 1", "4x2 2,3", "halves left").
+    for prefix_len in [2usize, 1usize] {
+        if tokens.len() <= prefix_len {
+            continue;
+        }
+        let prefix = tokens[..prefix_len].join(" ");
+        let rest = tokens[prefix_len..].join(" ");
+
+        let Some(mut layout) = AppTileLayout::parse(&prefix) else {
+            continue;
+        };
+        if layout.grid_dimensions().is_none() {
+            continue;
+        }
+
+        // Allow "halves top"/"halves bottom" and "thirds top"/"thirds bottom" to route
+        // directly to the vertical variant.
+        let rest_clean = rest.replace(['-', '_'], " ");
+        if prefix_len == 1 {
+            if layout == AppTileLayout::HalvesHorizontal
+                && matches!(rest_clean.as_str(), "top" | "bottom" | "upper" | "lower")
+            {
+                layout = AppTileLayout::HalvesVertical;
+            } else if layout == AppTileLayout::ThirdsHorizontal
+                && matches!(rest_clean.as_str(), "top" | "bottom" | "upper" | "lower")
+            {
+                layout = AppTileLayout::ThirdsVertical;
+            }
+        }
+
+        if let Some(idx) = parse_cell_index_for_layout(layout, &rest) {
+            return slot_tuple_at(layout, idx);
+        }
+    }
+
+    None
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum TileScope {
+    #[default]
+    ActiveDisplay,
+    AllDisplays,
+}
+
+impl TileScope {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::ActiveDisplay => "active-display",
+            Self::AllDisplays => "all-displays",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::ActiveDisplay => "Current Display",
+            Self::AllDisplays => "All Displays",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match normalize_query_text(raw).as_str() {
+            "active" | "active-display" | "active display" | "current" | "current-display"
+            | "current display" | "display" => Some(Self::ActiveDisplay),
+            "all" | "all-displays" | "all displays" | "every display" | "gather" => {
+                Some(Self::AllDisplays)
+            }
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AppMatch {
+    ActiveApp,
+    BundleId(String),
+    AppName(String),
+    BundleOrName {
+        bundle_id: String,
+        app_name: String,
+    },
+}
+
+impl AppMatch {
+    pub fn from_window(window: &WindowInfo) -> Self {
+        Self::BundleOrName {
+            bundle_id: window.bundle_id.clone(),
+            app_name: window.app_name.clone(),
+        }
+    }
+
+    pub fn from_group(group: &AppWindowGroup) -> Self {
+        Self::BundleOrName {
+            bundle_id: group.bundle_id.clone(),
+            app_name: group.app_name.clone(),
+        }
+    }
+
+    pub fn matches(&self, window: &WindowInfo) -> bool {
+        match self {
+            Self::ActiveApp => false,
+            Self::BundleId(target) => {
+                let target = target.trim();
+                !target.is_empty() && window.bundle_id.trim().eq_ignore_ascii_case(target)
+            }
+            Self::AppName(target) => {
+                let target = target.trim();
+                !target.is_empty() && window.app_name.trim().eq_ignore_ascii_case(target)
+            }
+            Self::BundleOrName {
+                bundle_id,
+                app_name,
+            } => {
+                let tb = bundle_id.trim();
+                let ta = app_name.trim();
+                let wb = window.bundle_id.trim();
+                let wa = window.app_name.trim();
+                if !tb.is_empty() && !wb.is_empty() {
+                    wb.eq_ignore_ascii_case(tb)
+                } else if !ta.is_empty() && !wa.is_empty() {
+                    wa.eq_ignore_ascii_case(ta)
+                } else if !tb.is_empty() {
+                    wb.eq_ignore_ascii_case(tb)
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    fn describe(&self) -> String {
+        match self {
+            Self::ActiveApp => "active application".to_owned(),
+            Self::BundleId(bundle) => bundle.trim().to_owned(),
+            Self::AppName(name) => name.trim().to_owned(),
+            Self::BundleOrName {
+                bundle_id,
+                app_name,
+            } => {
+                if !app_name.trim().is_empty() {
+                    app_name.trim().to_owned()
+                } else {
+                    bundle_id.trim().to_owned()
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppWindowGroup {
+    pub display_name: String,
+    pub app_name: String,
+    pub bundle_id: String,
+    pub on_target_display_count: usize,
+    pub total_window_count: usize,
+    pub has_active_window: bool,
+}
+
+impl AppWindowGroup {
+    pub fn to_app_match(&self) -> AppMatch {
+        AppMatch::from_group(self)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppTileAssignment {
+    pub window_id: String,
+    pub window_title: String,
+    pub slot_index: usize,
+    pub slot_label: String,
+    pub desktop_id: Option<String>,
+    pub previous: UndoSnapshot,
+    pub target: WindowRect,
+    pub resizable: bool,
+    pub wrapped: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppTilePlan {
+    pub app_name: String,
+    pub bundle_id: String,
+    pub target_desktop_id: String,
+    pub target_screen_id: String,
+    pub layout: AppTileLayout,
+    pub scope: TileScope,
+    pub assignments: Vec<AppTileAssignment>,
+    pub skipped_fullscreen: usize,
+    pub skipped_unpositionable: usize,
+    pub wrapped_count: usize,
+}
+
+pub fn is_xcast_self_window(window: &WindowInfo) -> bool {
+    let bundle = window.bundle_id.trim();
+    if bundle.eq_ignore_ascii_case("dev.xcast.desktop")
+        || bundle.eq_ignore_ascii_case("com.xcast.desktop")
+        || bundle.eq_ignore_ascii_case("dev.xcast.launcher")
+        || bundle.eq_ignore_ascii_case("com.xcast.launcher")
+        || bundle.eq_ignore_ascii_case("cc.corrin.xcast.desktop")
+        || bundle.eq_ignore_ascii_case("cc.corrin.xcast.launcher")
+    {
+        return true;
+    }
+    window.app_name.trim().eq_ignore_ascii_case("xcast")
+}
+
+fn app_group_key(window: &WindowInfo) -> Option<String> {
+    let bundle = window.bundle_id.trim();
+    if !bundle.is_empty() {
+        return Some(format!("bundle:{}", bundle.to_lowercase()));
+    }
+    let name = window.app_name.trim();
+    if !name.is_empty() {
+        return Some(format!("name:{}", name.to_lowercase()));
+    }
+    None
+}
+
+fn resolve_target_desktop<'a>(
+    windows: &[WindowInfo],
+    desktops: &'a [DesktopInfo],
+    active: &'a [DesktopInfo],
+    target_desktop_id: Option<&str>,
+) -> Result<&'a DesktopInfo> {
+    if active.is_empty() {
+        bail!("No active desktop display available");
+    }
+    if let Some(tid) = target_desktop_id.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(found) = active.iter().find(|desktop| desktop.id == tid) {
+            return Ok(found);
+        }
+        if let Some(found) = desktops.iter().find(|desktop| desktop.id == tid) {
+            if found.desktop_type == "fullscreen" {
+                bail!("Target desktop `{tid}` is a fullscreen Space");
+            }
+            if !found.active {
+                bail!("Target desktop `{tid}` is an inactive Space");
+            }
+            bail!("Target desktop `{tid}` is not a usable display");
+        }
+        bail!("Target desktop `{tid}` is unavailable");
+    }
+
+    if let Some(active_win) = windows
+        .iter()
+        .find(|w| w.active && !is_xcast_self_window(w))
+        .or_else(|| windows.iter().find(|w| w.active))
+    {
+        let idx = resolve_desktop_index(active_win, active);
+        return Ok(&active[idx]);
+    }
+    Ok(&active[0])
+}
+
+fn window_on_target_desktop(
+    window: &WindowInfo,
+    target_desktop: &DesktopInfo,
+    desktops: &[DesktopInfo],
+    active: &[DesktopInfo],
+) -> bool {
+    if window_is_on_inactive_space(window, desktops, active) {
+        return false;
+    }
+    if !window.desktop_id.is_empty() && active.iter().any(|d| d.id == window.desktop_id) {
+        return window.desktop_id == target_desktop.id;
+    }
+    if active.is_empty() {
+        return false;
+    }
+    active[resolve_desktop_index(window, active)].id == target_desktop.id
+}
+
+pub fn list_tileable_app_groups(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    target_desktop_id: Option<&str>,
+) -> Vec<AppWindowGroup> {
+    let active = usable_active_desktops(desktops);
+    let target_desktop = if active.is_empty() {
+        None
+    } else if let Some(tid) = target_desktop_id.map(str::trim).filter(|s| !s.is_empty()) {
+        active.iter().find(|d| d.id == tid)
+    } else {
+        resolve_target_desktop(windows, desktops, &active, None).ok()
+    };
+
+    let mut groups: HashMap<String, AppWindowGroup> = HashMap::new();
+    for window in windows {
+        if is_xcast_self_window(window) || window.fullscreen || !window.positionable {
+            continue;
+        }
+        if !active.is_empty() && window_is_on_inactive_space(window, desktops, &active) {
+            continue;
+        }
+        let Some(key) = app_group_key(window) else {
+            continue;
+        };
+        let on_target = target_desktop
+            .is_some_and(|td| window_on_target_desktop(window, td, desktops, &active));
+        let entry = groups.entry(key).or_insert_with(|| {
+            let trimmed_name = window.app_name.trim();
+            let trimmed_bundle = window.bundle_id.trim();
+            let display_name = if !trimmed_name.is_empty() {
+                trimmed_name.to_owned()
+            } else {
+                trimmed_bundle.to_owned()
+            };
+            AppWindowGroup {
+                display_name,
+                app_name: trimmed_name.to_owned(),
+                bundle_id: trimmed_bundle.to_owned(),
+                on_target_display_count: 0,
+                total_window_count: 0,
+                has_active_window: false,
+            }
+        });
+        if entry.app_name.is_empty() && !window.app_name.trim().is_empty() {
+            entry.app_name = window.app_name.trim().to_owned();
+            entry.display_name = entry.app_name.clone();
+        }
+        if entry.bundle_id.is_empty() && !window.bundle_id.trim().is_empty() {
+            entry.bundle_id = window.bundle_id.trim().to_owned();
+        }
+        entry.total_window_count += 1;
+        if on_target {
+            entry.on_target_display_count += 1;
+        }
+        if window.active {
+            entry.has_active_window = true;
+        }
+    }
+
+    let mut result: Vec<AppWindowGroup> = groups.into_values().collect();
+    result.sort_by(|left, right| {
+        right
+            .has_active_window
+            .cmp(&left.has_active_window)
+            .then_with(|| right.on_target_display_count.cmp(&left.on_target_display_count))
+            .then_with(|| right.total_window_count.cmp(&left.total_window_count))
+            .then_with(|| {
+                left.display_name
+                    .to_lowercase()
+                    .cmp(&right.display_name.to_lowercase())
+            })
+            .then_with(|| left.bundle_id.cmp(&right.bundle_id))
+    });
+    result
+}
+
+fn compute_layout_slots(
+    frame: WindowRect,
+    gaps: WindowGaps,
+    layout: AppTileLayout,
+    window_count: usize,
+) -> Result<Vec<(WindowRect, String)>> {
+    validate_frame(frame)?;
+    if window_count == 0 {
+        return Ok(Vec::new());
+    }
+
+    match layout {
+        AppTileLayout::AutoGrid => {
+            let (cols, rows) = auto_grid_dimensions(window_count);
+            let canonical = AppTileLayout::from_grid_dims(cols, rows)
+                .unwrap_or(AppTileLayout::AutoGrid);
+            let total = usize::from(cols) * usize::from(rows);
+            let mut out = Vec::with_capacity(total);
+            for row in 0..rows {
+                for col in 0..cols {
+                    let rect = compute_grid_cell_rect(frame, gaps, cols, rows, col, row, 1, 1)?;
+                    let (label, _) = grid_cell_label_and_short(canonical, cols, rows, col, row);
+                    out.push((rect, label));
+                }
+            }
+            Ok(out)
+        }
+        AppTileLayout::MasterStackHalf | AppTileLayout::MasterStackTwoThirds => {
+            if window_count == 1 {
+                let rect = compute_grid_cell_rect(frame, gaps, 1, 1, 0, 0, 1, 1)?;
+                return Ok(vec![(rect, "Master (Full Display)".to_owned())]);
+            }
+            let (cols, master_span, stack_col, master_label) = match layout {
+                AppTileLayout::MasterStackHalf => (2usize, 1usize, 1usize, "Master Left Half"),
+                AppTileLayout::MasterStackTwoThirds => {
+                    (3usize, 2usize, 2usize, "Master Left Two-Thirds")
+                }
+                _ => unreachable!(),
+            };
+            let stack_count = window_count - 1;
+            let (master_x, master_w) =
+                partition_axis_span(frame.x, frame.width, gaps, cols, 0, master_span);
+            let (stack_x, stack_w) =
+                partition_axis_span(frame.x, frame.width, gaps, cols, stack_col, 1);
+
+            let mut stack_rects = Vec::with_capacity(stack_count);
+            for idx in 0..stack_count {
+                let (sy, sh) =
+                    partition_axis_span(frame.y, frame.height, gaps, stack_count, idx, 1);
+                stack_rects.push((
+                    WindowRect {
+                        x: stack_x,
+                        y: sy,
+                        width: stack_w,
+                        height: sh,
+                    },
+                    format!("Stack {}/{stack_count}", idx + 1),
+                ));
+            }
+            let master_y0 = stack_rects[0].0.y;
+            let last_stack = &stack_rects[stack_count - 1].0;
+            let master_y1 = last_stack.y + last_stack.height;
+            let master_rect = WindowRect {
+                x: master_x,
+                y: master_y0,
+                width: master_w,
+                height: (master_y1 - master_y0).max(1.0),
+            };
+            let mut out = Vec::with_capacity(window_count);
+            out.push((master_rect, master_label.to_owned()));
+            out.extend(stack_rects);
+            Ok(out)
+        }
+        AppTileLayout::Cascade => {
+            let start_x = frame.x.round();
+            let end_x = (frame.x + frame.width).round().max(start_x + 1.0);
+            let len_x = end_x - start_x;
+            let start_y = frame.y.round();
+            let end_y = (frame.y + frame.height).round().max(start_y + 1.0);
+            let len_y = end_y - start_y;
+
+            let req_outer = f64::from(gaps.outer.min(MAX_GAP_PX));
+            let outer_x = req_outer.min(((len_x - 1.0) / 2.0).floor().max(0.0));
+            let outer_y = req_outer.min(((len_y - 1.0) / 2.0).floor().max(0.0));
+            let area = WindowRect {
+                x: start_x + outer_x,
+                y: start_y + outer_y,
+                width: (len_x - 2.0 * outer_x).max(1.0),
+                height: (len_y - 2.0 * outer_y).max(1.0),
+            };
+
+            if window_count == 1 {
+                return Ok(vec![(area, "Cascade #1".to_owned())]);
+            }
+
+            let win_w = (area.width * CASCADE_WINDOW_RATIO)
+                .round()
+                .clamp(1.0, area.width);
+            let win_h = (area.height * CASCADE_WINDOW_RATIO)
+                .round()
+                .clamp(1.0, area.height);
+            let max_travel_x = (area.width - win_w).max(0.0);
+            let max_travel_y = (area.height - win_h).max(0.0);
+            let steps = (window_count - 1) as f64;
+            let dx = if steps * CASCADE_STEP_PX <= max_travel_x {
+                CASCADE_STEP_PX
+            } else {
+                max_travel_x / steps
+            };
+            let dy = if steps * CASCADE_STEP_PX <= max_travel_y {
+                CASCADE_STEP_PX
+            } else {
+                max_travel_y / steps
+            };
+
+            let mut out = Vec::with_capacity(window_count);
+            for i in 0..window_count {
+                let x = (area.x + (i as f64) * dx)
+                    .round()
+                    .clamp(area.x, area.x + max_travel_x);
+                let y = (area.y + (i as f64) * dy)
+                    .round()
+                    .clamp(area.y, area.y + max_travel_y);
+                out.push((
+                    WindowRect {
+                        x,
+                        y,
+                        width: win_w,
+                        height: win_h,
+                    },
+                    format!("Cascade #{}", i + 1),
+                ));
+            }
+            Ok(out)
+        }
+        AppTileLayout::CustomGrid { cols, rows } => {
+            AppTileLayout::custom_grid(cols, rows)?;
+            let mut out = Vec::with_capacity(usize::from(cols) * usize::from(rows));
+            for row in 0..rows {
+                for col in 0..cols {
+                    let rect = compute_grid_cell_rect(frame, gaps, cols, rows, col, row, 1, 1)?;
+                    let (label, _) = grid_cell_label_and_short(layout, cols, rows, col, row);
+                    out.push((rect, label));
+                }
+            }
+            Ok(out)
+        }
+        fixed => {
+            let (cols, rows) = fixed
+                .grid_dimensions()
+                .context("Unsupported tiling layout")?;
+            let mut out = Vec::with_capacity(usize::from(cols) * usize::from(rows));
+            for row in 0..rows {
+                for col in 0..cols {
+                    let rect = compute_grid_cell_rect(frame, gaps, cols, rows, col, row, 1, 1)?;
+                    let (label, _) = grid_cell_label_and_short(fixed, cols, rows, col, row);
+                    out.push((rect, label));
+                }
+            }
+            Ok(out)
+        }
+    }
+}
+
+fn sort_windows_for_tiling(windows: &mut [&WindowInfo]) {
+    let y_bucket = |w: &WindowInfo| -> i64 {
+        w.bounds
+            .map_or(i64::MAX, |b| (b.y / TILE_SORT_Y_BUCKET_PX).floor() as i64)
+    };
+    let x_pos = |w: &WindowInfo| -> f64 { w.bounds.map_or(f64::INFINITY, |b| b.x) };
+
+    windows.sort_by(|left, right| {
+        right
+            .active
+            .cmp(&left.active)
+            .then_with(|| y_bucket(left).cmp(&y_bucket(right)))
+            .then_with(|| x_pos(left).total_cmp(&x_pos(right)))
+            .then_with(|| left.id.cmp(&right.id))
+    });
+}
+
+pub fn plan_app_window_tiling(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    target_app: &AppMatch,
+    target_desktop_id: Option<&str>,
+    scope: TileScope,
+    layout: AppTileLayout,
+    gaps: WindowGaps,
+) -> Result<AppTilePlan> {
+    if let AppTileLayout::CustomGrid { cols, rows } = layout {
+        AppTileLayout::custom_grid(cols, rows)?;
+    }
+    let active = usable_active_desktops(desktops);
+    let target_desktop = resolve_target_desktop(windows, desktops, &active, target_desktop_id)?;
+
+    let effective_match = match target_app {
+        AppMatch::ActiveApp => {
+            let source = windows
+                .iter()
+                .find(|w| {
+                    w.active
+                        && !is_xcast_self_window(w)
+                        && !window_is_on_inactive_space(w, desktops, &active)
+                })
+                .or_else(|| {
+                    windows.iter().find(|w| {
+                        !is_xcast_self_window(w)
+                            && !w.fullscreen
+                            && w.positionable
+                            && window_on_target_desktop(w, target_desktop, desktops, &active)
+                    })
+                })
+                .or_else(|| {
+                    windows.iter().find(|w| {
+                        !is_xcast_self_window(w)
+                            && !w.fullscreen
+                            && w.positionable
+                            && !window_is_on_inactive_space(w, desktops, &active)
+                    })
+                })
+                .context("No active application window available to tile")?;
+            AppMatch::from_window(source)
+        }
+        other => other.clone(),
+    };
+
+    let mut eligible: Vec<&WindowInfo> = Vec::new();
+    let mut skipped_fullscreen = 0usize;
+    let mut skipped_unpositionable = 0usize;
+    let mut other_display_tileable = 0usize;
+
+    for window in windows {
+        if is_xcast_self_window(window) || !effective_match.matches(window) {
+            continue;
+        }
+        let win_desktop = desktops
+            .iter()
+            .find(|d| !window.desktop_id.is_empty() && d.id == window.desktop_id);
+
+        if window.fullscreen {
+            let relevant_for_scope = match scope {
+                TileScope::AllDisplays => true,
+                TileScope::ActiveDisplay => {
+                    window.desktop_id == target_desktop.id
+                        || window.desktop_id.is_empty()
+                        || win_desktop.is_some_and(|d| {
+                            !d.screen_id.is_empty() && d.screen_id == target_desktop.screen_id
+                        })
+                }
+            };
+            if relevant_for_scope {
+                skipped_fullscreen += 1;
+            }
+            continue;
+        }
+
+        // Never move windows across macOS Spaces from an inactive Space.
+        if window_is_on_inactive_space(window, desktops, &active) {
+            continue;
+        }
+
+        let on_target = window_on_target_desktop(window, target_desktop, desktops, &active);
+        if scope == TileScope::ActiveDisplay && !on_target {
+            if window.positionable {
+                other_display_tileable += 1;
+            }
+            continue;
+        }
+
+        // Even under AllDisplays, never emit a same-screen cross-Space move.
+        if !on_target {
+            let win_active = &active[resolve_desktop_index(window, &active)];
+            if !win_active.screen_id.is_empty()
+                && !target_desktop.screen_id.is_empty()
+                && win_active.screen_id == target_desktop.screen_id
+                && win_active.id != target_desktop.id
+            {
+                continue;
+            }
+        }
+
+        if !window.positionable {
+            skipped_unpositionable += 1;
+            continue;
+        }
+
+        eligible.push(window);
+    }
+
+    if eligible.is_empty() {
+        let app_label = effective_match.describe();
+        if skipped_fullscreen > 0 || skipped_unpositionable > 0 {
+            bail!(
+                "No tileable windows for {app_label} ({skipped_fullscreen} fullscreen, {skipped_unpositionable} unpositionable skipped)"
+            );
+        }
+        if scope == TileScope::ActiveDisplay && other_display_tileable > 0 {
+            bail!(
+                "No tileable windows for {app_label} on the current display ({other_display_tileable} available across All Displays)"
+            );
+        }
+        bail!("No tileable windows found for {app_label}");
+    }
+
+    sort_windows_for_tiling(&mut eligible);
+
+    let slots = compute_layout_slots(target_desktop.frame, gaps, layout, eligible.len())?;
+    if slots.is_empty() {
+        bail!("Layout `{}` produced no tile slots", layout.title());
+    }
+
+    let app_name = eligible
+        .iter()
+        .map(|w| w.app_name.trim())
+        .find(|name| !name.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| effective_match.describe());
+    let bundle_id = eligible
+        .iter()
+        .map(|w| w.bundle_id.trim())
+        .find(|bundle| !bundle.is_empty())
+        .unwrap_or("")
+        .to_owned();
+
+    let mut wrapped_count = 0usize;
+    let mut assignments = Vec::with_capacity(eligible.len());
+    for (idx, window) in eligible.iter().enumerate() {
+        let wrapped = idx >= slots.len();
+        if wrapped {
+            wrapped_count += 1;
+        }
+        let slot_index = idx % slots.len();
+        let (target_rect, slot_label) = &slots[slot_index];
+        let on_target = window_on_target_desktop(window, target_desktop, desktops, &active);
+        let desktop_id = (!on_target).then(|| target_desktop.id.clone());
+        let previous = UndoSnapshot {
+            desktop_id: window.desktop_id.clone(),
+            bounds: match window.bounds {
+                Some(rect) => SavedBounds::Rect(rect),
+                None => SavedBounds::Fullscreen,
+            },
+        };
+        assignments.push(AppTileAssignment {
+            window_id: window.id.clone(),
+            window_title: window.title.clone(),
+            slot_index,
+            slot_label: slot_label.clone(),
+            desktop_id,
+            previous,
+            target: *target_rect,
+            resizable: window.resizable,
+            wrapped,
+        });
+    }
+
+    Ok(AppTilePlan {
+        app_name,
+        bundle_id,
+        target_desktop_id: target_desktop.id.clone(),
+        target_screen_id: target_desktop.screen_id.clone(),
+        layout,
+        scope,
+        assignments,
+        skipped_fullscreen,
+        skipped_unpositionable,
+        wrapped_count,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1882,5 +3899,1180 @@ mod tests {
             cycle.resolve_at("10:1", WindowPreset::LeftHalf, t3 + Duration::from_millis(400)),
             WindowPreset::LeftHalf
         );
+    }
+
+    fn app_window(
+        id: &str,
+        app_name: &str,
+        bundle_id: &str,
+        desktop_id: &str,
+        active: bool,
+        bounds: WindowRect,
+    ) -> WindowInfo {
+        WindowInfo {
+            id: id.to_owned(),
+            active,
+            title: format!("{app_name} {id}"),
+            app_name: app_name.to_owned(),
+            app_path: format!("/Applications/{app_name}.app"),
+            bundle_id: bundle_id.to_owned(),
+            desktop_id: desktop_id.to_owned(),
+            fullscreen: false,
+            positionable: true,
+            resizable: true,
+            fullscreen_settable: true,
+            bounds: Some(bounds),
+        }
+    }
+
+    #[test]
+    fn grid_cell_rect_is_pixel_exact_with_zero_seams_and_overlaps_across_all_grids() {
+        let frames = [
+            WindowRect {
+                x: 0.0,
+                y: 25.0,
+                width: 1920.0,
+                height: 1055.0,
+            },
+            WindowRect {
+                x: -2560.0,
+                y: -900.0,
+                width: 1730.0,
+                height: 1091.0,
+            },
+            WindowRect {
+                x: 13.0,
+                y: 37.0,
+                width: 1367.0,
+                height: 769.0,
+            },
+        ];
+        let grids: &[(u8, u8)] = &[
+            (2, 1),
+            (1, 2),
+            (2, 2),
+            (3, 1),
+            (1, 3),
+            (4, 1),
+            (5, 1),
+            (3, 2),
+            (2, 3),
+            (4, 2),
+            (2, 4),
+            (3, 3),
+            (5, 2),
+            (2, 5),
+            (4, 3),
+            (3, 4),
+            (6, 2),
+            (6, 6),
+        ];
+        let gap_cases = [
+            WindowGaps { outer: 0, inner: 0 },
+            WindowGaps {
+                outer: 12,
+                inner: 10,
+            },
+            WindowGaps {
+                outer: 13,
+                inner: 7,
+            },
+        ];
+
+        for frame in frames {
+            for gaps in gap_cases {
+                for &(cols, rows) in grids {
+                    let mut cells = Vec::with_capacity(usize::from(cols) * usize::from(rows));
+                    for r in 0..rows {
+                        for c in 0..cols {
+                            let rect =
+                                compute_grid_cell_rect(frame, gaps, cols, rows, c, r, 1, 1)
+                                    .unwrap();
+                            assert!(rect.width >= 1.0 && rect.height >= 1.0);
+                            assert_eq!(rect.x, rect.x.round());
+                            assert_eq!(rect.y, rect.y.round());
+                            assert_eq!(rect.width, rect.width.round());
+                            assert_eq!(rect.height, rect.height.round());
+                            cells.push((c, r, rect));
+                        }
+                    }
+
+                    let outer = f64::from(gaps.outer);
+                    let inner = f64::from(gaps.inner);
+                    let at = |c: u8, r: u8| -> WindowRect {
+                        cells[usize::from(r) * usize::from(cols) + usize::from(c)].2
+                    };
+
+                    // Perimeter margins exact.
+                    for r in 0..rows {
+                        assert_eq!(at(0, r).x, frame.x + outer);
+                        let last = at(cols - 1, r);
+                        assert_eq!(last.x + last.width, frame.x + frame.width - outer);
+                    }
+                    for c in 0..cols {
+                        assert_eq!(at(c, 0).y, frame.y + outer);
+                        let last = at(c, rows - 1);
+                        assert_eq!(last.y + last.height, frame.y + frame.height - outer);
+                    }
+
+                    // Adjacent gaps exact (zero seams when inner == 0).
+                    for r in 0..rows {
+                        for c in 0..(cols - 1) {
+                            let left = at(c, r);
+                            let right = at(c + 1, r);
+                            assert_eq!(right.x - (left.x + left.width), inner);
+                        }
+                    }
+                    for c in 0..cols {
+                        for r in 0..(rows - 1) {
+                            let top = at(c, r);
+                            let bottom = at(c, r + 1);
+                            assert_eq!(bottom.y - (top.y + top.height), inner);
+                        }
+                    }
+
+                    // Zero overlaps between any two distinct cells.
+                    for i in 0..cells.len() {
+                        for j in (i + 1)..cells.len() {
+                            assert_eq!(cells[i].2.overlap_area(&cells[j].2), 0.0);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Spanned cell (first 2/3 + last 1/3) maintains exact inner gap & outer bounds.
+        let frame = WindowRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1730.0,
+            height: 1091.0,
+        };
+        let gaps = WindowGaps {
+            outer: 11,
+            inner: 9,
+        };
+        let two_thirds = compute_grid_cell_rect(frame, gaps, 3, 1, 0, 0, 2, 1).unwrap();
+        let last_third = compute_grid_cell_rect(frame, gaps, 3, 1, 2, 0, 1, 1).unwrap();
+        assert_eq!(two_thirds.x, 11.0);
+        assert_eq!(last_third.x - (two_thirds.x + two_thirds.width), 9.0);
+        assert_eq!(last_third.x + last_third.width, 1730.0 - 11.0);
+    }
+
+    #[test]
+    fn grid_cell_rect_clamps_gaps_on_tiny_screens_and_validates_bounds() {
+        let tiny = WindowRect {
+            x: 10.0,
+            y: 20.0,
+            width: 50.0,
+            height: 40.0,
+        };
+        let huge_gaps = WindowGaps {
+            outer: 64,
+            inner: 64,
+        };
+        let mut cells = Vec::new();
+        for r in 0..6 {
+            for c in 0..6 {
+                let rect = compute_grid_cell_rect(tiny, huge_gaps, 6, 6, c, r, 1, 1).unwrap();
+                assert!(rect.width >= 1.0 && rect.height >= 1.0);
+                assert!(rect.x >= tiny.x);
+                assert!(rect.y >= tiny.y);
+                assert!(rect.x + rect.width <= tiny.x + tiny.width);
+                assert!(rect.y + rect.height <= tiny.y + tiny.height);
+                cells.push(rect);
+            }
+        }
+        for i in 0..cells.len() {
+            for j in (i + 1)..cells.len() {
+                assert_eq!(cells[i].overlap_area(&cells[j]), 0.0);
+            }
+        }
+
+        // Ultra-tiny screen smaller than column count still produces >= 1px cells without panic.
+        let micro = WindowRect {
+            x: 0.0,
+            y: 0.0,
+            width: 3.0,
+            height: 2.0,
+        };
+        for r in 0..4 {
+            for c in 0..5 {
+                let rect = compute_grid_cell_rect(micro, huge_gaps, 5, 4, c, r, 1, 1).unwrap();
+                assert!(rect.width >= 1.0 && rect.height >= 1.0);
+            }
+        }
+
+        // Bounds validation failures.
+        let ok_frame = WindowRect {
+            x: 0.0,
+            y: 0.0,
+            width: 1440.0,
+            height: 900.0,
+        };
+        let gaps = WindowGaps::default();
+        assert!(compute_grid_cell_rect(ok_frame, gaps, 0, 2, 0, 0, 1, 1).is_err());
+        assert!(compute_grid_cell_rect(ok_frame, gaps, 2, 0, 0, 0, 1, 1).is_err());
+        assert!(compute_grid_cell_rect(ok_frame, gaps, 2, 2, 0, 0, 0, 1).is_err());
+        assert!(compute_grid_cell_rect(ok_frame, gaps, 2, 2, 0, 0, 1, 0).is_err());
+        assert!(compute_grid_cell_rect(ok_frame, gaps, 2, 2, 2, 0, 1, 1).is_err());
+        assert!(compute_grid_cell_rect(ok_frame, gaps, 2, 2, 1, 0, 2, 1).is_err());
+        assert!(compute_grid_cell_rect(ok_frame, gaps, 2, 2, 0, 1, 1, 2).is_err());
+        assert!(compute_grid_cell_rect(ok_frame, gaps, 2, 2, u8::MAX, 0, 2, 1).is_err());
+        assert!(compute_grid_cell_rect(
+            WindowRect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 900.0,
+            },
+            gaps,
+            2,
+            2,
+            0,
+            0,
+            1,
+            1,
+        )
+        .is_err());
+        assert!(compute_grid_cell_rect(
+            WindowRect {
+                x: f64::NAN,
+                y: 0.0,
+                width: 1000.0,
+                height: 900.0,
+            },
+            gaps,
+            2,
+            2,
+            0,
+            0,
+            1,
+            1,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn compute_grid_cell_target_enforces_macos_spaces_safety_and_multi_display() {
+        let frame_a = WindowRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1440.0,
+            height: 875.0,
+        };
+        let frame_b = WindowRect {
+            x: 1440.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let desktops = vec![
+            desktop("space:1", "disp-A", true, "user", frame_a),
+            desktop("space:2", "disp-A", false, "user", frame_a),
+            desktop("space:3", "disp-A", false, "fullscreen", frame_a),
+            desktop("space:10", "disp-B", true, "user", frame_b),
+            desktop("space:11", "disp-B", false, "user", frame_b),
+        ];
+        let win = app_window(
+            "10:1",
+            "Google Chrome",
+            "com.google.Chrome",
+            "space:1",
+            true,
+            WindowRect {
+                x: 100.0,
+                y: 100.0,
+                width: 700.0,
+                height: 500.0,
+            },
+        );
+        let cell = GridCellSpec::new(4, 2, 2, 0).unwrap();
+        let gaps = WindowGaps {
+            outer: 12,
+            inner: 8,
+        };
+
+        // Default (None) stays on disp-A without emitting desktop_id.
+        let local = compute_grid_cell_target(&win, &desktops, gaps, cell, None).unwrap();
+        assert_eq!(local.desktop_id, None);
+        assert_eq!(
+            local.rect,
+            compute_grid_cell_spec_rect(frame_a, gaps, cell).unwrap()
+        );
+
+        // Explicit same desktop_id avoids redundant Space move.
+        let same = compute_grid_cell_target(&win, &desktops, gaps, cell, Some("space:1")).unwrap();
+        assert_eq!(same.desktop_id, None);
+        assert_eq!(same.rect, local.rect);
+
+        // Cross-display move between two active displays succeeds and targets disp-B frame.
+        let other_disp =
+            compute_grid_cell_target(&win, &desktops, gaps, cell, Some("space:10")).unwrap();
+        assert_eq!(other_disp.desktop_id.as_deref(), Some("space:10"));
+        assert_eq!(
+            other_disp.rect,
+            compute_grid_cell_spec_rect(frame_b, gaps, cell).unwrap()
+        );
+
+        // Cross-Space on same screen or inactive Space on another screen is rejected.
+        assert!(compute_grid_cell_target(&win, &desktops, gaps, cell, Some("space:2")).is_err());
+        assert!(compute_grid_cell_target(&win, &desktops, gaps, cell, Some("space:3")).is_err());
+        assert!(compute_grid_cell_target(&win, &desktops, gaps, cell, Some("space:11")).is_err());
+        assert!(compute_grid_cell_target(&win, &desktops, gaps, cell, Some("space:999")).is_err());
+
+        // Window sitting on an inactive Space cannot be cross-Space moved to active space.
+        let inactive_win = app_window(
+            "10:2",
+            "Google Chrome",
+            "com.google.Chrome",
+            "space:2",
+            false,
+            WindowRect {
+                x: 100.0,
+                y: 100.0,
+                width: 700.0,
+                height: 500.0,
+            },
+        );
+        assert!(
+            compute_grid_cell_target(&inactive_win, &desktops, gaps, cell, Some("space:1"))
+                .is_err()
+        );
+        assert!(
+            compute_grid_cell_target(&inactive_win, &desktops, gaps, cell, Some("space:10"))
+                .is_err()
+        );
+
+        // Fullscreen / unpositionable / non-resizable rejected.
+        let mut fs = win.clone();
+        fs.fullscreen = true;
+        assert!(compute_grid_cell_target(&fs, &desktops, gaps, cell, None).is_err());
+        let mut unpos = win.clone();
+        unpos.positionable = false;
+        assert!(compute_grid_cell_target(&unpos, &desktops, gaps, cell, None).is_err());
+        let mut unres = win;
+        unres.resizable = false;
+        assert!(compute_grid_cell_target(&unres, &desktops, gaps, cell, None).is_err());
+    }
+
+    #[test]
+    fn grid_position_slot_catalog_and_parser_cover_all_layouts_and_queries() {
+        let expected_counts = [
+            (AppTileLayout::HalvesHorizontal, 2usize),
+            (AppTileLayout::HalvesVertical, 2),
+            (AppTileLayout::Quarters, 4),
+            (AppTileLayout::ThirdsHorizontal, 3),
+            (AppTileLayout::ThirdsVertical, 3),
+            (AppTileLayout::FourthsHorizontal, 4),
+            (AppTileLayout::FifthsHorizontal, 5),
+            (AppTileLayout::Sixths, 6),
+            (AppTileLayout::SixthsVertical, 6),
+            (AppTileLayout::Eighths, 8),
+            (AppTileLayout::EighthsVertical, 8),
+            (AppTileLayout::Ninths, 9),
+            (AppTileLayout::Tenths, 10),
+            (AppTileLayout::TenthsVertical, 10),
+            (AppTileLayout::Twelfths, 12),
+            (AppTileLayout::TwelfthsVertical, 12),
+            (AppTileLayout::CustomGrid { cols: 6, rows: 2 }, 12),
+            (AppTileLayout::CustomGrid { cols: 6, rows: 6 }, 36),
+            (AppTileLayout::CustomGrid { cols: 1, rows: 1 }, 1),
+        ];
+        for (layout, expected) in expected_counts {
+            let slots = grid_position_slots_for_layout(layout);
+            assert_eq!(slots.len(), expected, "slot count mismatch for {layout:?}");
+            let mut ids = HashSet::new();
+            for (idx, slot) in slots.iter().enumerate() {
+                assert_eq!(slot.index, idx);
+                assert_eq!(slot.layout, layout);
+                assert!(ids.insert(slot.id.clone()));
+                assert!(slot.cell.validate().is_ok());
+                assert!(!slot.label.is_empty());
+            }
+        }
+        assert!(grid_position_slots_for_layout(AppTileLayout::AutoGrid).is_empty());
+        assert!(grid_position_slots_for_layout(AppTileLayout::Cascade).is_empty());
+        assert!(grid_position_slots_for_layout(AppTileLayout::CustomGrid { cols: 7, rows: 2 })
+            .is_empty());
+
+        // Exact human-readable labels & concise query parsing.
+        let (layout, cell, label) = parse_grid_position("quarters 1").unwrap();
+        assert_eq!(layout, AppTileLayout::Quarters);
+        assert_eq!(cell, GridCellSpec::new(2, 2, 0, 0).unwrap());
+        assert_eq!(label, "Top-Left Quarter");
+
+        let (layout, cell, label) = parse_grid_position("bottom-right quarter").unwrap();
+        assert_eq!(layout, AppTileLayout::Quarters);
+        assert_eq!(cell, GridCellSpec::new(2, 2, 1, 1).unwrap());
+        assert_eq!(label, "Bottom-Right Quarter");
+
+        let (layout, cell, label) = parse_grid_position("eighths 3").unwrap();
+        assert_eq!(layout, AppTileLayout::Eighths);
+        assert_eq!(cell, GridCellSpec::new(4, 2, 2, 0).unwrap());
+        assert_eq!(label, "Top Row · Col 3/4 (Eighth #3)");
+
+        let (layout, cell, label) = parse_grid_position("tenths 10").unwrap();
+        assert_eq!(layout, AppTileLayout::Tenths);
+        assert_eq!(cell, GridCellSpec::new(5, 2, 4, 1).unwrap());
+        assert_eq!(label, "Bottom Row · Col 5/5 (Tenth #10)");
+
+        let (layout, cell, label) = parse_grid_position("4x2 2,3").unwrap();
+        assert_eq!(layout, AppTileLayout::Eighths);
+        assert_eq!(cell, GridCellSpec::new(4, 2, 2, 1).unwrap());
+        assert_eq!(label, "Bottom Row · Col 3/4 (Eighth #7)");
+
+        let (layout, cell, label) = parse_grid_position("5x2 7").unwrap();
+        assert_eq!(layout, AppTileLayout::Tenths);
+        assert_eq!(cell, GridCellSpec::new(5, 2, 1, 1).unwrap());
+        assert_eq!(label, "Bottom Row · Col 2/5 (Tenth #7)");
+
+        let (layout, cell, label) = parse_grid_position("thirds 2").unwrap();
+        assert_eq!(layout, AppTileLayout::ThirdsHorizontal);
+        assert_eq!(cell, GridCellSpec::new(3, 1, 1, 0).unwrap());
+        assert_eq!(label, "Center Third");
+
+        let (layout, cell, label) = parse_grid_position("sixths 5").unwrap();
+        assert_eq!(layout, AppTileLayout::Sixths);
+        assert_eq!(cell, GridCellSpec::new(3, 2, 1, 1).unwrap());
+        assert_eq!(label, "Bottom-Center Sixth");
+
+        let (layout, cell, label) = parse_grid_position("halves left").unwrap();
+        assert_eq!(layout, AppTileLayout::HalvesHorizontal);
+        assert_eq!(cell, GridCellSpec::new(2, 1, 0, 0).unwrap());
+        assert_eq!(label, "Left Half");
+
+        let (layout, cell, label) = parse_grid_position("halves right").unwrap();
+        assert_eq!(layout, AppTileLayout::HalvesHorizontal);
+        assert_eq!(cell, GridCellSpec::new(2, 1, 1, 0).unwrap());
+        assert_eq!(label, "Right Half");
+
+        // Extra variants: vertical halves, Unicode multiplication sign, labeled coords, custom 6x2, 3x4.
+        assert_eq!(
+            parse_grid_position("halves top").unwrap().0,
+            AppTileLayout::HalvesVertical
+        );
+        assert_eq!(
+            parse_grid_position("4×2 r2c3").unwrap().1,
+            GridCellSpec::new(4, 2, 2, 1).unwrap()
+        );
+        assert_eq!(
+            parse_grid_position("4x2 row 2, col 3").unwrap().1,
+            GridCellSpec::new(4, 2, 2, 1).unwrap()
+        );
+        assert_eq!(
+            parse_grid_position("6x2 12").unwrap().1,
+            GridCellSpec::new(6, 2, 5, 1).unwrap()
+        );
+        assert_eq!(
+            parse_grid_position("3x4 12").unwrap().0,
+            AppTileLayout::TwelfthsVertical
+        );
+        assert_eq!(
+            parse_grid_position("eighths #3").unwrap().1,
+            GridCellSpec::new(4, 2, 2, 0).unwrap()
+        );
+
+        // Invalid queries return None.
+        for bad in [
+            "",
+            "quarters",
+            "quarters 0",
+            "quarters 5",
+            "eighths 9",
+            "tenths 11",
+            "4x2 0,1",
+            "4x2 3,1",
+            "4x2 2,5",
+            "7x2 1",
+            "nonsense 1",
+        ] {
+            assert_eq!(parse_grid_position(bad), None, "expected None for `{bad}`");
+        }
+    }
+
+    #[test]
+    fn app_tile_layout_metadata_aliases_and_auto_grid_dimensions() {
+        let mut ids = HashSet::new();
+        for &layout in AppTileLayout::BUILTIN_ALL {
+            let id = layout.id();
+            assert!(ids.insert(id.clone()), "duplicate layout id {id}");
+            assert!(!layout.title().is_empty());
+            assert!(!layout.subtitle().is_empty());
+            assert!(!layout.keywords().is_empty());
+            assert_eq!(AppTileLayout::parse(&id), Some(layout));
+        }
+
+        let alias_cases = [
+            ("auto", AppTileLayout::AutoGrid),
+            ("halves", AppTileLayout::HalvesHorizontal),
+            ("left/right", AppTileLayout::HalvesHorizontal),
+            ("top/bottom", AppTileLayout::HalvesVertical),
+            ("quarters", AppTileLayout::Quarters),
+            ("2x2", AppTileLayout::Quarters),
+            ("thirds", AppTileLayout::ThirdsHorizontal),
+            ("fourths", AppTileLayout::FourthsHorizontal),
+            ("fifths", AppTileLayout::FifthsHorizontal),
+            ("sixths", AppTileLayout::Sixths),
+            ("eighths", AppTileLayout::Eighths),
+            ("4x2", AppTileLayout::Eighths),
+            ("ninths", AppTileLayout::Ninths),
+            ("3x3", AppTileLayout::Ninths),
+            ("tenths", AppTileLayout::Tenths),
+            ("5x2", AppTileLayout::Tenths),
+            ("twelfths", AppTileLayout::Twelfths),
+            ("4x3", AppTileLayout::Twelfths),
+            ("3x4", AppTileLayout::TwelfthsVertical),
+            ("master", AppTileLayout::MasterStackHalf),
+            ("master 2/3", AppTileLayout::MasterStackTwoThirds),
+            ("cascade", AppTileLayout::Cascade),
+            ("6x2", AppTileLayout::CustomGrid { cols: 6, rows: 2 }),
+            ("custom-6x2", AppTileLayout::CustomGrid { cols: 6, rows: 2 }),
+        ];
+        for (raw, expected) in alias_cases {
+            assert_eq!(AppTileLayout::parse(raw), Some(expected), "failed for `{raw}`");
+        }
+        assert_eq!(AppTileLayout::parse("7x2"), None);
+        assert_eq!(AppTileLayout::parse("0x2"), None);
+        assert_eq!(AppTileLayout::parse(""), None);
+
+        // Exact AutoGrid dimension schedule.
+        let schedule = [
+            (1, (1, 1)),
+            (2, (2, 1)),
+            (3, (3, 1)),
+            (4, (2, 2)),
+            (5, (3, 2)),
+            (6, (3, 2)),
+            (7, (4, 2)),
+            (8, (4, 2)),
+            (9, (3, 3)),
+            (10, (5, 2)),
+            (11, (4, 3)),
+            (12, (4, 3)),
+            (13, (4, 4)),
+            (16, (4, 4)),
+            (17, (5, 4)),
+            (20, (5, 4)),
+            (21, (5, 5)),
+            (37, (7, 6)),
+        ];
+        for (n, (ec, er)) in schedule {
+            assert_eq!(auto_grid_dimensions(n), (ec, er), "auto_grid({n})");
+            assert!(usize::from(ec) * usize::from(er) >= n);
+        }
+    }
+
+    #[test]
+    fn four_chrome_windows_tile_accurately_across_every_layout() {
+        let frame = WindowRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1920.0,
+            height: 1055.0,
+        };
+        let desktops = vec![desktop("space:1", "disp-1", true, "user", frame)];
+        let gaps = WindowGaps {
+            outer: 12,
+            inner: 8,
+        };
+        let chrome_windows = vec![
+            app_window(
+                "100:1",
+                "Google Chrome",
+                "com.google.Chrome",
+                "space:1",
+                false,
+                WindowRect {
+                    x: 400.0,
+                    y: 400.0,
+                    width: 800.0,
+                    height: 600.0,
+                },
+            ),
+            app_window(
+                "100:2",
+                "Google Chrome",
+                "com.google.Chrome",
+                "space:1",
+                true,
+                WindowRect {
+                    x: 900.0,
+                    y: 500.0,
+                    width: 800.0,
+                    height: 600.0,
+                },
+            ),
+            app_window(
+                "100:3",
+                "Google Chrome",
+                "com.google.Chrome",
+                "space:1",
+                false,
+                WindowRect {
+                    x: 50.0,
+                    y: 80.0,
+                    width: 800.0,
+                    height: 600.0,
+                },
+            ),
+            app_window(
+                "100:4",
+                "Google Chrome",
+                "com.google.Chrome",
+                "space:1",
+                false,
+                WindowRect {
+                    x: 300.0,
+                    y: 90.0,
+                    width: 800.0,
+                    height: 600.0,
+                },
+            ),
+        ];
+
+        let target = AppMatch::BundleId("com.google.Chrome".to_owned());
+        let layouts_to_verify = [
+            (AppTileLayout::HalvesHorizontal, 2usize),
+            (AppTileLayout::HalvesVertical, 2),
+            (AppTileLayout::Quarters, 0),
+            (AppTileLayout::ThirdsHorizontal, 1),
+            (AppTileLayout::ThirdsVertical, 1),
+            (AppTileLayout::FourthsHorizontal, 0),
+            (AppTileLayout::FifthsHorizontal, 0),
+            (AppTileLayout::Sixths, 0),
+            (AppTileLayout::SixthsVertical, 0),
+            (AppTileLayout::Eighths, 0),
+            (AppTileLayout::EighthsVertical, 0),
+            (AppTileLayout::Ninths, 0),
+            (AppTileLayout::Tenths, 0),
+            (AppTileLayout::TenthsVertical, 0),
+            (AppTileLayout::Twelfths, 0),
+            (AppTileLayout::TwelfthsVertical, 0),
+            (AppTileLayout::AutoGrid, 0),
+            (AppTileLayout::MasterStackHalf, 0),
+            (AppTileLayout::MasterStackTwoThirds, 0),
+            (AppTileLayout::Cascade, 0),
+            (AppTileLayout::CustomGrid { cols: 4, rows: 2 }, 0),
+            (AppTileLayout::CustomGrid { cols: 6, rows: 2 }, 0),
+        ];
+
+        for (layout, expected_wrapped) in layouts_to_verify {
+            let plan = plan_app_window_tiling(
+                &chrome_windows,
+                &desktops,
+                &target,
+                None,
+                TileScope::ActiveDisplay,
+                layout,
+                gaps,
+            )
+            .unwrap();
+            assert_eq!(plan.app_name, "Google Chrome");
+            assert_eq!(plan.bundle_id, "com.google.Chrome");
+            assert_eq!(plan.assignments.len(), 4);
+            assert_eq!(plan.wrapped_count, expected_wrapped, "wrapped for {layout:?}");
+            // Active window ("100:2") is always first.
+            assert_eq!(plan.assignments[0].window_id, "100:2");
+            for a in &plan.assignments {
+                assert_eq!(a.desktop_id, None);
+                assert!(a.target.x >= frame.x + f64::from(gaps.outer));
+                assert!(a.target.y >= frame.y + f64::from(gaps.outer));
+                assert!(a.target.x + a.target.width <= frame.x + frame.width - f64::from(gaps.outer));
+                assert!(a.target.y + a.target.height <= frame.y + frame.height - f64::from(gaps.outer));
+            }
+        }
+
+        // Verify Master+Stack 1/2 exact alignment (1 master + 3 right-column stack rows).
+        let ms_half = plan_app_window_tiling(
+            &chrome_windows,
+            &desktops,
+            &target,
+            None,
+            TileScope::ActiveDisplay,
+            AppTileLayout::MasterStackHalf,
+            gaps,
+        )
+        .unwrap();
+        let master = ms_half.assignments[0].target;
+        let s0 = ms_half.assignments[1].target;
+        let s1 = ms_half.assignments[2].target;
+        let s2 = ms_half.assignments[3].target;
+        assert_eq!(s0.x - (master.x + master.width), 8.0);
+        assert_eq!(s0.y, master.y);
+        assert_eq!(s1.y - (s0.y + s0.height), 8.0);
+        assert_eq!(s2.y - (s1.y + s1.height), 8.0);
+        assert_eq!(s2.y + s2.height, master.y + master.height);
+
+        // Verify Master+Stack 2/3 single-window maximizes cleanly.
+        let single_plan = plan_app_window_tiling(
+            &chrome_windows[1..2],
+            &desktops,
+            &target,
+            None,
+            TileScope::ActiveDisplay,
+            AppTileLayout::MasterStackTwoThirds,
+            gaps,
+        )
+        .unwrap();
+        assert_eq!(single_plan.assignments.len(), 1);
+        assert_eq!(
+            single_plan.assignments[0].target,
+            compute_grid_cell_rect(frame, gaps, 1, 1, 0, 0, 1, 1).unwrap()
+        );
+
+        // Verify Cascade steps monotonically down-right and stays strictly bounded.
+        let cascade = plan_app_window_tiling(
+            &chrome_windows,
+            &desktops,
+            &target,
+            None,
+            TileScope::ActiveDisplay,
+            AppTileLayout::Cascade,
+            gaps,
+        )
+        .unwrap();
+        for pair in cascade.assignments.windows(2) {
+            assert!(pair[1].target.x > pair[0].target.x);
+            assert!(pair[1].target.y > pair[0].target.y);
+        }
+    }
+
+    #[test]
+    fn tiling_handles_active_vs_all_displays_spaces_safety_skips_and_xcast_exclusion() {
+        let frame_a = WindowRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1440.0,
+            height: 875.0,
+        };
+        let frame_b = WindowRect {
+            x: 1440.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let desktops = vec![
+            desktop("space:1", "disp-A", true, "user", frame_a),
+            desktop("space:2", "disp-A", false, "user", frame_a),
+            desktop("space:3", "disp-A", false, "fullscreen", frame_a),
+            desktop("space:10", "disp-B", true, "user", frame_b),
+            desktop("space:11", "disp-B", false, "user", frame_b),
+        ];
+
+        let mut fs_chrome = app_window(
+            "10:fs",
+            "Google Chrome",
+            "com.google.Chrome",
+            "space:3",
+            false,
+            WindowRect {
+                x: 0.0,
+                y: 0.0,
+                width: 1440.0,
+                height: 900.0,
+            },
+        );
+        fs_chrome.fullscreen = true;
+        fs_chrome.bounds = None;
+
+        let mut unpos_chrome = app_window(
+            "10:unpos",
+            "Google Chrome",
+            "com.google.Chrome",
+            "space:1",
+            false,
+            WindowRect {
+                x: 50.0,
+                y: 50.0,
+                width: 400.0,
+                height: 300.0,
+            },
+        );
+        unpos_chrome.positionable = false;
+
+        let xcast_win = app_window(
+            "1:1",
+            "XCast",
+            "dev.xcast.desktop",
+            "space:1",
+            true,
+            WindowRect {
+                x: 300.0,
+                y: 200.0,
+                width: 750.0,
+                height: 480.0,
+            },
+        );
+        assert!(is_xcast_self_window(&xcast_win));
+        let mut xcast_by_name = xcast_win.clone();
+        xcast_by_name.bundle_id.clear();
+        assert!(is_xcast_self_window(&xcast_by_name));
+
+        let windows = vec![
+            xcast_win,
+            app_window(
+                "10:1",
+                "Google Chrome",
+                "com.google.Chrome",
+                "space:1",
+                false,
+                WindowRect {
+                    x: 100.0,
+                    y: 100.0,
+                    width: 600.0,
+                    height: 400.0,
+                },
+            ),
+            app_window(
+                "10:2",
+                "Google Chrome",
+                "com.google.Chrome",
+                "space:1",
+                false,
+                WindowRect {
+                    x: 400.0,
+                    y: 110.0,
+                    width: 600.0,
+                    height: 400.0,
+                },
+            ),
+            // Inactive Space on disp-A — MUST NOT be tiled or moved cross-Space!
+            app_window(
+                "10:inactive-a",
+                "Google Chrome",
+                "com.google.Chrome",
+                "space:2",
+                false,
+                WindowRect {
+                    x: 200.0,
+                    y: 200.0,
+                    width: 600.0,
+                    height: 400.0,
+                },
+            ),
+            fs_chrome,
+            unpos_chrome,
+            // Active display B Chrome window — included ONLY under AllDisplays.
+            app_window(
+                "10:b",
+                "Google Chrome",
+                "com.google.Chrome",
+                "space:10",
+                false,
+                WindowRect {
+                    x: 1500.0,
+                    y: 100.0,
+                    width: 700.0,
+                    height: 500.0,
+                },
+            ),
+            // Inactive Space on disp-B — MUST NOT be tiled even under AllDisplays!
+            app_window(
+                "10:inactive-b",
+                "Google Chrome",
+                "com.google.Chrome",
+                "space:11",
+                false,
+                WindowRect {
+                    x: 1500.0,
+                    y: 100.0,
+                    width: 700.0,
+                    height: 500.0,
+                },
+            ),
+            // Another app (Terminal) with 1 window on space:1 and active=false, plus Safari with active=true on disp-B.
+            app_window(
+                "20:1",
+                "Terminal",
+                "",
+                "space:1",
+                false,
+                WindowRect {
+                    x: 100.0,
+                    y: 300.0,
+                    width: 600.0,
+                    height: 400.0,
+                },
+            ),
+            app_window(
+                "30:1",
+                "Safari",
+                "com.apple.Safari",
+                "space:10",
+                true,
+                WindowRect {
+                    x: 1600.0,
+                    y: 120.0,
+                    width: 800.0,
+                    height: 600.0,
+                },
+            ),
+        ];
+
+        // list_tileable_app_groups excludes XCast, fullscreen, unpositionable, and inactive-Space windows.
+        let groups = list_tileable_app_groups(&windows, &desktops, Some("space:1"));
+        assert_eq!(groups.len(), 3);
+        assert!(!groups.iter().any(|g| g.app_name == "XCast"));
+        // Active app (Safari) sorted first even though on disp-B.
+        assert_eq!(groups[0].display_name, "Safari");
+        assert!(groups[0].has_active_window);
+        assert_eq!(groups[0].on_target_display_count, 0);
+        assert_eq!(groups[0].total_window_count, 1);
+        // Next highest on_target_display_count: Chrome (2 on space:1, 3 total across active displays).
+        assert_eq!(groups[1].display_name, "Google Chrome");
+        assert_eq!(groups[1].on_target_display_count, 2);
+        assert_eq!(groups[1].total_window_count, 3);
+        // Terminal grouped by app_name fallback (empty bundle_id).
+        assert_eq!(groups[2].display_name, "Terminal");
+        assert_eq!(groups[2].bundle_id, "");
+        assert_eq!(groups[2].on_target_display_count, 1);
+
+        // ActiveDisplay scope on space:1: tiles only 10:1 and 10:2; skips fullscreen & unpositionable.
+        let active_plan = plan_app_window_tiling(
+            &windows,
+            &desktops,
+            &AppMatch::BundleId("com.google.Chrome".to_owned()),
+            Some("space:1"),
+            TileScope::ActiveDisplay,
+            AppTileLayout::AutoGrid,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        assert_eq!(active_plan.assignments.len(), 2);
+        assert_eq!(active_plan.skipped_fullscreen, 1);
+        assert_eq!(active_plan.skipped_unpositionable, 1);
+        assert!(active_plan.assignments.iter().all(|a| a.desktop_id.is_none()));
+
+        // AllDisplays scope on space:1: gathers 10:b from active space:10, NEVER moves inactive spaces!
+        let all_plan = plan_app_window_tiling(
+            &windows,
+            &desktops,
+            &AppMatch::BundleId("com.google.Chrome".to_owned()),
+            Some("space:1"),
+            TileScope::AllDisplays,
+            AppTileLayout::ThirdsHorizontal,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        assert_eq!(all_plan.assignments.len(), 3);
+        assert_eq!(all_plan.skipped_fullscreen, 1);
+        assert_eq!(all_plan.skipped_unpositionable, 1);
+        let gathered = all_plan
+            .assignments
+            .iter()
+            .find(|a| a.window_id == "10:b")
+            .unwrap();
+        assert_eq!(gathered.desktop_id.as_deref(), Some("space:1"));
+        assert!(!all_plan
+            .assignments
+            .iter()
+            .any(|a| a.window_id.contains("inactive")));
+
+        // Targeting an inactive Space explicitly is rejected.
+        assert!(plan_app_window_tiling(
+            &windows,
+            &desktops,
+            &AppMatch::BundleId("com.google.Chrome".to_owned()),
+            Some("space:2"),
+            TileScope::ActiveDisplay,
+            AppTileLayout::Quarters,
+            WindowGaps::default(),
+        )
+        .is_err());
+
+        // AppMatch::ActiveApp ignores XCast self-window and picks Safari.
+        let active_app_plan = plan_app_window_tiling(
+            &windows,
+            &desktops,
+            &AppMatch::ActiveApp,
+            None,
+            TileScope::ActiveDisplay,
+            AppTileLayout::AutoGrid,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        assert_eq!(active_app_plan.app_name, "Safari");
+        assert_eq!(active_app_plan.target_desktop_id, "space:10");
+    }
+
+    #[test]
+    fn tiling_orders_active_first_then_reading_order_and_wraps_overflow() {
+        let frame = WindowRect {
+            x: 0.0,
+            y: 0.0,
+            width: 1600.0,
+            height: 900.0,
+        };
+        let desktops = vec![desktop("space:1", "disp-1", true, "user", frame)];
+        let windows = vec![
+            app_window(
+                "w:right-top",
+                "Notes",
+                "com.apple.Notes",
+                "space:1",
+                false,
+                WindowRect {
+                    x: 800.0,
+                    y: 100.0,
+                    width: 400.0,
+                    height: 300.0,
+                },
+            ),
+            app_window(
+                "w:left-top-b",
+                "Notes",
+                "com.apple.Notes",
+                "space:1",
+                false,
+                WindowRect {
+                    x: 100.0,
+                    y: 120.0, // Same 48px bucket as y=100 (bucket 2)
+                    width: 400.0,
+                    height: 300.0,
+                },
+            ),
+            app_window(
+                "w:left-top-a",
+                "Notes",
+                "com.apple.Notes",
+                "space:1",
+                false,
+                WindowRect {
+                    x: 100.0,
+                    y: 120.0, // Ties bucket & x -> ordered by id before w:left-top-b
+                    width: 400.0,
+                    height: 300.0,
+                },
+            ),
+            app_window(
+                "w:active-bottom",
+                "Notes",
+                "com.apple.Notes",
+                "space:1",
+                true,
+                WindowRect {
+                    x: 900.0,
+                    y: 600.0,
+                    width: 400.0,
+                    height: 300.0,
+                },
+            ),
+            app_window(
+                "w:lower-row",
+                "Notes",
+                "com.apple.Notes",
+                "space:1",
+                false,
+                WindowRect {
+                    x: 50.0,
+                    y: 300.0, // Lower 48px bucket (bucket 6)
+                    width: 400.0,
+                    height: 300.0,
+                },
+            ),
+        ];
+
+        let plan = plan_app_window_tiling(
+            &windows,
+            &desktops,
+            &AppMatch::AppName("Notes".to_owned()),
+            None,
+            TileScope::ActiveDisplay,
+            AppTileLayout::HalvesHorizontal,
+            WindowGaps::default(),
+        )
+        .unwrap();
+
+        let ordered_ids: Vec<&str> = plan
+            .assignments
+            .iter()
+            .map(|a| a.window_id.as_str())
+            .collect();
+        assert_eq!(
+            ordered_ids,
+            vec![
+                "w:active-bottom",
+                "w:left-top-a",
+                "w:left-top-b",
+                "w:right-top",
+                "w:lower-row",
+            ]
+        );
+        // 5 windows into 2 Halves slots -> 3 wrapped windows cycling slots [0, 1, 0, 1, 0].
+        assert_eq!(plan.wrapped_count, 3);
+        let slot_indices: Vec<usize> = plan.assignments.iter().map(|a| a.slot_index).collect();
+        assert_eq!(slot_indices, vec![0, 1, 0, 1, 0]);
+        assert!(!plan.assignments[0].wrapped);
+        assert!(!plan.assignments[1].wrapped);
+        assert!(plan.assignments[2].wrapped);
+        assert!(plan.assignments[3].wrapped);
+        assert!(plan.assignments[4].wrapped);
+    }
+
+    #[test]
+    fn undo_history_supports_batch_restore_single_window_interop_and_bounded_cap() {
+        let snap = |x: f64| UndoSnapshot {
+            desktop_id: "space:1".to_owned(),
+            bounds: SavedBounds::Rect(WindowRect {
+                x,
+                y: 50.0,
+                width: 600.0,
+                height: 400.0,
+            }),
+        };
+
+        let mut history = WindowUndoHistory::default();
+        // Pre-existing single-window history on w1.
+        history.record("w1", snap(10.0));
+        assert_eq!(history.len_for("w1"), 1);
+
+        // Empty batch is a no-op.
+        history.record_batch("Empty", Vec::new());
+        assert_eq!(history.batch_count(), 0);
+
+        // Record a 3-window tiling batch (also writes per-window stacks for single-window restore).
+        history.record_batch(
+            "Tile Chrome · Quarters",
+            vec![
+                ("w1".to_owned(), snap(100.0)),
+                ("w2".to_owned(), snap(200.0)),
+                ("w3".to_owned(), snap(300.0)),
+            ],
+        );
+        assert_eq!(history.batch_count(), 1);
+        assert_eq!(
+            history.peek_batch().unwrap().label,
+            "Tile Chrome · Quarters"
+        );
+        assert_eq!(history.len_for("w1"), 2);
+        assert_eq!(history.len_for("w2"), 1);
+        assert_eq!(history.len_for("w3"), 1);
+
+        // Single-window pop works on w2 without breaking the batch.
+        assert_eq!(history.pop(Some("w2")), Some(("w2".to_owned(), snap(200.0))));
+        assert_eq!(history.len_for("w2"), 0);
+        assert_eq!(history.batch_count(), 1);
+
+        // Batch pop returns all recorded entries and pops matching top per-window snapshots,
+        // preserving w1's earlier single-window snapshot (x=10.0).
+        let popped = history.pop_batch().unwrap();
+        assert_eq!(popped.label, "Tile Chrome · Quarters");
+        assert_eq!(popped.entries.len(), 3);
+        assert_eq!(history.batch_count(), 0);
+        assert_eq!(history.len_for("w3"), 0);
+        assert_eq!(history.len_for("w1"), 1);
+        assert_eq!(history.pop(Some("w1")), Some(("w1".to_owned(), snap(10.0))));
+
+        // Bounded MAX_UNDO_BATCHES cap retains only the newest batches.
+        for i in 0..(MAX_UNDO_BATCHES + 5) {
+            history.record_batch(
+                format!("Batch {i}"),
+                vec![(format!("win:{i}"), snap(i as f64))],
+            );
+        }
+        assert_eq!(history.batch_count(), MAX_UNDO_BATCHES);
+        let latest = history.pop_batch().unwrap();
+        assert_eq!(latest.label, format!("Batch {}", MAX_UNDO_BATCHES + 4));
     }
 }
