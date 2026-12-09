@@ -4104,7 +4104,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(bad.err().expect("wildcard must fail").0, StatusCode::BAD_REQUEST);
+        assert_eq!(bad.expect_err("wildcard must fail").0, StatusCode::BAD_REQUEST);
 
         let bad_scheme = prepare_policy_for_save(
             team,
@@ -4114,7 +4114,7 @@ mod tests {
             },
         );
         assert_eq!(
-            bad_scheme.err().expect("bad scheme must fail").0,
+            bad_scheme.expect_err("bad scheme must fail").0,
             StatusCode::BAD_REQUEST
         );
 
