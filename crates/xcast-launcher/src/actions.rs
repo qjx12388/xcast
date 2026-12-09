@@ -62,7 +62,20 @@ pub(crate) enum PanelAction {
     KeepAwakeToggle,
     AutoQuitToggle,
     FallbackToggle,
+    FallbackMoveUp,
+    FallbackMoveDown,
+    FallbackDisable,
+    FallbackRemove,
+    FallbackAddCustom,
+    FallbackManageAll,
+    RegionReset,
     OnlineCalcToggle,
+    OnlineCalcToggleStocks,
+    OnlineCalcConfigureStocks,
+    ExtensionToggleAll,
+    ExtensionOpen,
+    ExtensionBack,
+    ExtensionCommandToggle,
     BackupScheduleCycle,
     TranslateRun,
     TranslateSwap,
@@ -208,6 +221,45 @@ pub(crate) fn root_actions(
         if entry.kind == EntryKind::Note {
             items.push(item(PanelAction::PinNote, "Toggle Pin Note", section, ""));
             items.push(item(PanelAction::PopoutNotes, "Open in Notes Window", section, ""));
+        }
+        if entry.id.starts_with("xcast:fallback:") {
+            let fb_section = "Fallback Commands";
+            items.push(item(
+                PanelAction::FallbackMoveUp,
+                "Move Fallback Up",
+                fb_section,
+                "",
+            ));
+            items.push(item(
+                PanelAction::FallbackMoveDown,
+                "Move Fallback Down",
+                fb_section,
+                "",
+            ));
+            items.push(item(
+                PanelAction::FallbackDisable,
+                "Disable Fallback Command",
+                fb_section,
+                "",
+            ));
+            items.push(destructive_item(
+                PanelAction::FallbackRemove,
+                "Remove Fallback Command",
+                fb_section,
+                "Ctrl+D",
+            ));
+            items.push(item(
+                PanelAction::FallbackAddCustom,
+                "Add Custom Fallback…",
+                fb_section,
+                "",
+            ));
+            items.push(item(
+                PanelAction::FallbackManageAll,
+                "Manage All Fallback Commands…",
+                fb_section,
+                "",
+            ));
         }
         if entry.kind != EntryKind::Calculator {
             items.push(item(
@@ -641,26 +693,139 @@ pub(crate) fn auto_quit_actions(has_selection: bool) -> Vec<ActionItem> {
     items
 }
 
-pub(crate) fn fallback_commands_actions(has_selection: bool) -> Vec<ActionItem> {
+pub(crate) fn fallback_commands_actions(has_selection: bool, is_command_row: bool) -> Vec<ActionItem> {
+    let section = "Fallback Commands";
     let mut items = Vec::new();
     if has_selection {
         items.push(item(
             PanelAction::FallbackToggle,
             "Toggle Fallback Command",
-            "Fallback Commands",
+            section,
             "Enter",
         ));
     }
+    if is_command_row {
+        items.push(item(
+            PanelAction::FallbackMoveUp,
+            "Move Fallback Up",
+            section,
+            "",
+        ));
+        items.push(item(
+            PanelAction::FallbackMoveDown,
+            "Move Fallback Down",
+            section,
+            "",
+        ));
+        items.push(destructive_item(
+            PanelAction::FallbackRemove,
+            "Remove Fallback Command",
+            section,
+            "Ctrl+D",
+        ));
+    }
+    items.push(item(
+        PanelAction::FallbackAddCustom,
+        "Add Custom Fallback…",
+        section,
+        "",
+    ));
     items
 }
 
+pub(crate) fn region_actions() -> Vec<ActionItem> {
+    let section = "Region";
+    vec![
+        item(PanelAction::RunPrimary, "Select Region", section, "Enter"),
+        item(PanelAction::RegionReset, "Use System Default", section, ""),
+    ]
+}
+
 pub(crate) fn online_calculator_actions() -> Vec<ActionItem> {
-    vec![item(
-        PanelAction::OnlineCalcToggle,
-        "Toggle Online Calculator Setting",
-        "Online Calculator",
-        "Enter",
-    )]
+    let section = "Online Calculator";
+    vec![
+        item(
+            PanelAction::OnlineCalcToggle,
+            "Toggle Selected Setting",
+            section,
+            "Enter",
+        ),
+        item(
+            PanelAction::OnlineCalcToggleStocks,
+            "Toggle BYO Stock Quotes",
+            section,
+            "",
+        ),
+        item(
+            PanelAction::OnlineCalcConfigureStocks,
+            "Configure Stock Endpoint & API Key…",
+            section,
+            "",
+        ),
+    ]
+}
+
+pub(crate) fn extensions_actions(
+    inside_extension: bool,
+    has_selection: bool,
+    any_enabled_in_group: bool,
+) -> Vec<ActionItem> {
+    let section = "Extensions";
+    let mut items = Vec::new();
+    if inside_extension {
+        if has_selection {
+            items.push(item(
+                PanelAction::ExtensionCommandToggle,
+                "Toggle Command Enabled",
+                section,
+                "Enter",
+            ));
+        }
+        items.push(if any_enabled_in_group {
+            destructive_item(
+                PanelAction::ExtensionToggleAll,
+                "Disable All Commands in Extension",
+                section,
+                "",
+            )
+        } else {
+            item(
+                PanelAction::ExtensionToggleAll,
+                "Enable All Commands in Extension",
+                section,
+                "",
+            )
+        });
+        items.push(item(
+            PanelAction::ExtensionBack,
+            "All Extensions",
+            section,
+            "Esc",
+        ));
+    } else if has_selection {
+        items.push(item(
+            PanelAction::ExtensionOpen,
+            "View Extension Commands",
+            section,
+            "Enter",
+        ));
+        items.push(if any_enabled_in_group {
+            destructive_item(
+                PanelAction::ExtensionToggleAll,
+                "Disable Extension (All Commands)",
+                section,
+                "",
+            )
+        } else {
+            item(
+                PanelAction::ExtensionToggleAll,
+                "Enable Extension (All Commands)",
+                section,
+                "",
+            )
+        });
+    }
+    items
 }
 
 pub(crate) fn backup_schedule_actions() -> Vec<ActionItem> {
@@ -1638,5 +1803,53 @@ mod tests {
             match_shortcut(&preferences_actions(), &ks("enter"), false),
             None
         );
+    }
+
+    #[test]
+    fn wave2_fallback_region_stocks_and_extension_actions_are_present() {
+        let lifecycle = LifecycleSettings::default();
+        let fb_entry = Entry {
+            id: "xcast:fallback:google".into(),
+            kind: EntryKind::Command,
+            title: "Search Google".into(),
+            subtitle: "Search for \"hello\"".into(),
+            target: "https://www.google.com/search?q=hello".into(),
+        };
+        let fb_root = root_actions(Some(&fb_entry), false, &lifecycle);
+        assert!(fb_root.iter().any(|i| i.action == PanelAction::FallbackMoveUp));
+        assert!(fb_root.iter().any(|i| i.action == PanelAction::FallbackMoveDown));
+        assert!(fb_root.iter().any(|i| i.action == PanelAction::FallbackDisable));
+        assert!(fb_root
+            .iter()
+            .any(|i| i.action == PanelAction::FallbackRemove && i.destructive));
+        assert!(fb_root.iter().any(|i| i.action == PanelAction::FallbackAddCustom));
+
+        let fb_sub = fallback_commands_actions(true, true);
+        assert!(fb_sub.iter().any(|i| i.action == PanelAction::FallbackMoveUp));
+        assert!(fb_sub.iter().any(|i| i.action == PanelAction::FallbackAddCustom));
+        assert!(fb_sub
+            .iter()
+            .any(|i| i.action == PanelAction::FallbackRemove && i.destructive));
+
+        let reg = region_actions();
+        assert!(reg.iter().any(|i| i.action == PanelAction::RegionReset));
+
+        let ocalc = online_calculator_actions();
+        assert!(ocalc.iter().any(|i| i.action == PanelAction::OnlineCalcToggleStocks));
+        assert!(ocalc.iter().any(|i| i.action == PanelAction::OnlineCalcConfigureStocks));
+
+        let ext_disable = extensions_actions(false, true, true);
+        assert!(ext_disable
+            .iter()
+            .any(|i| i.action == PanelAction::ExtensionToggleAll && i.destructive));
+        let ext_enable = extensions_actions(false, true, false);
+        assert!(ext_enable
+            .iter()
+            .any(|i| i.action == PanelAction::ExtensionToggleAll && !i.destructive));
+        let ext_inner = extensions_actions(true, true, true);
+        assert!(ext_inner
+            .iter()
+            .any(|i| i.action == PanelAction::ExtensionCommandToggle));
+        assert!(ext_inner.iter().any(|i| i.action == PanelAction::ExtensionBack));
     }
 }

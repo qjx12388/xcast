@@ -629,6 +629,17 @@ private struct MobileNoteDetailView: View {
                 renderedMarkdownText(entry.target)
                     .textSelection(.enabled)
             } else {
+                HStack(spacing: 8) {
+                    Button {
+                        draftBody = XCastMobileMarkdown.insertHighlight(in: draftBody)
+                    } label: {
+                        Label("Highlight", systemImage: "highlighter")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("xcast.noteInsertHighlightButton")
+                    Spacer()
+                }
                 TextEditor(text: $draftBody)
                     .frame(minHeight: 180)
                     .padding(6)
@@ -656,16 +667,65 @@ private struct MobileNoteDetailView: View {
 
     @ViewBuilder
     private func renderedMarkdownText(_ markdown: String) -> some View {
-        if let attr = try? AttributedString(
-            markdown: markdown,
+        Text(Self.attributedMarkdownWithHighlights(markdown))
+    }
+
+    private static func attributedMarkdownWithHighlights(_ markdown: String) -> AttributedString {
+        let lines = markdown.components(separatedBy: "\n")
+        var combined = AttributedString()
+        var activeFence: (char: Character, length: Int)?
+
+        for (index, rawLine) in lines.enumerated() {
+            if index > 0 {
+                combined.append(AttributedString("\n"))
+            }
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            if let fence = activeFence {
+                let run = trimmed.prefix(while: { $0 == fence.char }).count
+                if run >= fence.length && trimmed.dropFirst(run).trimmingCharacters(in: .whitespaces).isEmpty {
+                    activeFence = nil
+                }
+                combined.append(inlineAttributedSegment(rawLine, highlighted: false))
+                continue
+            }
+            if let openFence = detectFenceOpen(trimmed) {
+                activeFence = openFence
+                combined.append(inlineAttributedSegment(rawLine, highlighted: false))
+                continue
+            }
+            for segment in XCastMobileMarkdown.splitInlineHighlights(rawLine) {
+                switch segment {
+                case let .plain(text):
+                    combined.append(inlineAttributedSegment(text, highlighted: false))
+                case let .highlighted(text):
+                    combined.append(inlineAttributedSegment(text, highlighted: true))
+                }
+            }
+        }
+        return combined
+    }
+
+    private static func detectFenceOpen(_ trimmed: String) -> (char: Character, length: Int)? {
+        guard let first = trimmed.first, first == "`" || first == "~" else { return nil }
+        let run = trimmed.prefix(while: { $0 == first }).count
+        guard run >= 3 else { return nil }
+        if first == "`" && trimmed.dropFirst(run).contains("`") {
+            return nil
+        }
+        return (first, run)
+    }
+
+    private static func inlineAttributedSegment(_ text: String, highlighted: Bool) -> AttributedString {
+        var attr = (try? AttributedString(
+            markdown: text,
             options: AttributedString.MarkdownParsingOptions(
                 interpretedSyntax: .inlineOnlyPreservingWhitespace
             )
-        ) {
-            Text(attr)
-        } else {
-            Text(markdown)
+        )) ?? AttributedString(text)
+        if highlighted {
+            attr.backgroundColor = Color.accentColor.opacity(0.24)
         }
+        return attr
     }
 }
 
@@ -687,6 +747,12 @@ private struct MobileNewNoteSheet: View {
                     TextField("- [ ] First task", text: $bodyText, axis: .vertical)
                         .lineLimit(5...12)
                         .accessibilityIdentifier("xcast.newNoteBodyField")
+                    Button {
+                        bodyText = XCastMobileMarkdown.insertHighlight(in: bodyText)
+                    } label: {
+                        Label("Insert ==Highlight==", systemImage: "highlighter")
+                    }
+                    .accessibilityIdentifier("xcast.newNoteInsertHighlightButton")
                 }
                 if let errorText {
                     Section {

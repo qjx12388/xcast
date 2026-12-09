@@ -1,7 +1,8 @@
 use crate::{
     ai::{
-        build_chat_run_options, dequeue_followup, enqueue_followup, load_history, next_effort,
-        resolve_launcher_settings, restore_failed_send,
+        build_chat_run_options, clear_unread_on_open, dequeue_followup, enqueue_followup,
+        load_history, next_effort, resolve_launcher_settings, restore_failed_send,
+        update_unread_on_completion,
     },
     i18n,
     input::TextInput,
@@ -9,12 +10,12 @@ use crate::{
 };
 use anyhow::Result;
 use gpui::{
-    div, prelude::*, px, size, App, Bounds, ClipboardItem, Context, Entity, Focusable, KeyDownEvent,
-    PathPromptOptions, SharedString, Timer, Window, WindowBounds, WindowHandle, WindowKind,
-    WindowOptions,
+    div, prelude::*, px, size, App, Bounds, ClipboardItem, Context, Entity, Focusable,
+    HighlightStyle, Hsla, KeyDownEvent, PathPromptOptions, SharedString, StyledText, Timer, Window,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions,
 };
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     sync::{
         atomic::{AtomicU64, Ordering},
         mpsc, Arc, Mutex,
@@ -29,11 +30,203 @@ use xcast_core::{
     default_db_path,
     mcp::{self, McpApprovalStore, McpServerConfig, ToolCallRecord},
     notes::{
-        insert_formatting, note_stats, parse_checklists, toggle_checklist_item, MarkdownInsert,
-        NoteRecord, NoteSort,
+        fold_markdown_headings, insert_formatting, note_stats, parse_checklists,
+        parse_heading_sections, split_inline_highlights, toggle_checklist_item,
+        visible_heading_sections, HeadingSection, HighlightSegment, MarkdownInsert, NoteRecord,
+        NoteSort,
     },
     Store,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NotesViewMode {
+    Edit,
+    Split,
+    Preview,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NotePreviewLine {
+    Heading {
+        section: HeadingSection,
+        collapsed: bool,
+    },
+    CodeLine(String),
+    QuoteLine(String),
+    ChecklistLine {
+        checked: bool,
+        text: String,
+    },
+    BulletLine(String),
+    ParagraphLine(String),
+    Blank,
+}
+
+pub(crate) fn highlight_tint(colors: theme::Palette) -> Hsla {
+    let mut tint: Hsla = colors.focus.into();
+    tint.a = 0.24;
+    tint
+}
+
+pub(crate) fn toggle_heading_collapsed(collapsed: &mut Vec<usize>, heading_index: usize) {
+    if let Some(pos) = collapsed.iter().position(|&idx| idx == heading_index) {
+        collapsed.remove(pos);
+    } else {
+        collapsed.push(heading_index);
+        collapsed.sort_unstable();
+        collapsed.dedup();
+    }
+}
+
+pub(crate) fn prune_collapsed_headings(collapsed: &mut Vec<usize>, heading_count: usize) {
+    collapsed.retain(|&idx| idx < heading_count);
+}
+
+pub(crate) fn build_highlighted_styled_text(text: &str, highlight_bg: Hsla) -> StyledText {
+    let mut display = String::with_capacity(text.len());
+    let mut highlights = Vec::new();
+    for segment in split_inline_highlights(text) {
+        match segment {
+            HighlightSegment::Plain(plain) => display.push_str(plain),
+            HighlightSegment::Highlighted(inner) => {
+                let start = display.len();
+                display.push_str(inner);
+                let end = display.len();
+                if end > start {
+                    highlights.push((
+                        start..end,
+                        HighlightStyle {
+                            background_color: Some(highlight_bg),
+                            ..Default::default()
+                        },
+                    ));
+                }
+            }
+        }
+    }
+    StyledText::new(display).with_highlights(highlights)
+}
+
+fn parse_preview_fence_open(raw_line: &str) -> Option<(u8, usize)> {
+    let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+    let leading_spaces = line.bytes().take_while(|&b| b == b' ').count();
+    if leading_spaces > 3 {
+        return None;
+    }
+    let rest = &line[leading_spaces..];
+    let first = *rest.as_bytes().first()?;
+    if first != b'`' && first != b'~' {
+        return None;
+    }
+    let len = rest.bytes().take_while(|&b| b == first).count();
+    if len < 3 {
+        return None;
+    }
+    if first == b'`' && rest[len..].contains('`') {
+        return None;
+    }
+    Some((first, len))
+}
+
+fn is_preview_fence_close(raw_line: &str, fence_ch: u8, fence_len: usize) -> bool {
+    let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+    let leading_spaces = line.bytes().take_while(|&b| b == b' ').count();
+    if leading_spaces > 3 {
+        return false;
+    }
+    let rest = &line[leading_spaces..];
+    let len = rest.bytes().take_while(|&b| b == fence_ch).count();
+    len >= fence_len && rest[len..].trim().is_empty()
+}
+
+fn is_atx_heading_line(raw_line: &str) -> bool {
+    let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+    let leading_spaces = line.bytes().take_while(|&b| b == b' ').count();
+    if leading_spaces > 3 {
+        return false;
+    }
+    let rest = &line[leading_spaces..];
+    let hashes = rest.bytes().take_while(|&b| b == b'#').count();
+    if !(1..=6).contains(&hashes) {
+        return false;
+    }
+    let after = &rest[hashes..];
+    after.is_empty() || after.starts_with(' ') || after.starts_with('\t')
+}
+
+pub(crate) fn build_note_preview_lines(
+    body: &str,
+    collapsed_indices: &[usize],
+) -> Vec<NotePreviewLine> {
+    if body.is_empty() {
+        return Vec::new();
+    }
+    let visible_headings = visible_heading_sections(body, collapsed_indices);
+    let mut heading_iter = visible_headings.into_iter();
+    let folded = fold_markdown_headings(body, collapsed_indices);
+    let mut out = Vec::new();
+    let mut active_fence: Option<(u8, usize)> = None;
+
+    for raw_line in folded.split('\n') {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if let Some((fence_ch, fence_len)) = active_fence {
+            if is_preview_fence_close(line, fence_ch, fence_len) {
+                active_fence = None;
+            } else {
+                out.push(NotePreviewLine::CodeLine(line.to_owned()));
+            }
+            continue;
+        }
+        if let Some(fence) = parse_preview_fence_open(line) {
+            active_fence = Some(fence);
+            continue;
+        }
+        if line.trim().is_empty() {
+            out.push(NotePreviewLine::Blank);
+            continue;
+        }
+        if is_atx_heading_line(line) {
+            if let Some((section, collapsed)) = heading_iter.next() {
+                out.push(NotePreviewLine::Heading { section, collapsed });
+                continue;
+            }
+        }
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("> ") {
+            out.push(NotePreviewLine::QuoteLine(rest.to_owned()));
+        } else if let Some(rest) = trimmed
+            .strip_prefix("- [ ] ")
+            .or_else(|| trimmed.strip_prefix("* [ ] "))
+            .or_else(|| trimmed.strip_prefix("+ [ ] "))
+        {
+            out.push(NotePreviewLine::ChecklistLine {
+                checked: false,
+                text: rest.to_owned(),
+            });
+        } else if let Some(rest) = trimmed
+            .strip_prefix("- [x] ")
+            .or_else(|| trimmed.strip_prefix("- [X] "))
+            .or_else(|| trimmed.strip_prefix("* [x] "))
+            .or_else(|| trimmed.strip_prefix("* [X] "))
+            .or_else(|| trimmed.strip_prefix("+ [x] "))
+            .or_else(|| trimmed.strip_prefix("+ [X] "))
+        {
+            out.push(NotePreviewLine::ChecklistLine {
+                checked: true,
+                text: rest.to_owned(),
+            });
+        } else if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+            .or_else(|| trimmed.strip_prefix("+ "))
+        {
+            out.push(NotePreviewLine::BulletLine(rest.to_owned()));
+        } else {
+            out.push(NotePreviewLine::ParagraphLine(line.to_owned()));
+        }
+    }
+    out
+}
 
 pub struct PopoutNotesWindow {
     store: Store,
@@ -42,6 +235,8 @@ pub struct PopoutNotesWindow {
     selected_id: Option<String>,
     pending_delete_id: Option<String>,
     sort: NoteSort,
+    view_mode: NotesViewMode,
+    collapsed_headings: HashMap<String, Vec<usize>>,
     active_pinned: bool,
     syncing_inputs: bool,
     search_input: Entity<TextInput>,
@@ -153,6 +348,8 @@ impl PopoutNotesWindow {
             selected_id: None,
             pending_delete_id: None,
             sort: NoteSort::UpdatedDesc,
+            view_mode: NotesViewMode::Split,
+            collapsed_headings: HashMap::new(),
             active_pinned: false,
             syncing_inputs: false,
             search_input,
@@ -306,6 +503,37 @@ impl PopoutNotesWindow {
         cx.notify();
     }
 
+    fn active_note_key(&self) -> String {
+        self.selected_id
+            .clone()
+            .unwrap_or_else(|| "__draft__".to_owned())
+    }
+
+    fn toggle_heading_fold(&mut self, heading_index: usize, cx: &mut Context<Self>) {
+        let key = self.active_note_key();
+        let entry = self.collapsed_headings.entry(key).or_default();
+        toggle_heading_collapsed(entry, heading_index);
+        cx.notify();
+    }
+
+    fn toggle_all_headings(&mut self, body: &str, cx: &mut Context<Self>) {
+        let sections = parse_heading_sections(body);
+        let foldable: Vec<usize> = sections
+            .iter()
+            .filter(|s| s.hidden_line_count > 0)
+            .map(|s| s.index)
+            .collect();
+        let key = self.active_note_key();
+        let entry = self.collapsed_headings.entry(key).or_default();
+        prune_collapsed_headings(entry, sections.len());
+        if !entry.is_empty() {
+            entry.clear();
+        } else {
+            *entry = foldable;
+        }
+        cx.notify();
+    }
+
     fn insert_markdown(&mut self, kind: MarkdownInsert, cx: &mut Context<Self>) {
         let body = self.body_input.read(cx).text().to_owned();
         let next = insert_formatting(&body, kind);
@@ -341,6 +569,17 @@ impl Render for PopoutNotesWindow {
         let body = self.body_input.read(cx).text().to_owned();
         let stats = note_stats(&body);
         let checklist = parse_checklists(&body);
+        let heading_sections = parse_heading_sections(&body);
+        let note_key = self.active_note_key();
+        let mut active_collapsed = self
+            .collapsed_headings
+            .get(&note_key)
+            .cloned()
+            .unwrap_or_default();
+        prune_collapsed_headings(&mut active_collapsed, heading_sections.len());
+        let has_foldable_headings = heading_sections.iter().any(|s| s.hidden_line_count > 0);
+        let any_collapsed = !active_collapsed.is_empty();
+        let highlight_bg = highlight_tint(colors);
 
         let mut list_col = div()
             .id("popout-notes-list")
@@ -524,6 +763,19 @@ impl Render for PopoutNotesWindow {
                             )
                             .child(
                                 div()
+                                    .id("fmt-highlight")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .bg(colors.surface)
+                                    .child(i18n::text("Highlight"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.insert_markdown(MarkdownInsert::Highlight, cx)
+                                    })),
+                            )
+                            .child(
+                                div()
                                     .id("fmt-code")
                                     .px_2()
                                     .py_1()
@@ -560,9 +812,279 @@ impl Render for PopoutNotesWindow {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.insert_markdown(MarkdownInsert::BulletList, cx)
                                     })),
+                            )
+                            .child(
+                                div()
+                                    .ml_auto()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .when(
+                                        has_foldable_headings && self.view_mode != NotesViewMode::Edit,
+                                        |row| {
+                                            let body_for_toggle = body.clone();
+                                            row.child(
+                                                div()
+                                                    .id("popout-note-fold-all")
+                                                    .px_2()
+                                                    .py_1()
+                                                    .rounded_md()
+                                                    .cursor_pointer()
+                                                    .bg(colors.surface)
+                                                    .child(i18n::text(if any_collapsed {
+                                                        "Expand All"
+                                                    } else {
+                                                        "Collapse All"
+                                                    }))
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.toggle_all_headings(
+                                                            &body_for_toggle,
+                                                            cx,
+                                                        );
+                                                    })),
+                                            )
+                                        },
+                                    )
+                                    .child(
+                                        div()
+                                            .id("popout-note-mode-edit")
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(if self.view_mode == NotesViewMode::Edit {
+                                                colors.selected
+                                            } else {
+                                                colors.surface
+                                            })
+                                            .child(i18n::text("Edit"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.view_mode = NotesViewMode::Edit;
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("popout-note-mode-split")
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(if self.view_mode == NotesViewMode::Split {
+                                                colors.selected
+                                            } else {
+                                                colors.surface
+                                            })
+                                            .child(i18n::text("Split"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.view_mode = NotesViewMode::Split;
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("popout-note-mode-preview")
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(if self.view_mode == NotesViewMode::Preview {
+                                                colors.selected
+                                            } else {
+                                                colors.surface
+                                            })
+                                            .child(i18n::text("Preview"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.view_mode = NotesViewMode::Preview;
+                                                cx.notify();
+                                            })),
+                                    ),
                             ),
                     )
-                    .child(div().flex_1().min_h_0().child(self.body_input.clone()))
+                    .child({
+                        let mut workspace = div().flex_1().min_h_0().flex().gap_2();
+                        if self.view_mode != NotesViewMode::Preview {
+                            workspace = workspace.child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .min_h_0()
+                                    .child(self.body_input.clone()),
+                            );
+                        }
+                        if self.view_mode != NotesViewMode::Edit {
+                            let preview_lines =
+                                build_note_preview_lines(&body, &active_collapsed);
+                            let mut preview = div()
+                                .id("popout-note-preview")
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .p_2()
+                                .rounded_md()
+                                .bg(colors.card)
+                                .border_1()
+                                .border_color(colors.divider)
+                                .flex()
+                                .flex_col()
+                                .gap_1();
+                            if preview_lines.is_empty() {
+                                preview = preview.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(colors.muted)
+                                        .child(i18n::text("Markdown preview (supports ==highlight== and collapsible # headings)")),
+                                );
+                            }
+                            for line in preview_lines {
+                                match line {
+                                    NotePreviewLine::Heading { section, collapsed } => {
+                                        let h_idx = section.index;
+                                        let can_fold = section.hidden_line_count > 0;
+                                        let chevron = if !can_fold {
+                                            "•"
+                                        } else if collapsed {
+                                            "▸"
+                                        } else {
+                                            "▾"
+                                        };
+                                        let title_size = match section.level {
+                                            1 => px(18.),
+                                            2 => px(16.),
+                                            3 => px(14.),
+                                            _ => px(13.),
+                                        };
+                                        let mut row = div()
+                                            .id(SharedString::from(format!(
+                                                "popout-note-heading:{h_idx}"
+                                            )))
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .px_1()
+                                            .py_0p5()
+                                            .rounded_sm()
+                                            .when(can_fold, |el| {
+                                                el.cursor_pointer()
+                                                    .hover(move |style| style.bg(colors.hover))
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.toggle_heading_fold(h_idx, cx);
+                                                    }))
+                                            })
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(colors.muted)
+                                                    .child(chevron),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(title_size)
+                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .child(build_highlighted_styled_text(
+                                                        &section.title,
+                                                        highlight_bg,
+                                                    )),
+                                            );
+                                        if collapsed && can_fold {
+                                            row = row.child(
+                                                div()
+                                                    .ml_1()
+                                                    .px_1()
+                                                    .rounded_sm()
+                                                    .bg(colors.badge)
+                                                    .text_xs()
+                                                    .text_color(colors.muted)
+                                                    .child(format!(
+                                                        "+{} {}",
+                                                        section.hidden_line_count,
+                                                        i18n::text("lines")
+                                                    )),
+                                            );
+                                        }
+                                        preview = preview.child(row);
+                                    }
+                                    NotePreviewLine::CodeLine(code) => {
+                                        preview = preview.child(
+                                            div()
+                                                .px_2()
+                                                .py_0p5()
+                                                .rounded_sm()
+                                                .bg(colors.code)
+                                                .text_xs()
+                                                .child(code),
+                                        );
+                                    }
+                                    NotePreviewLine::QuoteLine(quote) => {
+                                        preview = preview.child(
+                                            div()
+                                                .pl_2()
+                                                .border_l_2()
+                                                .border_color(colors.focus)
+                                                .text_sm()
+                                                .text_color(colors.secondary)
+                                                .child(build_highlighted_styled_text(
+                                                    &quote,
+                                                    highlight_bg,
+                                                )),
+                                        );
+                                    }
+                                    NotePreviewLine::ChecklistLine { checked, text } => {
+                                        preview = preview.child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .text_sm()
+                                                .child(
+                                                    div()
+                                                        .text_color(if checked {
+                                                            colors.focus
+                                                        } else {
+                                                            colors.muted
+                                                        })
+                                                        .child(if checked { "☑" } else { "☐" }),
+                                                )
+                                                .child(build_highlighted_styled_text(
+                                                    &text,
+                                                    highlight_bg,
+                                                )),
+                                        );
+                                    }
+                                    NotePreviewLine::BulletLine(item) => {
+                                        preview = preview.child(
+                                            div()
+                                                .flex()
+                                                .items_start()
+                                                .gap_1()
+                                                .text_sm()
+                                                .child(div().text_color(colors.muted).child("•"))
+                                                .child(build_highlighted_styled_text(
+                                                    &item,
+                                                    highlight_bg,
+                                                )),
+                                        );
+                                    }
+                                    NotePreviewLine::ParagraphLine(text) => {
+                                        preview = preview.child(
+                                            div()
+                                                .text_sm()
+                                                .child(build_highlighted_styled_text(
+                                                    &text,
+                                                    highlight_bg,
+                                                )),
+                                        );
+                                    }
+                                    NotePreviewLine::Blank => {
+                                        preview = preview.child(div().h(px(6.)));
+                                    }
+                                }
+                            }
+                            workspace = workspace.child(preview);
+                        }
+                        workspace
+                    })
                     .child(checklist_panel)
                     .child(
                         div()
@@ -687,6 +1209,11 @@ impl PopoutAiChatWindow {
             if handle
                 .update(cx, |view, window, cx| {
                     view.reload_workspace();
+                    if let Some(id) = view.selected_id.clone() {
+                        if clear_unread_on_open(&mut view.history, &id) {
+                            let _ = view.history.save(&view.history_path);
+                        }
+                    }
                     window.activate_window();
                     cx.notify();
                 })
@@ -794,6 +1321,22 @@ impl PopoutAiChatWindow {
             status,
             focus: cx.focus_handle(),
         };
+        if let Some(id) = this.selected_id.clone() {
+            if clear_unread_on_open(&mut this.history, &id) {
+                let _ = this.history.save(&this.history_path);
+            }
+        }
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                if let Some(id) = this.selected_id.clone() {
+                    if clear_unread_on_open(&mut this.history, &id) {
+                        let _ = this.history.save(&this.history_path);
+                        cx.notify();
+                    }
+                }
+            }
+        })
+        .detach();
         if this.selected_id.is_none() && ai::validate(&this.settings).is_ok() {
             let _ = this.new_chat();
         }
@@ -883,7 +1426,7 @@ impl PopoutAiChatWindow {
         self.new_chat()
     }
 
-    fn send(&mut self, cx: &mut Context<Self>) {
+    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = self.composer.read(cx).text().to_owned();
         if self.running {
             match enqueue_followup(&mut self.queued_prompts, &prompt) {
@@ -897,7 +1440,7 @@ impl PopoutAiChatWindow {
             return;
         }
         let edit_index = self.editing_message_index.take();
-        if let Err(error) = self.dispatch_prompt(prompt, edit_index, cx) {
+        if let Err(error) = self.dispatch_prompt(prompt, edit_index, window, cx) {
             if edit_index.is_some() {
                 self.editing_message_index = edit_index;
             }
@@ -908,14 +1451,14 @@ impl PopoutAiChatWindow {
         cx.notify();
     }
 
-    fn retry(&mut self, cx: &mut Context<Self>) {
+    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.running {
             return;
         }
         let result = (|| -> Result<()> {
             let id = self.ensure_chat_id()?;
             let prompt = self.history.retry(&id)?;
-            self.dispatch_prompt(prompt, None, cx)
+            self.dispatch_prompt(prompt, None, window, cx)
         })();
         if let Err(error) = result {
             self.status = error.to_string();
@@ -938,6 +1481,7 @@ impl PopoutAiChatWindow {
         &mut self,
         prompt: String,
         edit_index: Option<usize>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
         anyhow::ensure!(!self.running, "AI generation is already running");
@@ -1009,7 +1553,7 @@ impl PopoutAiChatWindow {
             .detach();
 
         let target_id = id;
-        cx.spawn(async move |this, cx| loop {
+        cx.spawn_in(window, async move |this, cx| loop {
             let mut chunks = String::new();
             let mut completed: Option<std::result::Result<(), String>> = None;
             loop {
@@ -1036,7 +1580,7 @@ impl PopoutAiChatWindow {
             }
             let finished = completed.is_some();
             let still_running = this
-                .update(cx, |win, cx| {
+                .update_in(cx, |win, window, cx| {
                     if win.generation.load(Ordering::Acquire) != generation {
                         return false;
                     }
@@ -1076,13 +1620,22 @@ impl PopoutAiChatWindow {
                                             );
                                     }
                                 }
+                                let is_viewing = window.is_window_active()
+                                    && win.selected_id.as_deref() == Some(target_id.as_str());
+                                update_unread_on_completion(
+                                    &mut win.history,
+                                    &target_id,
+                                    is_viewing,
+                                );
                                 if let Err(err) = win.history.save(&win.history_path) {
                                     win.status = err.to_string();
                                 } else {
                                     win.status = i18n::text("AI reply ready");
                                 }
                                 if let Some(next_prompt) = dequeue_followup(&mut win.queued_prompts) {
-                                    if let Err(err) = win.dispatch_prompt(next_prompt, None, cx) {
+                                    if let Err(err) =
+                                        win.dispatch_prompt(next_prompt, None, window, cx)
+                                    {
                                         win.status = err.to_string();
                                     }
                                 }
@@ -1119,6 +1672,7 @@ impl Focusable for PopoutAiChatWindow {
 impl Render for PopoutAiChatWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
+        let unread_total = self.history.unread_count();
         let needle = self.search_input.read(cx).text().to_owned();
         let conversations: Vec<_> = self
             .history
@@ -1138,6 +1692,7 @@ impl Render for PopoutAiChatWindow {
         for conv in conversations {
             let cid = conv.id.clone();
             let active = self.selected_id.as_deref() == Some(&cid);
+            let is_unread = conv.unread;
             sidebar_list = sidebar_list.child(
                 div()
                     .id(SharedString::from(format!("popout-chat:{cid}")))
@@ -1147,12 +1702,39 @@ impl Render for PopoutAiChatWindow {
                     .cursor_pointer()
                     .bg(if active { colors.selected } else { colors.card })
                     .hover(move |style| style.bg(colors.selected))
-                    .child(div().text_sm().child(conv.title.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .when(is_unread, |el| {
+                                el.child(
+                                    div()
+                                        .w(px(7.))
+                                        .h(px(7.))
+                                        .flex_shrink_0()
+                                        .rounded_full()
+                                        .bg(colors.focus),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .when(is_unread, |el| el.font_weight(gpui::FontWeight::SEMIBOLD))
+                                    .child(conv.display_title()),
+                            ),
+                    )
                     .child(div().text_xs().text_color(colors.muted).child(conv.model.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected_id = Some(cid.clone());
                         this.editing_message_index = None;
                         this.queued_prompts.clear();
+                        if clear_unread_on_open(&mut this.history, &cid) {
+                            let _ = this.history.save(&this.history_path);
+                        }
                         cx.notify();
                     })),
             );
@@ -1231,11 +1813,11 @@ impl Render for PopoutAiChatWindow {
             .flex()
             .bg(colors.background)
             .text_color(colors.text)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if (event.keystroke.modifiers.control || event.keystroke.modifiers.platform)
                     && event.keystroke.key == "enter"
                 {
-                    this.send(cx);
+                    this.send(window, cx);
                     cx.stop_propagation();
                 }
             }))
@@ -1295,7 +1877,19 @@ impl Render for PopoutAiChatWindow {
                                         };
                                         cx.notify();
                                     })),
-                            ),
+                            )
+                            .when(unread_total > 0, |row| {
+                                row.child(
+                                    div()
+                                        .ml_auto()
+                                        .px_2()
+                                        .py_1()
+                                        .rounded_md()
+                                        .bg(colors.badge)
+                                        .text_color(colors.focus)
+                                        .child(format!("{unread_total} {}", i18n::text("unread"))),
+                                )
+                            }),
                     )
                     .child(sidebar_list),
             )
@@ -1480,7 +2074,7 @@ impl Render for PopoutAiChatWindow {
                                         .cursor_pointer()
                                         .bg(colors.selected)
                                         .child(i18n::text("Queue Follow-up"))
-                                        .on_click(cx.listener(|this, _, _, cx| this.send(cx))),
+                                        .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                                 )
                             })
                             .when(!self.running, |el| {
@@ -1499,7 +2093,7 @@ impl Render for PopoutAiChatWindow {
                                                 "Send to AI"
                                             },
                                         ))
-                                        .on_click(cx.listener(|this, _, _, cx| this.send(cx))),
+                                        .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                                 )
                             })
                             .child(
@@ -1511,7 +2105,7 @@ impl Render for PopoutAiChatWindow {
                                     .cursor_pointer()
                                     .bg(colors.surface)
                                     .child(i18n::text("Retry Last Reply"))
-                                    .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+                                    .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx))),
                             )
                             .child(
                                 div()
@@ -1632,5 +2226,75 @@ impl Render for PopoutAiChatWindow {
                         )
                     }),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn note_preview_folds_headings_without_touching_code_fences_and_preserves_highlights() {
+        let body = "\
+# Intro
+Mark ==important== text and `==literal==`.
+## Sub
+Child line
+```md
+# Not a heading
+==not highlighted==
+```
+# Next
+After next";
+
+        let expanded = build_note_preview_lines(body, &[]);
+        assert!(expanded.iter().any(|l| matches!(
+            l,
+            NotePreviewLine::Heading { section, collapsed: false } if section.title == "Intro" && section.index == 0
+        )));
+        assert!(expanded.iter().any(|l| matches!(
+            l,
+            NotePreviewLine::Heading { section, collapsed: false } if section.title == "Sub" && section.index == 1
+        )));
+        assert!(expanded
+            .iter()
+            .any(|l| matches!(l, NotePreviewLine::CodeLine(c) if c == "# Not a heading")));
+
+        let mut collapsed = Vec::new();
+        toggle_heading_collapsed(&mut collapsed, 0);
+        assert_eq!(collapsed, vec![0]);
+
+        let folded = build_note_preview_lines(body, &collapsed);
+        assert!(folded.iter().any(|l| matches!(
+            l,
+            NotePreviewLine::Heading { section, collapsed: true } if section.title == "Intro"
+        )));
+        assert!(!folded
+            .iter()
+            .any(|l| matches!(l, NotePreviewLine::Heading { section, .. } if section.title == "Sub")));
+        assert!(folded.iter().any(|l| matches!(
+            l,
+            NotePreviewLine::Heading { section, collapsed: false } if section.title == "Next" && section.index == 2
+        )));
+        assert!(folded
+            .iter()
+            .any(|l| matches!(l, NotePreviewLine::ParagraphLine(p) if p == "After next")));
+
+        toggle_heading_collapsed(&mut collapsed, 0);
+        assert!(collapsed.is_empty());
+
+        let mut stale = vec![0, 5, 9];
+        prune_collapsed_headings(&mut stale, 3);
+        assert_eq!(stale, vec![0]);
+
+        let segments = split_inline_highlights("Mark ==important== and `==literal==`.");
+        assert_eq!(
+            segments,
+            vec![
+                HighlightSegment::Plain("Mark "),
+                HighlightSegment::Highlighted("important"),
+                HighlightSegment::Plain(" and `==literal==`."),
+            ]
+        );
     }
 }

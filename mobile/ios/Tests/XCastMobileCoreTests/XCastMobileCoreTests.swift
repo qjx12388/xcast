@@ -1417,6 +1417,120 @@ final class XCastMobileCoreTests: XCTestCase {
         XCTAssertThrowsError(try store.ingestShareToAICommand(text: "   ", command: summarize))
     }
 
+    func testMarkdownInlineHighlightsSkipCodeSpansAndEdgeCases() {
+        XCTAssertEqual(XCastMobileMarkdown.splitInlineHighlights(""), [])
+        XCTAssertEqual(
+            XCastMobileMarkdown.splitInlineHighlights("Plain note without highlights"),
+            [.plain("Plain note without highlights")]
+        )
+        XCTAssertEqual(
+            XCastMobileMarkdown.splitInlineHighlights("Mark ==important== and ==重点 🚀== items."),
+            [
+                .plain("Mark "),
+                .highlighted("important"),
+                .plain(" and "),
+                .highlighted("重点 🚀"),
+                .plain(" items."),
+            ]
+        )
+        // Inline backtick code spans (single and multi-backtick) must never be highlighted.
+        XCTAssertEqual(
+            XCastMobileMarkdown.splitInlineHighlights("Use `==literal==` or ``==also literal==`` in code, not ==live==."),
+            [
+                .plain("Use `==literal==` or ``==also literal==`` in code, not "),
+                .highlighted("live"),
+                .plain("."),
+            ]
+        )
+        // Nested inline code inside highlight stays inside the highlight.
+        XCTAssertEqual(
+            XCastMobileMarkdown.splitInlineHighlights("==keep `x == y` safe=="),
+            [.highlighted("keep `x == y` safe")]
+        )
+        // Escaped delimiters, triple equals, whitespace-padded equality operators, and multiline runs are ignored.
+        XCTAssertEqual(
+            XCastMobileMarkdown.splitInlineHighlights(#"\==escaped== and a == b == c and ===triple=== and ==line1"# + "\nline2=="),
+            [.plain(#"\==escaped== and a == b == c and ===triple=== and ==line1"# + "\nline2==")]
+        )
+
+        // Quick-insert helper matches xcast-core spacing behavior.
+        XCTAssertEqual(XCastMobileMarkdown.insertHighlight(in: ""), "==highlight==")
+        XCTAssertEqual(XCastMobileMarkdown.insertHighlight(in: "Note"), "Note ==highlight==")
+        XCTAssertEqual(XCastMobileMarkdown.insertHighlight(in: "Note "), "Note ==highlight==")
+        XCTAssertEqual(XCastMobileMarkdown.insertHighlight(in: "Line 1\n"), "Line 1\n==highlight==")
+    }
+
+    func testKeyboardCalculatorOfflineStateScientificFormattingAndSecureFieldLockdown() {
+        let offlineContext = KeyboardContext(isSecureField: false, hasFullAccess: false)
+        let secureContext = KeyboardContext(isSecureField: true, hasFullAccess: true)
+
+        XCTAssertTrue(KeyboardSurfacePolicy.forContext(offlineContext).allowCalculator)
+        XCTAssertFalse(KeyboardSurfacePolicy.forContext(secureContext).allowCalculator)
+
+        // Basic arithmetic + parentheses + operator replacement + duplicate decimal guard
+        var calc = KeyboardCalculatorState()
+        for key: KeyboardCalculatorKey in [
+            .openParen, .digit1, .digit2, .decimal, .decimal, .digit5, .add, .multiply, .digit2, .digit5,
+            .closeParen, .divide, .digit3,
+        ] {
+            calc.press(key)
+        }
+        // `(12.5*25)/3` -> wait: `.add` replaced by `.multiply`, so `(12.5*25)/3`
+        XCTAssertEqual(calc.expression, "(12.5*25)/3")
+        XCTAssertEqual(calc.displayExpression, "(12.5×25)÷3")
+
+        calc.press(.clear)
+        for key: KeyboardCalculatorKey in [.openParen, .digit2, .add, .digit3, .closeParen, .multiply, .digit4] {
+            calc.press(key)
+        }
+        XCTAssertEqual(calc.livePreviewResult, "20")
+        XCTAssertEqual(calc.textToInsert(context: offlineContext), "20")
+        // Secure fields must strictly refuse calculator insertion.
+        XCTAssertNil(calc.textToInsert(context: secureContext))
+        XCTAssertEqual(calc.evaluateAndCommit(), "20")
+        XCTAssertEqual(calc.expression, "20")
+        XCTAssertNil(calc.errorMessage)
+
+        // Scientific toggle, implicit multiply before functions/constants, auto-closed parens, token backspace
+        calc.press(.clear)
+        calc.toggleScientificMode()
+        XCTAssertTrue(calc.scientificMode)
+        for key: KeyboardCalculatorKey in [.digit2, .sqrt, .digit9] {
+            calc.press(key)
+        }
+        XCTAssertEqual(calc.expression, "2*sqrt(9")
+        XCTAssertEqual(calc.livePreviewResult, "6")
+        XCTAssertEqual(calc.evaluateAndCommit(), "6")
+
+        calc.press(.clear)
+        calc.press(.sqrt)
+        calc.press(.backspace)
+        XCTAssertEqual(calc.expression, "")
+
+        // Power and trig
+        calc.press(.digit2)
+        calc.press(.power)
+        calc.press(.digit8)
+        XCTAssertEqual(calc.evaluateAndCommit(), "256")
+
+        // Division by zero surfaces an error cleanly without crashing or replacing expression.
+        calc.press(.clear)
+        calc.press(.digit5)
+        calc.press(.divide)
+        calc.press(.digit0)
+        XCTAssertNil(calc.livePreviewResult)
+        XCTAssertNil(calc.evaluateAndCommit())
+        XCTAssertEqual(calc.errorMessage, "Invalid expression")
+        XCTAssertNil(calc.textToInsert(context: offlineContext))
+
+        // Reset for secure field wipes all state.
+        calc.resetForSecureField()
+        XCTAssertEqual(calc.expression, "")
+        XCTAssertFalse(calc.scientificMode)
+        XCTAssertNil(calc.lastResult)
+        XCTAssertNil(calc.errorMessage)
+    }
+
     private func computeTestTOTP(base32Secret: String, unixSeconds: UInt64 = UInt64(Date().timeIntervalSince1970)) throws -> String {
         var bytes: [UInt8] = []
         var buffer: UInt32 = 0

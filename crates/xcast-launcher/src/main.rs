@@ -115,9 +115,28 @@ enum Action {
     KeepAwakeToggle,
     AutoQuitToggle,
     FallbackToggle,
+    FallbackMoveUp,
+    FallbackMoveDown,
+    FallbackDisable,
+    FallbackRemove,
+    FallbackAddCustom,
+    FallbackSaveCustom,
+    FallbackManageAll,
+    RegionReset,
     OnlineCalcToggle,
+    OnlineCalcToggleStocks,
+    OnlineCalcConfigureStocks,
+    OnlineCalcSaveConfig,
+    ExtensionToggleAll,
+    ExtensionOpen,
+    ExtensionBack,
+    ExtensionCommandToggle,
+    ConfirmExtensionDisable,
     BackupScheduleCycle,
     CycleSnippetFormat,
+    EditorInsertHighlight,
+    EditorToggleNotePreview,
+    EditorToggleNoteHeading(usize),
     TranslateRun,
     TranslateRunToEn,
     TranslateRunToZh,
@@ -355,6 +374,8 @@ struct Editor {
     keyword: Option<Entity<TextInput>>,
     tags: Option<Entity<TextInput>>,
     snippet_format: xcast_core::SnippetFormat,
+    note_preview_mode: bool,
+    note_collapsed_headings: Vec<usize>,
 }
 impl Editor {
     fn is_composing(&self, cx: &Context<Launcher>) -> bool {
@@ -389,7 +410,9 @@ enum SubView {
     WindowLayouts,
     AutoQuit,
     FallbackCommands,
+    Region,
     OnlineCalculator,
+    Extensions { selected_extension: Option<String> },
     BackupSchedule,
     Dictation,
     CliProviders,
@@ -552,6 +575,7 @@ fn drain_translator_stream(
 struct TranslatorDialog {
     source_idx: usize,
     target_idx: usize,
+    previous_source_lang: Option<String>,
     input: Entity<TextInput>,
     result: String,
     running: bool,
@@ -601,10 +625,36 @@ struct SnippetArguments {
     fields: Vec<(xcast_core::Argument, Entity<TextInput>)>,
     selection: Option<Entity<TextInput>>,
 }
-#[derive(Clone, Copy)]
-enum TransferKind { Snippets, Quicklinks }
+struct FallbackEditorDialog {
+    title: Entity<TextInput>,
+    url_template: Entity<TextInput>,
+}
+struct OnlineCalcConfigDialog {
+    stock_api_url: Entity<TextInput>,
+    stock_api_key: Entity<TextInput>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PendingExtensionDisable {
+    extension_id: String,
+    title: String,
+    command_ids: Vec<String>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SnippetImportSource {
+    Auto,
+    Alfred,
+    MacosTextReplacements,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TransferKind { Snippets(SnippetImportSource), Quicklinks }
 #[derive(Clone)]
-enum TransferItems { Snippets(Vec<xcast_core::snippet_json::SnippetJson>), Quicklinks(Vec<xcast_core::quicklink_json::QuicklinkJson>) }
+enum TransferItems {
+    Snippets {
+        items: Vec<xcast_core::snippet_json::SnippetJson>,
+        source_label: String,
+    },
+    Quicklinks(Vec<xcast_core::quicklink_json::QuicklinkJson>),
+}
 enum SnippetTransfer {
     ChoosingImport(u64),
     Loading(u64),
@@ -643,6 +693,12 @@ struct Launcher {
     emoji_keyword_editor: Option<EmojiKeywordEditor>,
     subview: Option<SubView>,
     clipboard_cache: Vec<xcast_core::ClipboardItem>,
+    clipboard_file_status: HashMap<String, ClipboardFileAvailability>,
+    clipboard_file_checked_ids: HashSet<String>,
+    clipboard_file_check_gen: u64,
+    clipboard_file_check_rx: Option<
+        std::sync::mpsc::Receiver<(u64, HashMap<String, ClipboardFileAvailability>)>,
+    >,
     clipboard_last_hash: Option<String>,
     clipboard_last_poll: Instant,
     clipboard_capture_enabled: bool,
@@ -656,6 +712,10 @@ struct Launcher {
     process_cache: Vec<xcast_launcher::platform_ops::ProcessEntry>,
     pending_force_kill_pid: Option<(u32, String)>,
     pending_system_command: Option<xcast_launcher::platform_ops::SystemCommandSpec>,
+    pending_extension_disable: Option<PendingExtensionDisable>,
+    fallback_editor: Option<FallbackEditorDialog>,
+    online_calc_editor: Option<OnlineCalcConfigDialog>,
+    general_settings: xcast_core::GeneralSettings,
     run_command_dialog: Option<RunCommandDialog>,
     backup_transfer: Option<BackupTransfer>,
     focus_session: Option<xcast_core::focus::FocusSession>,
@@ -1477,6 +1537,10 @@ impl Launcher {
             emoji_keyword_editor: None,
             subview: None,
             clipboard_cache: vec![],
+            clipboard_file_status: HashMap::new(),
+            clipboard_file_checked_ids: HashSet::new(),
+            clipboard_file_check_gen: 0,
+            clipboard_file_check_rx: None,
             clipboard_last_hash: None,
             clipboard_last_poll: Instant::now() - Duration::from_secs(5),
             clipboard_capture_enabled: initial_clipboard_enabled,
@@ -1490,6 +1554,13 @@ impl Launcher {
             process_cache: Vec::new(),
             pending_force_kill_pid: None,
             pending_system_command: None,
+            pending_extension_disable: None,
+            fallback_editor: None,
+            online_calc_editor: None,
+            general_settings: xcast_core::GeneralSettings::load_from(
+                &xcast_core::GeneralSettings::default_path(),
+            )
+            .unwrap_or_default(),
             run_command_dialog: None,
             backup_transfer: None,
             focus_session: initial_focus,
@@ -1624,6 +1695,9 @@ impl Launcher {
             && self.emoji_keyword_editor.is_none()
             && self.pending_delete.is_none()
             && self.pending_system_command.is_none()
+            && self.pending_extension_disable.is_none()
+            && self.fallback_editor.is_none()
+            && self.online_calc_editor.is_none()
             && self.run_command_dialog.is_none()
             && self.backup_transfer.is_none()
             && self.script_dialog.is_none()
@@ -1710,8 +1784,32 @@ impl Launcher {
             Some(SubView::WindowSwitcher) => actions::window_switcher_actions(entry.is_some()),
             Some(SubView::WindowLayouts) => actions::window_layouts_actions(entry.is_some()),
             Some(SubView::AutoQuit) => actions::auto_quit_actions(entry.is_some()),
-            Some(SubView::FallbackCommands) => actions::fallback_commands_actions(entry.is_some()),
+            Some(SubView::FallbackCommands) => actions::fallback_commands_actions(
+                entry.is_some(),
+                entry.is_some_and(|e| e.id.starts_with("fallback:cmd:")),
+            ),
+            Some(SubView::Region) => actions::region_actions(),
             Some(SubView::OnlineCalculator) => actions::online_calculator_actions(),
+            Some(SubView::Extensions { selected_extension }) => {
+                let groups = self.collect_extension_groups();
+                let prefs = self.store.launcher_preferences().unwrap_or_default();
+                let target_ext = selected_extension.as_deref().or_else(|| {
+                    entry.and_then(|e| e.id.strip_prefix("ext:group:"))
+                });
+                let any_enabled = target_ext
+                    .and_then(|ext_id| groups.iter().find(|g| g.id == ext_id))
+                    .is_some_and(|g| {
+                        g.commands.iter().any(|cmd| {
+                            !is_always_enabled_command(&cmd.id)
+                                && !prefs.get(&cmd.id).is_some_and(|p| p.disabled)
+                        })
+                    });
+                actions::extensions_actions(
+                    selected_extension.is_some(),
+                    entry.is_some(),
+                    any_enabled,
+                )
+            }
             Some(SubView::BackupSchedule) => actions::backup_schedule_actions(),
             Some(SubView::Dictation) => actions::dictation_actions(),
             Some(SubView::CliProviders) => actions::cli_providers_actions(entry.is_some()),
@@ -1878,7 +1976,28 @@ impl Launcher {
             PanelAction::KeepAwakeToggle => self.action(Action::KeepAwakeToggle, window, cx),
             PanelAction::AutoQuitToggle => self.action(Action::AutoQuitToggle, window, cx),
             PanelAction::FallbackToggle => self.action(Action::FallbackToggle, window, cx),
+            PanelAction::FallbackMoveUp => self.action(Action::FallbackMoveUp, window, cx),
+            PanelAction::FallbackMoveDown => self.action(Action::FallbackMoveDown, window, cx),
+            PanelAction::FallbackDisable => self.action(Action::FallbackDisable, window, cx),
+            PanelAction::FallbackRemove => self.action(Action::FallbackRemove, window, cx),
+            PanelAction::FallbackAddCustom => self.action(Action::FallbackAddCustom, window, cx),
+            PanelAction::FallbackManageAll => self.action(Action::FallbackManageAll, window, cx),
+            PanelAction::RegionReset => self.action(Action::RegionReset, window, cx),
             PanelAction::OnlineCalcToggle => self.action(Action::OnlineCalcToggle, window, cx),
+            PanelAction::OnlineCalcToggleStocks => {
+                self.action(Action::OnlineCalcToggleStocks, window, cx)
+            }
+            PanelAction::OnlineCalcConfigureStocks => {
+                self.action(Action::OnlineCalcConfigureStocks, window, cx)
+            }
+            PanelAction::ExtensionToggleAll => {
+                self.action(Action::ExtensionToggleAll, window, cx)
+            }
+            PanelAction::ExtensionOpen => self.action(Action::ExtensionOpen, window, cx),
+            PanelAction::ExtensionBack => self.action(Action::ExtensionBack, window, cx),
+            PanelAction::ExtensionCommandToggle => {
+                self.action(Action::ExtensionCommandToggle, window, cx)
+            }
             PanelAction::BackupScheduleCycle => self.action(Action::BackupScheduleCycle, window, cx),
             PanelAction::TranslateRun => self.action(Action::TranslateRun, window, cx),
             PanelAction::TranslateSwap => self.action(Action::TranslateSwap, window, cx),
@@ -2291,10 +2410,14 @@ impl Launcher {
                     match self.store.clipboard_history_filtered(&query, filter, 150) {
                         Ok(items) => {
                             let queue = &self.clipboard_queue;
+                            let file_status = &self.clipboard_file_status;
                             self.results = items
                                 .iter()
                                 .map(|item| {
-                                    let mut row = clipboard_entry_row(item);
+                                    let mut row = clipboard_entry_row_with_availability(
+                                        item,
+                                        file_status.get(&item.id).copied(),
+                                    );
                                     if let Some(pos) = queue.iter().position(|id| id == &item.id) {
                                         row.subtitle =
                                             format!("[Q#{}] {}", pos + 1, row.subtitle);
@@ -2302,7 +2425,38 @@ impl Launcher {
                                     row
                                 })
                                 .collect();
+                            let pending_checks: Vec<(String, Vec<PathBuf>)> = items
+                                .iter()
+                                .filter(|item| {
+                                    item.is_file()
+                                        && !self.clipboard_file_checked_ids.contains(&item.id)
+                                })
+                                .take(MAX_CLIPBOARD_FILE_CHECKS)
+                                .filter_map(|item| {
+                                    let paths = clipboard_item_paths(item);
+                                    (!paths.is_empty()).then(|| (item.id.clone(), paths))
+                                })
+                                .collect();
                             self.clipboard_cache = items;
+                            if !pending_checks.is_empty() {
+                                for (id, _) in &pending_checks {
+                                    self.clipboard_file_checked_ids.insert(id.clone());
+                                }
+                                self.clipboard_file_check_gen =
+                                    self.clipboard_file_check_gen.wrapping_add(1);
+                                let gen = self.clipboard_file_check_gen;
+                                let (tx, rx) = std::sync::mpsc::channel();
+                                self.clipboard_file_check_rx = Some(rx);
+                                cx.background_executor()
+                                    .spawn(async move {
+                                        let checked = check_clipboard_file_batch(
+                                            pending_checks,
+                                            CLIPBOARD_FILE_CHECK_BUDGET,
+                                        );
+                                        let _ = tx.send((gen, checked));
+                                    })
+                                    .detach();
+                            }
                         }
                         Err(error) => {
                             self.clipboard_cache.clear();
@@ -2427,15 +2581,30 @@ impl Launcher {
                         "Quit when closed"
                     };
                     let online_calc_state = if self.online_calc_settings.enabled {
-                        "Enabled (opt-in)"
+                        if self.online_calc_settings.enable_stock_quotes {
+                            "Enabled (opt-in · BYO Stocks on)"
+                        } else {
+                            "Enabled (opt-in)"
+                        }
                     } else {
                         "Off (local only)"
                     };
+                    let region_summary = format_region_summary(&self.general_settings);
                     let rows = vec![
                         (
                             "pref:language",
                             "Language",
                             format!("Current: {} · Ctrl+Shift+L", i18n::preference()),
+                        ),
+                        (
+                            "pref:region",
+                            "Region",
+                            region_summary,
+                        ),
+                        (
+                            "pref:extensions",
+                            "Extensions & Commands",
+                            i18n::text("Enable or disable individual commands or entire extensions"),
                         ),
                         (
                             "pref:appearance",
@@ -2798,7 +2967,65 @@ impl Launcher {
                     }
                     self.results = rows;
                 }
+                SubView::Region => {
+                    let active_code = self.general_settings.region.as_deref();
+                    let mut rows = Vec::new();
+                    let sys_defaults = xcast_core::region_defaults(None);
+                    let sys_subtitle = format!(
+                        "{} · {} · {}",
+                        if sys_defaults.day_first { "DD/MM/YYYY" } else { "MM/DD/YYYY" },
+                        if sys_defaults.metric { "Metric" } else { "Imperial" },
+                        sys_defaults.currency
+                    );
+                    if ql.is_empty()
+                        || "system default auto".contains(&ql)
+                        || sys_subtitle.to_lowercase().contains(&ql)
+                    {
+                        rows.push(Entry {
+                            id: "region:system".into(),
+                            kind: EntryKind::Command,
+                            title: format!(
+                                "{}{}",
+                                if active_code.is_none() { "[Active] " } else { "" },
+                                i18n::text("System Default (Auto)")
+                            ),
+                            subtitle: sys_subtitle,
+                            target: String::new(),
+                        });
+                    }
+                    for opt in xcast_core::SUPPORTED_REGIONS {
+                        let subtitle = format!(
+                            "{} · {} · {}",
+                            if opt.defaults.day_first { "DD/MM/YYYY" } else { "MM/DD/YYYY" },
+                            if opt.defaults.metric { "Metric" } else { "Imperial" },
+                            opt.defaults.currency
+                        );
+                        if ql.is_empty()
+                            || opt.code.to_lowercase().contains(&ql)
+                            || opt.name.to_lowercase().contains(&ql)
+                            || opt.defaults.currency.to_lowercase().contains(&ql)
+                            || subtitle.to_lowercase().contains(&ql)
+                        {
+                            let is_active = active_code == Some(opt.code);
+                            rows.push(Entry {
+                                id: format!("region:{}", opt.code),
+                                kind: EntryKind::Command,
+                                title: format!(
+                                    "{}{} ({})",
+                                    if is_active { "[Active] " } else { "" },
+                                    opt.name,
+                                    opt.code
+                                ),
+                                subtitle,
+                                target: opt.code.to_owned(),
+                            });
+                        }
+                    }
+                    self.results = rows;
+                }
                 SubView::OnlineCalculator => {
+                    let stock_endpoint_summary =
+                        format_stock_endpoint_summary(&self.online_calc_settings);
                     self.results = vec![
                         Entry {
                             id: "ocalc:toggle".into(),
@@ -2812,7 +3039,7 @@ impl Launcher {
                                     "Disabled (Offline Only)"
                                 })
                             ),
-                            subtitle: i18n::text("Off by default. Enabling sends typed = weather/distance/flight queries to configured HTTPS endpoints"),
+                            subtitle: i18n::text("Off by default. Enabling sends typed = weather/distance/flight/stock queries to configured HTTPS endpoints"),
                             target: String::new(),
                         },
                         Entry {
@@ -2830,7 +3057,121 @@ impl Launcher {
                             subtitle: i18n::text("Toggle metric vs imperial units for online weather and distance"),
                             target: String::new(),
                         },
+                        Entry {
+                            id: "ocalc:stocks-toggle".into(),
+                            kind: EntryKind::Command,
+                            title: format!(
+                                "{}: {}",
+                                i18n::text("BYO Stock Quotes"),
+                                i18n::text(if self.online_calc_settings.enable_stock_quotes {
+                                    "Enabled (Opted In)"
+                                } else {
+                                    "Disabled (Off by Default)"
+                                })
+                            ),
+                            subtitle: i18n::text("Opt-in only for explicit $TICKER / stock queries (e.g. 25 $AAPL); requires Online Calculator enabled + BYO HTTPS endpoint"),
+                            target: String::new(),
+                        },
+                        Entry {
+                            id: "ocalc:stocks-config".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Configure BYO Stock Quote Endpoint & API Key…"),
+                            subtitle: stock_endpoint_summary,
+                            target: String::new(),
+                        },
                     ];
+                }
+                SubView::Extensions { selected_extension } => {
+                    let groups = self.collect_extension_groups();
+                    let prefs = self.store.launcher_preferences().unwrap_or_default();
+                    let mut rows = Vec::new();
+                    if let Some(ext_id) = selected_extension {
+                        if let Some(group) = groups.iter().find(|g| g.id == ext_id) {
+                            let (enabled_count, total_count) =
+                                extension_group_counts(group, &prefs);
+                            rows.push(Entry {
+                                id: format!("ext:toggle-all:{}", group.id),
+                                kind: EntryKind::Command,
+                                title: if enabled_count > 0 {
+                                    format!(
+                                        "{} ({enabled_count}/{total_count} {})",
+                                        i18n::text("Disable All Commands in Extension"),
+                                        i18n::text("enabled")
+                                    )
+                                } else {
+                                    format!(
+                                        "{} ({total_count})",
+                                        i18n::text("Enable All Commands in Extension")
+                                    )
+                                },
+                                subtitle: format!(
+                                    "{} · {}",
+                                    group.title,
+                                    i18n::text("Bulk disable requires confirmation")
+                                ),
+                                target: group.id.clone(),
+                            });
+                            for cmd in &group.commands {
+                                if ql.is_empty()
+                                    || cmd.title.to_lowercase().contains(&ql)
+                                    || cmd.subtitle.to_lowercase().contains(&ql)
+                                    || cmd.id.to_lowercase().contains(&ql)
+                                {
+                                    let locked = is_always_enabled_command(&cmd.id);
+                                    let disabled =
+                                        !locked && prefs.get(&cmd.id).is_some_and(|p| p.disabled);
+                                    let badge = if locked {
+                                        "Always On"
+                                    } else if disabled {
+                                        "Off"
+                                    } else {
+                                        "On"
+                                    };
+                                    rows.push(Entry {
+                                        id: format!("ext:cmd:{}", cmd.id),
+                                        kind: EntryKind::Command,
+                                        title: format!("[{badge}] {}", i18n::text(&cmd.title)),
+                                        subtitle: i18n::text(&cmd.subtitle),
+                                        target: cmd.id.clone(),
+                                    });
+                                }
+                            }
+                        }
+                    } else {
+                        for group in &groups {
+                            let (enabled_count, total_count) =
+                                extension_group_counts(group, &prefs);
+                            if ql.is_empty()
+                                || group.title.to_lowercase().contains(&ql)
+                                || group.description.to_lowercase().contains(&ql)
+                                || group
+                                    .commands
+                                    .iter()
+                                    .any(|c| c.title.to_lowercase().contains(&ql))
+                            {
+                                let state_tag = if enabled_count == total_count {
+                                    "On".to_owned()
+                                } else if enabled_count == 0 {
+                                    "Off".to_owned()
+                                } else {
+                                    format!("{enabled_count}/{total_count}")
+                                };
+                                rows.push(Entry {
+                                    id: format!("ext:group:{}", group.id),
+                                    kind: EntryKind::Command,
+                                    title: format!("[{state_tag}] {}", i18n::text(&group.title)),
+                                    subtitle: format!(
+                                        "{enabled_count}/{total_count} {} · {} · {}",
+                                        i18n::text("commands enabled"),
+                                        i18n::text(&group.description),
+                                        i18n::text("Enter to inspect · Ctrl+K to toggle all")
+                                    ),
+                                    target: group.id.clone(),
+                                });
+                            }
+                        }
+                    }
+                    self.results = rows;
                 }
                 SubView::BackupSchedule => {
                     let cfg = xcast_core::BackupScheduleConfig::load_from(
@@ -3641,7 +3982,9 @@ impl Launcher {
         let result = (|| -> Result<()> {
             let mut entries = self.applications.clone();
             for (id, title, subtitle) in [
-                ("xcast:import-snippets", "Import Snippets", "Review snippets from a JSON file"),
+                ("xcast:import-snippets", "Import Snippets", "Review snippets from XCast/Raycast JSON, Alfred, or macOS Text Replacements plist"),
+                ("xcast:import-alfred-snippets", "Import Alfred Snippets", "Review snippets from an Alfred snippet JSON file or folder (local-first)"),
+                ("xcast:import-macos-text-replacements", "Import macOS Text Replacements", "Review snippets from a macOS Text Replacements .plist file (local-first)"),
                 ("xcast:export-snippets", "Export Snippets", "Export snippets as plaintext JSON"),
                 ("xcast:import-quicklinks", "Import Quicklinks", "Review quicklinks from a JSON file"),
                 ("xcast:export-quicklinks", "Export Quicklinks", "Export quicklinks as plaintext JSON"),
@@ -3652,6 +3995,8 @@ impl Launcher {
                 ("xcast:system-commands", "System Commands", "Lock, sleep, volume, trash and confirmed power actions"),
                 ("xcast:run-command", "Run Command", "Open paths/URLs or confirm bounded shell commands"),
                 ("xcast:settings", "XCast Settings", "Preferences · appearance · language · startup · Ctrl+,"),
+                ("xcast:region", "Region Settings", "Set General → Region for calculator date order and regional defaults"),
+                ("xcast:extensions", "Manage Extensions & Commands", "Enable or disable commands and toggle extensions in bulk"),
                 ("xcast:themes", "Appearance & Themes", "Apply built-in color presets and light/dark themes"),
                 ("xcast:browse-tags", "Filter by Tag", "Browse Quicklinks and Snippets grouped by #tag"),
                 ("xcast:backup-export", "Export Local Backup", "Export selected snippets, quicklinks, notes, and settings"),
@@ -3763,7 +4108,8 @@ impl Launcher {
                     self.results.push(entry);
                 }
             }
-            if let Some(calculator) = xcast_core::calculator_entry(&query) {
+            let day_first = self.general_settings.region_defaults().day_first;
+            if let Some(calculator) = evaluate_calculator_for_region(&query, day_first) {
                 self.results.insert(0, calculator);
             } else if xcast_core::currency::is_query(&query) {
                 let (entry_opt, note_opt) = self.currency.result(&query);
@@ -3785,9 +4131,7 @@ impl Launcher {
                 evaluate_root_online_calc_offline_guard(&query, &self.online_calc_settings)
             {
                 self.status = i18n::text(hint);
-            } else if xcast_core::calculator_online::parse_online_query(&query).is_some()
-                && self.online_calc_settings.enabled
-            {
+            } else if online_calc_query_allowed(&query, &self.online_calc_settings) {
                 if self.online_calc_query == query {
                     if let Some(entry) = &self.online_calc_entry {
                         self.results.insert(0, entry.clone());
@@ -3978,6 +4322,8 @@ impl Launcher {
             keyword,
             tags,
             snippet_format,
+            note_preview_mode: false,
+            note_collapsed_headings: Vec::new(),
         });
         self.pending_delete = None;
     }
@@ -4082,15 +4428,31 @@ impl Launcher {
     }
 
     fn run_entry(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(entry.id.as_str(), "xcast:import-snippets" | "xcast:import-quicklinks") {
+        if matches!(
+            entry.id.as_str(),
+            "xcast:import-snippets"
+                | "xcast:import-alfred-snippets"
+                | "xcast:import-macos-text-replacements"
+                | "xcast:import-quicklinks"
+        ) {
             window.focus(&self.snippet_transfer_focus);
-            self.choose_snippet_import(if entry.id == "xcast:import-snippets" { TransferKind::Snippets } else { TransferKind::Quicklinks }, window, cx);
+            let kind = match entry.id.as_str() {
+                "xcast:import-snippets" => TransferKind::Snippets(SnippetImportSource::Auto),
+                "xcast:import-alfred-snippets" => {
+                    TransferKind::Snippets(SnippetImportSource::Alfred)
+                }
+                "xcast:import-macos-text-replacements" => {
+                    TransferKind::Snippets(SnippetImportSource::MacosTextReplacements)
+                }
+                _ => TransferKind::Quicklinks,
+            };
+            self.choose_snippet_import(kind, window, cx);
             return;
         }
         if matches!(entry.id.as_str(), "xcast:export-snippets" | "xcast:export-quicklinks") {
             window.focus(&self.snippet_transfer_focus);
             self.status.clear();
-            self.snippet_transfer = Some(SnippetTransfer::ExportDisclosure(if entry.id == "xcast:export-snippets" { TransferKind::Snippets } else { TransferKind::Quicklinks }));
+            self.snippet_transfer = Some(SnippetTransfer::ExportDisclosure(if entry.id == "xcast:export-snippets" { TransferKind::Snippets(SnippetImportSource::Auto) } else { TransferKind::Quicklinks }));
             cx.notify();
             return;
         }
@@ -4214,6 +4576,26 @@ impl Launcher {
             self.action(Action::OpenPreferences, window, cx);
             return;
         }
+        if entry.id == "xcast:region" {
+            self.enter_subview(
+                SubView::Region,
+                "Search regions (US, GB, DE, JP, CN…)",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:extensions" {
+            self.enter_subview(
+                SubView::Extensions {
+                    selected_extension: None,
+                },
+                "Filter extensions and commands",
+                window,
+                cx,
+            );
+            return;
+        }
         if entry.id == "xcast:themes" {
             self.enter_subview(SubView::Themes, "Search color themes", window, cx);
             return;
@@ -4260,6 +4642,7 @@ impl Launcher {
             self.translator_dialog = Some(TranslatorDialog {
                 source_idx: 0,
                 target_idx: 0,
+                previous_source_lang: None,
                 input,
                 result: String::new(),
                 running: false,
@@ -4553,10 +4936,27 @@ impl Launcher {
             match subview {
                 SubView::ClipboardHistory { .. } => {
                     if let Some(clip) = self.clipboard_cache.get(self.selected) {
+                        if clip.is_file()
+                            && self.clipboard_file_status.get(&clip.id)
+                                == Some(&ClipboardFileAvailability::Missing)
+                        {
+                            self.status = i18n::text(
+                                "File unavailable — original file was deleted or moved",
+                            );
+                            cx.notify();
+                            return;
+                        }
                         if let Some(text) = &clip.text {
                             self.clipboard_last_hash = Some(clip.content_hash());
                             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                             self.status = i18n::text("Copied to clipboard");
+                            window.minimize_window();
+                            cx.notify();
+                        } else if let Some(first_path) = clipboard_item_paths(clip).first() {
+                            let path_str = first_path.to_string_lossy().into_owned();
+                            self.clipboard_last_hash = Some(clip.content_hash());
+                            cx.write_to_clipboard(ClipboardItem::new_string(path_str));
+                            self.status = i18n::text("Copied file path to clipboard");
                             window.minimize_window();
                             cx.notify();
                         }
@@ -4596,6 +4996,24 @@ impl Launcher {
                 SubView::Preferences => {
                     match entry.id.as_str() {
                         "pref:language" => self.action(Action::Language, window, cx),
+                        "pref:region" => {
+                            self.enter_subview(
+                                SubView::Region,
+                                "Search regions (US, GB, DE, JP, CN…)",
+                                window,
+                                cx,
+                            );
+                        }
+                        "pref:extensions" => {
+                            self.enter_subview(
+                                SubView::Extensions {
+                                    selected_extension: None,
+                                },
+                                "Filter extensions and commands",
+                                window,
+                                cx,
+                            );
+                        }
                         "pref:appearance" => self.action(Action::Theme, window, cx),
                         "pref:themes" => {
                             self.enter_subview(SubView::Themes, "Search color themes", window, cx);
@@ -4708,8 +5126,56 @@ impl Launcher {
                     self.action(Action::FallbackToggle, window, cx);
                     return;
                 }
+                SubView::Region => {
+                    let next_region = if entry.id == "region:system" {
+                        None
+                    } else {
+                        Some(entry.target.clone())
+                    };
+                    let updated = xcast_core::GeneralSettings {
+                        region: next_region,
+                    };
+                    match updated.save_to(&xcast_core::GeneralSettings::default_path()) {
+                        Ok(()) => {
+                            self.general_settings = updated;
+                            self.status = format!(
+                                "{}: {}",
+                                i18n::text("Region updated"),
+                                format_region_summary(&self.general_settings)
+                            );
+                            self.refresh(cx);
+                        }
+                        Err(err) => {
+                            self.status = err.to_string();
+                            cx.notify();
+                        }
+                    }
+                    return;
+                }
                 SubView::OnlineCalculator => {
-                    self.action(Action::OnlineCalcToggle, window, cx);
+                    if entry.id == "ocalc:stocks-toggle" {
+                        self.action(Action::OnlineCalcToggleStocks, window, cx);
+                    } else if entry.id == "ocalc:stocks-config" {
+                        self.action(Action::OnlineCalcConfigureStocks, window, cx);
+                    } else {
+                        self.action(Action::OnlineCalcToggle, window, cx);
+                    }
+                    return;
+                }
+                SubView::Extensions {
+                    selected_extension: None,
+                } => {
+                    self.action(Action::ExtensionOpen, window, cx);
+                    return;
+                }
+                SubView::Extensions {
+                    selected_extension: Some(_),
+                } => {
+                    if entry.id.starts_with("ext:toggle-all:") {
+                        self.action(Action::ExtensionToggleAll, window, cx);
+                    } else {
+                        self.action(Action::ExtensionCommandToggle, window, cx);
+                    }
                     return;
                 }
                 SubView::BackupSchedule => {
@@ -5020,7 +5486,29 @@ impl Launcher {
         let generation = self.snippet_transfer_generation;
         self.snippet_transfer = Some(SnippetTransfer::ChoosingImport(generation));
         self.status.clear();
-        let receiver = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(match kind { TransferKind::Snippets => "Choose Snippets JSON", TransferKind::Quicklinks => "Choose Quicklinks JSON" }.into()) });
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: matches!(
+                kind,
+                TransferKind::Snippets(SnippetImportSource::Auto | SnippetImportSource::Alfred)
+            ),
+            multiple: false,
+            prompt: Some(
+                match kind {
+                    TransferKind::Snippets(SnippetImportSource::Auto) => {
+                        "Choose Snippets JSON, Alfred Snippet/Folder, or macOS Text Replacements (.plist)"
+                    }
+                    TransferKind::Snippets(SnippetImportSource::Alfred) => {
+                        "Choose Alfred Snippet JSON File or Collection Folder"
+                    }
+                    TransferKind::Snippets(SnippetImportSource::MacosTextReplacements) => {
+                        "Choose macOS Text Replacements (.plist)"
+                    }
+                    TransferKind::Quicklinks => "Choose Quicklinks JSON",
+                }
+                .into(),
+            ),
+        });
         cx.spawn_in(window, async move |this, cx| {
             let path = match receiver.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
@@ -5048,7 +5536,21 @@ impl Launcher {
                 } else { false }
             }).unwrap_or(false);
             if !valid { return; }
-            let task = cx.background_executor().spawn(async move { match kind { TransferKind::Snippets => xcast_core::snippet_json::read(&path).map(TransferItems::Snippets), TransferKind::Quicklinks => xcast_core::quicklink_json::read(&path).map(TransferItems::Quicklinks) } });
+            let task = cx.background_executor().spawn(async move {
+                match kind {
+                    TransferKind::Snippets(source) => {
+                        read_snippets_for_import(&path, source).map(|(source_label, items)| {
+                            TransferItems::Snippets {
+                                items,
+                                source_label,
+                            }
+                        })
+                    }
+                    TransferKind::Quicklinks => {
+                        xcast_core::quicklink_json::read(&path).map(TransferItems::Quicklinks)
+                    }
+                }
+            });
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if matches!(this.snippet_transfer, Some(SnippetTransfer::Loading(g)) if g == generation) {
@@ -5068,7 +5570,7 @@ impl Launcher {
         let generation = self.snippet_transfer_generation;
         self.snippet_transfer = Some(SnippetTransfer::ChoosingExport(generation));
         let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let receiver = cx.prompt_for_new_path(&directory, Some(match kind { TransferKind::Snippets => "snippets.json", TransferKind::Quicklinks => "quicklinks.json" }));
+        let receiver = cx.prompt_for_new_path(&directory, Some(match kind { TransferKind::Snippets(_) => "snippets.json", TransferKind::Quicklinks => "quicklinks.json" }));
         cx.spawn_in(window, async move |this, cx| {
             let result = receiver.await;
             let path = this.update_in(cx, |this, _, cx| {
@@ -5084,7 +5586,7 @@ impl Launcher {
             let task = cx.background_executor().spawn(async move {
                 let store = Store::open(&default_db_path())?;
                 match kind {
-                    TransferKind::Snippets => { let items = store.export_snippets()?; xcast_core::snippet_json::write(&path, &items)?; Ok::<_, anyhow::Error>(items.len()) }
+                    TransferKind::Snippets(_) => { let items = store.export_snippets()?; xcast_core::snippet_json::write(&path, &items)?; Ok::<_, anyhow::Error>(items.len()) }
                     TransferKind::Quicklinks => { let items = store.export_quicklinks()?; xcast_core::quicklink_json::write(&path, &items)?; Ok(items.len()) }
                 }
             });
@@ -5092,7 +5594,7 @@ impl Launcher {
             let _ = this.update_in(cx, |this, window, cx| {
                 if !matches!(this.snippet_transfer, Some(SnippetTransfer::Exporting(g)) if g == generation) { return; }
                 match result {
-                    Ok(count) => { this.snippet_transfer = None; this.status = format!("Exported {count} {}", match kind { TransferKind::Snippets => "snippets", TransferKind::Quicklinks => "quicklinks" }); window.focus(&this.input.focus_handle(cx)); }
+                    Ok(count) => { this.snippet_transfer = None; this.status = format!("Exported {count} {}", match kind { TransferKind::Snippets(_) => "snippets", TransferKind::Quicklinks => "quicklinks" }); window.focus(&this.input.focus_handle(cx)); }
                     Err(error) => { this.snippet_transfer = Some(SnippetTransfer::ExportDisclosure(kind)); this.status = format!("Export failed: {error:#}"); }
                 }
                 cx.notify();
@@ -5110,7 +5612,7 @@ impl Launcher {
         self.status.clear();
         let task = cx.background_executor().spawn(async move {
             let result = Store::open(&default_db_path()).and_then(|store| match &items {
-                TransferItems::Snippets(items) => store.import_snippets(items).map(|r| format!("Imported {} snippets · {} keywords inactive because they are already in use", r.imported, r.inactive_keywords)),
+                TransferItems::Snippets { items, source_label } => store.import_snippets(items).map(|r| format!("Imported {} snippets ({source_label}) · {} keywords inactive because they are already in use", r.imported, r.inactive_keywords)),
                 TransferItems::Quicklinks(items) => store.import_quicklinks(items).map(|r| format!("Imported {} quicklinks · {} duplicates skipped", r.imported, r.skipped_duplicates)),
             });
             (items, result)
@@ -5229,9 +5731,23 @@ impl Launcher {
             .map(|info| (file.path.clone(), info));
     }
 
+    fn collect_extension_groups(&self) -> Vec<ExtensionGroup> {
+        let scripts: Vec<Entry> = self
+            .store
+            .list()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.kind == EntryKind::ScriptCommand)
+            .collect();
+        collect_extension_groups_for_entries(&scripts, &self.ai_commands_cache)
+    }
+
     fn leave_subview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.subview = None;
         self.clipboard_cache.clear();
+        self.clipboard_file_status.clear();
+        self.clipboard_file_checked_ids.clear();
+        self.clipboard_file_check_rx = None;
         self.calculator_pinned_ids.clear();
         self.file_search_results.clear();
         self.file_browse_dir = None;
@@ -5471,11 +5987,12 @@ impl Launcher {
             xcast_core::translator::validate_translation_request("auto", forced, &text)?;
             ("auto".to_owned(), forced.to_owned())
         } else {
-            match xcast_core::translator::resolve_translation_pair(
+            match xcast_core::translator::resolve_translation_pair_with_fallback(
                 "auto",
                 xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID,
                 &text,
                 chinese_target,
+                dlg.previous_source_lang.as_deref(),
             )? {
                 xcast_core::translator::BidirectionalResolution::NeedsChoice { detected } => {
                     dlg.reply_pending_choice = Some(detected);
@@ -5809,7 +6326,12 @@ impl Launcher {
                     self.emoji_keyword_editor = None;
                     self.pending_delete = None;
                     self.pending_system_command = None;
+                    self.pending_extension_disable = None;
                     self.pending_force_kill_pid = None;
+                    self.fallback_editor = None;
+                    if let Some(dlg) = self.online_calc_editor.take() {
+                        dlg.stock_api_key.update(cx, |i, cx| i.set_text("", cx));
+                    }
                     self.run_command_dialog = None;
                     self.backup_transfer = None;
                     if let Some(dlg) = self.translator_dialog.take() {
@@ -5951,6 +6473,9 @@ impl Launcher {
                         .map(|item| item.id)
                         .collect();
                     self.clipboard_queue.retain(|id| remaining.contains(id));
+                    self.clipboard_file_status.retain(|id, _| remaining.contains(id));
+                    self.clipboard_file_checked_ids
+                        .retain(|id| remaining.contains(id));
                     self.status = format!("{removed} {}", i18n::text("unpinned items removed"));
                 }
                 Action::ClipboardCaptureCurrent => {
@@ -6468,10 +6993,133 @@ impl Launcher {
                         }
                     }
                 }
+                Action::FallbackMoveUp | Action::FallbackMoveDown => {
+                    let move_up = matches!(action, Action::FallbackMoveUp);
+                    let in_root = self.subview.is_none();
+                    if let Some(cmd_id) = self
+                        .results
+                        .get(self.selected)
+                        .and_then(fallback_command_id_from_entry)
+                    {
+                        if reorder_fallback_command(&mut self.fallback_config, &cmd_id, move_up, in_root) {
+                            self.fallback_config.save_to(
+                                &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                            )?;
+                            self.status = i18n::text(if move_up {
+                                "Moved fallback command up"
+                            } else {
+                                "Moved fallback command down"
+                            });
+                        } else {
+                            self.status = i18n::text(if move_up {
+                                "Fallback command is already first"
+                            } else {
+                                "Fallback command is already last"
+                            });
+                        }
+                    }
+                }
+                Action::FallbackDisable => {
+                    if let Some(cmd_id) = self
+                        .results
+                        .get(self.selected)
+                        .and_then(fallback_command_id_from_entry)
+                    {
+                        if let Some(cmd) = self
+                            .fallback_config
+                            .commands
+                            .iter_mut()
+                            .find(|c| c.id == cmd_id)
+                        {
+                            cmd.enabled = false;
+                            let title = cmd.title.clone();
+                            self.fallback_config.save_to(
+                                &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                            )?;
+                            self.status = format!(
+                                "{}: {title}",
+                                i18n::text("Disabled fallback command")
+                            );
+                        }
+                    }
+                }
+                Action::FallbackRemove => {
+                    if let Some(cmd_id) = self
+                        .results
+                        .get(self.selected)
+                        .and_then(fallback_command_id_from_entry)
+                    {
+                        if self.fallback_config.remove_command(&cmd_id) {
+                            self.fallback_config.save_to(
+                                &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                            )?;
+                            self.status = i18n::text("Removed fallback command");
+                        }
+                    }
+                }
+                Action::FallbackAddCustom => {
+                    let title = cx.new(TextInput::new);
+                    title.update(cx, |input, cx| {
+                        input.set_placeholder(&i18n::text("Fallback title (e.g. Search MDN)"), cx);
+                    });
+                    let url_template = cx.new(TextInput::new);
+                    url_template.update(cx, |input, cx| {
+                        input.set_placeholder(
+                            &i18n::text("https://example.com/search?q={query}"),
+                            cx,
+                        );
+                    });
+                    window.focus(&title.focus_handle(cx));
+                    self.fallback_editor = Some(FallbackEditorDialog {
+                        title,
+                        url_template,
+                    });
+                }
+                Action::FallbackSaveCustom => {
+                    if let Some(dlg) = &self.fallback_editor {
+                        let title = dlg.title.read(cx).text().to_owned();
+                        let template = dlg.url_template.read(cx).text().to_owned();
+                        let added = self.fallback_config.add_custom(&title, &template)?;
+                        self.fallback_config.save_to(
+                            &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                        )?;
+                        self.fallback_editor = None;
+                        self.status = format!(
+                            "{}: {}",
+                            i18n::text("Added fallback command"),
+                            added.title
+                        );
+                        window.focus(&self.input.focus_handle(cx));
+                    }
+                }
+                Action::FallbackManageAll => {
+                    self.enter_subview(
+                        SubView::FallbackCommands,
+                        "Search Fallback Commands",
+                        window,
+                        cx,
+                    );
+                }
+                Action::RegionReset => {
+                    let updated = xcast_core::GeneralSettings { region: None };
+                    updated.save_to(&xcast_core::GeneralSettings::default_path())?;
+                    self.general_settings = updated;
+                    self.status = format!(
+                        "{}: {}",
+                        i18n::text("Region updated"),
+                        format_region_summary(&self.general_settings)
+                    );
+                }
                 Action::OnlineCalcToggle => {
                     let selected_id = self.results.get(self.selected).map(|e| e.id.as_str());
                     if selected_id == Some("ocalc:metric") {
                         self.online_calc_settings.metric = !self.online_calc_settings.metric;
+                    } else if selected_id == Some("ocalc:stocks-toggle") {
+                        self.online_calc_settings.enable_stock_quotes =
+                            !self.online_calc_settings.enable_stock_quotes;
+                    } else if selected_id == Some("ocalc:stocks-config") {
+                        self.action(Action::OnlineCalcConfigureStocks, window, cx);
+                        return Ok(());
                     } else {
                         self.online_calc_settings.enabled = !self.online_calc_settings.enabled;
                     }
@@ -6486,6 +7134,190 @@ impl Launcher {
                     } else {
                         "Online calculator disabled (offline only)"
                     });
+                }
+                Action::OnlineCalcToggleStocks => {
+                    self.online_calc_settings.enable_stock_quotes =
+                        !self.online_calc_settings.enable_stock_quotes;
+                    self.online_calc_query.clear();
+                    self.online_calc_entry = None;
+                    self.online_calc_status = None;
+                    self.online_calc_settings.save_to(
+                        &xcast_core::calculator_online::OnlineCalculatorSettings::default_path(),
+                    )?;
+                    self.status = i18n::text(if self.online_calc_settings.enable_stock_quotes {
+                        "BYO Stock Quotes opted in (requires Online Calculator enabled + HTTPS endpoint)"
+                    } else {
+                        "BYO Stock Quotes disabled"
+                    });
+                }
+                Action::OnlineCalcConfigureStocks => {
+                    let stock_api_url = cx.new(TextInput::new);
+                    stock_api_url.update(cx, |input, cx| {
+                        input.set_placeholder(
+                            &i18n::text("https://quotes.example.com/quote (leave empty to clear)"),
+                            cx,
+                        );
+                        if let Some(existing) = &self.online_calc_settings.stock_api_url {
+                            input.set_text(existing, cx);
+                        }
+                    });
+                    let stock_api_key = cx.new(TextInput::new);
+                    stock_api_key.update(cx, |input, cx| {
+                        input.set_placeholder(
+                            &i18n::text(if self.online_calc_settings.stock_api_key.is_some() {
+                                "API key configured (enter new key, or type CLEAR to remove)"
+                            } else {
+                                "Optional BYO stock API key (sent via HTTPS auth header)"
+                            }),
+                            cx,
+                        );
+                    });
+                    window.focus(&stock_api_url.focus_handle(cx));
+                    self.online_calc_editor = Some(OnlineCalcConfigDialog {
+                        stock_api_url,
+                        stock_api_key,
+                    });
+                }
+                Action::OnlineCalcSaveConfig => {
+                    if let Some(dlg) = &self.online_calc_editor {
+                        let raw_url = dlg.stock_api_url.read(cx).text().trim().to_owned();
+                        let raw_key = dlg.stock_api_key.read(cx).text().trim().to_owned();
+                        let mut next = self.online_calc_settings.clone();
+                        next.stock_api_url = (!raw_url.is_empty()).then_some(raw_url);
+                        if raw_key.eq_ignore_ascii_case("CLEAR") {
+                            next.stock_api_key = None;
+                        } else if !raw_key.is_empty() {
+                            next.stock_api_key = Some(raw_key);
+                        }
+                        next.save_to(
+                            &xcast_core::calculator_online::OnlineCalculatorSettings::default_path(),
+                        )?;
+                        self.online_calc_settings = next;
+                        self.online_calc_query.clear();
+                        self.online_calc_entry = None;
+                        self.online_calc_status = None;
+                        if let Some(closed) = self.online_calc_editor.take() {
+                            closed.stock_api_key.update(cx, |i, cx| i.set_text("", cx));
+                        }
+                        self.status = i18n::text("Saved BYO Stock Quote settings");
+                        window.focus(&self.input.focus_handle(cx));
+                    }
+                }
+                Action::ExtensionOpen => {
+                    if let Some(ext_id) = self
+                        .results
+                        .get(self.selected)
+                        .and_then(|e| e.id.strip_prefix("ext:group:"))
+                        .map(str::to_owned)
+                    {
+                        self.subview = Some(SubView::Extensions {
+                            selected_extension: Some(ext_id),
+                        });
+                        self.input.update(cx, |input, cx| {
+                            input.set_placeholder(&i18n::text("Filter extension commands"), cx);
+                            input.set_text("", cx);
+                        });
+                        self.selected = 0;
+                    }
+                }
+                Action::ExtensionBack => {
+                    self.pending_extension_disable = None;
+                    self.subview = Some(SubView::Extensions {
+                        selected_extension: None,
+                    });
+                    self.input.update(cx, |input, cx| {
+                        input.set_placeholder(&i18n::text("Filter extensions and commands"), cx);
+                        input.set_text("", cx);
+                    });
+                    self.selected = 0;
+                }
+                Action::ExtensionCommandToggle => {
+                    if let Some(cmd_id) = self
+                        .results
+                        .get(self.selected)
+                        .and_then(|e| e.id.strip_prefix("ext:cmd:"))
+                        .map(str::to_owned)
+                    {
+                        if is_always_enabled_command(&cmd_id) {
+                            self.status = i18n::text("Settings command is always enabled");
+                        } else {
+                            let mut pref = self
+                                .store
+                                .launcher_preferences()?
+                                .remove(&cmd_id)
+                                .unwrap_or_default();
+                            pref.disabled = !pref.disabled;
+                            self.store.set_launcher_preference(&cmd_id, &pref)?;
+                            self.status = i18n::text(if pref.disabled {
+                                "Command disabled"
+                            } else {
+                                "Command enabled"
+                            });
+                        }
+                    }
+                }
+                Action::ExtensionToggleAll => {
+                    let ext_id = match &self.subview {
+                        Some(SubView::Extensions {
+                            selected_extension: Some(id),
+                        }) => Some(id.clone()),
+                        Some(SubView::Extensions {
+                            selected_extension: None,
+                        }) => self
+                            .results
+                            .get(self.selected)
+                            .and_then(|e| e.id.strip_prefix("ext:group:"))
+                            .map(str::to_owned),
+                        _ => None,
+                    };
+                    if let Some(ext_id) = ext_id {
+                        let groups = self.collect_extension_groups();
+                        if let Some(group) = groups.into_iter().find(|g| g.id == ext_id) {
+                            let prefs = self.store.launcher_preferences()?;
+                            let toggleable_ids: Vec<String> = group
+                                .commands
+                                .iter()
+                                .filter(|c| !is_always_enabled_command(&c.id))
+                                .map(|c| c.id.clone())
+                                .collect();
+                            let any_enabled = toggleable_ids
+                                .iter()
+                                .any(|id| !prefs.get(id).is_some_and(|p| p.disabled));
+                            if any_enabled {
+                                self.pending_extension_disable = Some(PendingExtensionDisable {
+                                    extension_id: group.id,
+                                    title: group.title,
+                                    command_ids: toggleable_ids,
+                                });
+                            } else {
+                                let count = set_extension_commands_disabled(
+                                    &self.store,
+                                    &toggleable_ids,
+                                    false,
+                                )?;
+                                self.status = format!(
+                                    "{} ({count} {})",
+                                    i18n::text("Extension enabled"),
+                                    i18n::text("commands")
+                                );
+                            }
+                        }
+                    }
+                }
+                Action::ConfirmExtensionDisable => {
+                    if let Some(pending) = self.pending_extension_disable.take() {
+                        let count = set_extension_commands_disabled(
+                            &self.store,
+                            &pending.command_ids,
+                            true,
+                        )?;
+                        self.status = format!(
+                            "{}: {} ({count} {})",
+                            i18n::text("Extension disabled"),
+                            pending.title,
+                            i18n::text("commands")
+                        );
+                    }
                 }
                 Action::BackupScheduleCycle => {
                     let path = xcast_core::BackupScheduleConfig::default_path();
@@ -6507,10 +7339,43 @@ impl Launcher {
                         };
                     }
                 }
+                Action::EditorInsertHighlight => {
+                    if let Some(editor) = &self.editor {
+                        if editor.kind == EntryKind::Note {
+                            let body_text = editor.body.read(cx).text().to_owned();
+                            let next = xcast_core::notes::insert_formatting(
+                                &body_text,
+                                xcast_core::notes::MarkdownInsert::Highlight,
+                            );
+                            editor.body.update(cx, |input, cx| input.set_text(&next, cx));
+                        }
+                    }
+                }
+                Action::EditorToggleNotePreview => {
+                    if let Some(editor) = &mut self.editor {
+                        if editor.kind == EntryKind::Note {
+                            editor.note_preview_mode = !editor.note_preview_mode;
+                        }
+                    }
+                }
+                Action::EditorToggleNoteHeading(heading_index) => {
+                    if let Some(editor) = &mut self.editor {
+                        if editor.kind == EntryKind::Note {
+                            popout_windows::toggle_heading_collapsed(
+                                &mut editor.note_collapsed_headings,
+                                heading_index,
+                            );
+                        }
+                    }
+                }
                 Action::TranslateCycleSource => {
                     if let Some(dlg) = &mut self.translator_dialog {
                         let len = xcast_core::translator::TRANSLATION_LANGUAGES.len();
                         dlg.source_idx = (dlg.source_idx + 1) % len;
+                        let next_src = xcast_core::translator::TRANSLATION_LANGUAGES[dlg.source_idx].id;
+                        if next_src != "auto" {
+                            dlg.previous_source_lang = Some(next_src.to_owned());
+                        }
                         dlg.pending_choice = None;
                     }
                 }
@@ -6591,11 +7456,12 @@ impl Launcher {
                             xcast_core::translator::validate_translation_request(&eff_src, forced, &text)?;
                             (eff_src, forced.to_owned())
                         } else {
-                            match xcast_core::translator::resolve_translation_pair(
+                            match xcast_core::translator::resolve_translation_pair_with_fallback(
                                 &raw_src,
                                 &raw_tgt,
                                 &text,
                                 chinese_target,
+                                dlg.previous_source_lang.as_deref(),
                             )? {
                                 xcast_core::translator::BidirectionalResolution::NeedsChoice {
                                     detected,
@@ -6620,6 +7486,9 @@ impl Launcher {
                                 } => (source_lang, target_lang),
                             }
                         };
+                        if src != "auto" {
+                            dlg.previous_source_lang = Some(src.clone());
+                        }
                         dlg.pending_choice = None;
                         dlg.last_pair = (src.clone(), tgt.clone());
                         dlg.showing_result = true;
@@ -8175,6 +9044,50 @@ impl Launcher {
             }
             return;
         }
+        if let Some(dlg) = &self.fallback_editor {
+            if dlg.title.read(cx).is_composing() || dlg.url_template.read(cx).is_composing() {
+                return;
+            }
+            if key.key == "escape" {
+                self.action(Action::Cancel, window, cx);
+                cx.stop_propagation();
+            } else if key.key == "tab" {
+                let target = if dlg.title.focus_handle(cx).is_focused(window) {
+                    dlg.url_template.focus_handle(cx)
+                } else {
+                    dlg.title.focus_handle(cx)
+                };
+                window.focus(&target);
+                cx.stop_propagation();
+            } else if key.key == "enter" {
+                self.action(Action::FallbackSaveCustom, window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if let Some(dlg) = &self.online_calc_editor {
+            if dlg.stock_api_url.read(cx).is_composing()
+                || dlg.stock_api_key.read(cx).is_composing()
+            {
+                return;
+            }
+            if key.key == "escape" {
+                self.action(Action::Cancel, window, cx);
+                cx.stop_propagation();
+            } else if key.key == "tab" {
+                let target = if dlg.stock_api_url.focus_handle(cx).is_focused(window) {
+                    dlg.stock_api_key.focus_handle(cx)
+                } else {
+                    dlg.stock_api_url.focus_handle(cx)
+                };
+                window.focus(&target);
+                cx.stop_propagation();
+            } else if key.key == "enter" {
+                self.action(Action::OnlineCalcSaveConfig, window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         if self.snippet_transfer.is_some() {
             if matches!(self.snippet_transfer, Some(SnippetTransfer::Importing(_) | SnippetTransfer::Exporting(_))) { return; }
             if key.key == "escape" { self.action(Action::Cancel, window, cx); cx.stop_propagation(); }
@@ -8615,6 +9528,15 @@ impl Launcher {
                 self.leave_emoji_picker(window, cx);
             } else if matches!(self.subview, Some(SubView::TagBrowser { selected_tag: Some(_) })) {
                 self.action(Action::TagBack, window, cx);
+            } else if matches!(
+                self.subview,
+                Some(SubView::Extensions {
+                    selected_extension: Some(_)
+                })
+            ) {
+                self.action(Action::ExtensionBack, window, cx);
+            } else if self.pending_extension_disable.is_some() {
+                self.action(Action::Cancel, window, cx);
             } else if self.subview.is_some() {
                 self.status.clear();
                 self.leave_subview(window, cx);
@@ -8622,6 +9544,7 @@ impl Launcher {
                 || self.alias_editor.is_some()
                 || self.pending_delete.is_some()
                 || self.pending_system_command.is_some()
+                || self.pending_extension_disable.is_some()
             {
                 self.action(Action::Cancel, window, cx);
             } else if !self.input.read(cx).text().is_empty() {
@@ -8643,6 +9566,13 @@ impl Launcher {
                 editor.tab(key.modifiers.shift, window, cx);
                 cx.stop_propagation();
             }
+            return;
+        }
+        if self.pending_extension_disable.is_some() {
+            if key.key == "enter" {
+                self.action(Action::ConfirmExtensionDisable, window, cx);
+            }
+            cx.stop_propagation();
             return;
         }
         if self.pending_system_command.is_some() {
@@ -8906,14 +9836,24 @@ impl Launcher {
                 } else {
                     i18n::text("Text")
                 };
-                let body: String = item
-                    .text
-                    .as_deref()
-                    .or_else(|| item.display_title())
-                    .unwrap_or("")
-                    .chars()
-                    .take(1_500)
-                    .collect();
+                let file_availability = self.clipboard_file_status.get(&item.id).copied();
+                let missing_badge = file_availability.and_then(clipboard_file_badge_label);
+                let body: String = if item.is_file() && item.text.as_deref().unwrap_or("").is_empty()
+                {
+                    clipboard_item_paths(item)
+                        .iter()
+                        .map(|p| p.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else {
+                    item.text
+                        .as_deref()
+                        .or_else(|| item.display_title())
+                        .unwrap_or("")
+                        .chars()
+                        .take(1_500)
+                        .collect()
+                };
                 let chars = item.text.as_deref().map(|t| t.chars().count()).unwrap_or(0);
                 let lines = item.text.as_deref().map(|t| t.lines().count()).unwrap_or(0);
                 let queue_pos = self
@@ -8923,6 +9863,7 @@ impl Launcher {
                     .map(|idx| format!("Queue #{}", idx + 1));
                 let meta = [
                     Some(kind_label),
+                    missing_badge.clone(),
                     item.source_app.clone(),
                     (chars > 0).then(|| format!("{chars} chars · {lines} lines")),
                     item.pinned.then(|| i18n::text("Pinned")),
@@ -8935,6 +9876,23 @@ impl Launcher {
                 Some(
                     shell()
                         .child(div().text_xs().text_color(colors.muted).child(meta))
+                        .when_some(missing_badge, |el, badge| {
+                            el.child(
+                                div()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(colors.badge)
+                                    .border_1()
+                                    .border_color(colors.danger)
+                                    .text_xs()
+                                    .text_color(colors.danger)
+                                    .child(format!(
+                                        "{badge} · {}",
+                                        i18n::text("Original file was deleted or moved")
+                                    )),
+                            )
+                        })
                         .child(
                             div()
                                 .flex_1()
@@ -9886,13 +10844,81 @@ impl Render for Launcher {
                     .child(self.button("Cancel", Action::Cancel, cx)),
             );
             content = content.child(panel);
+        } else if let Some(dlg) = &self.fallback_editor {
+            content = content.child(
+                div()
+                    .id("fallback-editor")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .child(i18n::text("Add Custom Fallback Command")),
+                    )
+                    .child(i18n::text("Title"))
+                    .child(dlg.title.clone())
+                    .child(i18n::text("URL Template (must include {query})"))
+                    .child(dlg.url_template.clone())
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(self.button("Add Fallback", Action::FallbackSaveCustom, cx))
+                            .child(self.button("Cancel", Action::Cancel, cx)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(colors.muted)
+                            .child(i18n::text("Enter · Save    Tab · Next Field    Esc · Cancel")),
+                    ),
+            );
+        } else if let Some(dlg) = &self.online_calc_editor {
+            content = content.child(
+                div()
+                    .id("online-calc-config-editor")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .child(i18n::text("BYO Stock Quote Settings (Opt-In)")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(colors.muted)
+                            .child(i18n::text("Provide your own HTTPS stock quote endpoint (SSRF-pinned, no redirects). API keys are sent via HTTPS auth headers and never placed in URLs.")),
+                    )
+                    .child(i18n::text("Stock API Endpoint (https://…)"))
+                    .child(dlg.stock_api_url.clone())
+                    .child(i18n::text("Optional API Key (leave blank to keep current, or type CLEAR)"))
+                    .child(dlg.stock_api_key.clone())
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(self.button("Save Stock Settings", Action::OnlineCalcSaveConfig, cx))
+                            .child(self.button("Cancel", Action::Cancel, cx)),
+                    ),
+            );
         } else if let Some(transfer) = &self.snippet_transfer {
             let mut view = div().id("snippet-json-transfer").track_focus(&self.snippet_transfer_focus).flex_1().min_h_0().overflow_y_scroll().p_4().flex().flex_col().gap_3();
             match transfer {
                 SnippetTransfer::Review(items) => {
                     match items {
-                        TransferItems::Snippets(items) => {
-                            view = view.child(format!("Review {} snippets", items.len()));
+                        TransferItems::Snippets { items, source_label } => {
+                            view = view.child(format!("Review {} snippets ({source_label})", items.len()));
                             for item in items { view = view.child(div().flex().flex_col().gap_2().child(format!("Name: {}", item.name)).child(format!("Content: {}", item.text)).child(format!("Keyword: {}", item.keyword.as_deref().unwrap_or("")))); }
                         }
                         TransferItems::Quicklinks(items) => {
@@ -9903,7 +10929,7 @@ impl Render for Launcher {
                     view = view.child(div().flex().gap_2().child(self.button("Confirm Import", Action::ConfirmSnippetImport, cx)).child(self.button("Cancel", Action::Cancel, cx)));
                 }
                 SnippetTransfer::ExportDisclosure(kind) => {
-                    view = view.child(match kind { TransferKind::Snippets => "Exports plaintext JSON containing snippet names, content and keywords. This is not a full backup; local expansion settings are excluded. Tagged snippets cannot be exported in this format.", TransferKind::Quicklinks => "Exports unencrypted plaintext JSON containing quicklink names, links, icons and Open With settings. This is not a full backup. Quicklinks with tags or custom subtitles cannot be exported in this format." })
+                    view = view.child(match kind { TransferKind::Snippets(_) => "Exports plaintext JSON containing snippet names, content and keywords. This is not a full backup; local expansion settings are excluded. Tagged snippets cannot be exported in this format.", TransferKind::Quicklinks => "Exports unencrypted plaintext JSON containing quicklink names, links, icons and Open With settings. This is not a full backup. Quicklinks with tags or custom subtitles cannot be exported in this format." })
                         .child(div().flex().gap_2().child(self.button("Choose Export File", Action::ChooseSnippetExport, cx)).child(self.button("Cancel", Action::Cancel, cx)));
                 }
                 SnippetTransfer::Importing(_) | SnippetTransfer::Exporting(_) => { view = view.child("Working…"); }
@@ -10008,7 +11034,201 @@ impl Render for Launcher {
                     } else {
                         "Content"
                     }))
-                    .child(editor.body.clone())
+                    .when(editor.kind == EntryKind::Note, |view| {
+                        view.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(self.dynamic_button(
+                                    "note-editor-insert-highlight",
+                                    i18n::text("Highlight"),
+                                    Action::EditorInsertHighlight,
+                                    cx,
+                                ))
+                                .child(self.dynamic_button(
+                                    "note-editor-toggle-preview",
+                                    i18n::text(if editor.note_preview_mode {
+                                        "Edit Markdown"
+                                    } else {
+                                        "Preview"
+                                    }),
+                                    Action::EditorToggleNotePreview,
+                                    cx,
+                                )),
+                        )
+                    })
+                    .child(if editor.kind == EntryKind::Note && editor.note_preview_mode {
+                        let raw_body = editor.body.read(cx).text().to_owned();
+                        let sections = xcast_core::notes::parse_heading_sections(&raw_body);
+                        let mut collapsed = editor.note_collapsed_headings.clone();
+                        popout_windows::prune_collapsed_headings(&mut collapsed, sections.len());
+                        let highlight_bg = popout_windows::highlight_tint(colors);
+                        let lines = popout_windows::build_note_preview_lines(&raw_body, &collapsed);
+                        let mut preview = div()
+                            .id("note-editor-preview")
+                            .p_3()
+                            .rounded_md()
+                            .bg(colors.card)
+                            .border_1()
+                            .border_color(colors.divider)
+                            .flex()
+                            .flex_col()
+                            .gap_1();
+                        if lines.is_empty() {
+                            preview = preview.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(colors.muted)
+                                    .child(i18n::text("Empty note preview")),
+                            );
+                        }
+                        for line in lines {
+                            match line {
+                                popout_windows::NotePreviewLine::Heading { section, collapsed } => {
+                                    let h_idx = section.index;
+                                    let can_fold = section.hidden_line_count > 0;
+                                    let chevron = if !can_fold {
+                                        "•"
+                                    } else if collapsed {
+                                        "▸"
+                                    } else {
+                                        "▾"
+                                    };
+                                    let mut row = div()
+                                        .id(gpui::SharedString::from(format!(
+                                            "note-editor-heading:{h_idx}"
+                                        )))
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .px_1()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .when(can_fold, |el| {
+                                            el.cursor_pointer()
+                                                .hover(move |style| style.bg(colors.hover))
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    this.action(
+                                                        Action::EditorToggleNoteHeading(h_idx),
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }))
+                                        })
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(colors.muted)
+                                                .child(chevron),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .child(popout_windows::build_highlighted_styled_text(
+                                                    &section.title,
+                                                    highlight_bg,
+                                                )),
+                                        );
+                                    if collapsed && can_fold {
+                                        row = row.child(
+                                            div()
+                                                .ml_1()
+                                                .px_1()
+                                                .rounded_sm()
+                                                .bg(colors.badge)
+                                                .text_xs()
+                                                .text_color(colors.muted)
+                                                .child(format!(
+                                                    "+{} {}",
+                                                    section.hidden_line_count,
+                                                    i18n::text("lines")
+                                                )),
+                                        );
+                                    }
+                                    preview = preview.child(row);
+                                }
+                                popout_windows::NotePreviewLine::CodeLine(code) => {
+                                    preview = preview.child(
+                                        div()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_sm()
+                                            .bg(colors.code)
+                                            .text_xs()
+                                            .child(code),
+                                    );
+                                }
+                                popout_windows::NotePreviewLine::QuoteLine(quote) => {
+                                    preview = preview.child(
+                                        div()
+                                            .pl_2()
+                                            .border_l_2()
+                                            .border_color(colors.focus)
+                                            .text_sm()
+                                            .text_color(colors.secondary)
+                                            .child(popout_windows::build_highlighted_styled_text(
+                                                &quote,
+                                                highlight_bg,
+                                            )),
+                                    );
+                                }
+                                popout_windows::NotePreviewLine::ChecklistLine { checked, text } => {
+                                    preview = preview.child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .text_sm()
+                                            .child(
+                                                div()
+                                                    .text_color(if checked {
+                                                        colors.focus
+                                                    } else {
+                                                        colors.muted
+                                                    })
+                                                    .child(if checked { "☑" } else { "☐" }),
+                                            )
+                                            .child(popout_windows::build_highlighted_styled_text(
+                                                &text,
+                                                highlight_bg,
+                                            )),
+                                    );
+                                }
+                                popout_windows::NotePreviewLine::BulletLine(item) => {
+                                    preview = preview.child(
+                                        div()
+                                            .flex()
+                                            .items_start()
+                                            .gap_1()
+                                            .text_sm()
+                                            .child(div().text_color(colors.muted).child("•"))
+                                            .child(popout_windows::build_highlighted_styled_text(
+                                                &item,
+                                                highlight_bg,
+                                            )),
+                                    );
+                                }
+                                popout_windows::NotePreviewLine::ParagraphLine(text) => {
+                                    preview = preview.child(
+                                        div()
+                                            .text_sm()
+                                            .child(popout_windows::build_highlighted_styled_text(
+                                                &text,
+                                                highlight_bg,
+                                            )),
+                                    );
+                                }
+                                popout_windows::NotePreviewLine::Blank => {
+                                    preview = preview.child(div().h(px(6.)));
+                                }
+                            }
+                        }
+                        preview.into_any_element()
+                    } else {
+                        editor.body.clone().into_any_element()
+                    })
                     .when_some(editor.keyword.as_ref(), |view, keyword| view.child(i18n::text("Keyword")).child(keyword.clone()))
                     .when(editor.kind == EntryKind::Snippet, |view| {
                         view.child(
@@ -10334,7 +11554,47 @@ impl Render for Launcher {
                                                 .min_w_0()
                                                 .flex()
                                                 .flex_col()
-                                                .child(div().truncate().child(i18n::entry_title(entry)))
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap_2()
+                                                        .child(
+                                                            div()
+                                                                .flex_1()
+                                                                .min_w_0()
+                                                                .truncate()
+                                                                .child(i18n::entry_title(entry)),
+                                                        )
+                                                        .when_some(
+                                                            matches!(
+                                                                this.subview,
+                                                                Some(SubView::ClipboardHistory { .. })
+                                                            )
+                                                            .then(|| {
+                                                                this.clipboard_file_status
+                                                                    .get(&entry.target)
+                                                                    .copied()
+                                                                    .and_then(clipboard_file_badge_label)
+                                                            })
+                                                            .flatten(),
+                                                            |row, badge| {
+                                                                row.child(
+                                                                    div()
+                                                                        .flex_shrink_0()
+                                                                        .px_1p5()
+                                                                        .py_0p5()
+                                                                        .rounded_sm()
+                                                                        .bg(colors.badge)
+                                                                        .border_1()
+                                                                        .border_color(colors.danger)
+                                                                        .text_xs()
+                                                                        .text_color(colors.danger)
+                                                                        .child(badge),
+                                                                )
+                                                            },
+                                                        ),
+                                                )
                                                 .child(
                                                     div()
                                                         .text_sm()
@@ -10817,7 +12077,9 @@ impl Render for Launcher {
                     | SubView::TagBrowser { .. }
                     | SubView::AutoQuit
                     | SubView::FallbackCommands
+                    | SubView::Region
                     | SubView::OnlineCalculator
+                    | SubView::Extensions { .. }
                     | SubView::BackupSchedule
                     | SubView::Dictation
                     | SubView::CliProviders
@@ -10842,6 +12104,18 @@ impl Render for Launcher {
                             .border_color(colors.divider)
                             .when(matches!(self.subview, Some(SubView::TagBrowser { selected_tag: Some(_) })), |row| {
                                 row.child(self.button("All Tags", Action::TagBack, cx))
+                            })
+                            .when(matches!(self.subview, Some(SubView::Extensions { selected_extension: Some(_) })), |row| {
+                                row.child(self.button("All Extensions", Action::ExtensionBack, cx))
+                            })
+                            .when(matches!(self.subview, Some(SubView::Extensions { .. })), |row| {
+                                row.child(self.button("Toggle Extension", Action::ExtensionToggleAll, cx))
+                            })
+                            .when(matches!(self.subview, Some(SubView::FallbackCommands)), |row| {
+                                row.child(self.button("Add Custom Fallback", Action::FallbackAddCustom, cx))
+                            })
+                            .when(matches!(self.subview, Some(SubView::Region)), |row| {
+                                row.child(self.button("Use System Default", Action::RegionReset, cx))
                             })
                             .when(matches!(self.subview, Some(SubView::Themes)), |row| {
                                 row.child(self.button("Reset Custom Theme", Action::ThemeReset, cx))
@@ -10941,6 +12215,32 @@ impl Render for Launcher {
                     );
                 }
                 None => {}
+            }
+            if let Some(pending) = &self.pending_extension_disable {
+                content = content.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .p_3()
+                        .bg(colors.card)
+                        .border_t_1()
+                        .border_color(colors.danger)
+                        .child(format!(
+                            "{} {} ({} {})?",
+                            i18n::text("Disable all commands in extension"),
+                            pending.title,
+                            pending.command_ids.len(),
+                            i18n::text("commands")
+                        ))
+                        .child(self.button(
+                            "Confirm Disable",
+                            Action::ConfirmExtensionDisable,
+                            cx,
+                        ))
+                        .child(self.button("Cancel", Action::Cancel, cx)),
+                );
             }
             if let Some(spec) = &self.pending_system_command {
                 content = content.child(
@@ -11850,9 +13150,10 @@ fn main() -> Result<()> {
         let path = Path::new(&args[2]);
         let store = Store::open(&default_db_path())?;
         if args[1] == "import" {
-            let items = xcast_core::snippet_json::read(path)?;
+            let (source_label, items) =
+                read_snippets_for_import(path, SnippetImportSource::Auto)?;
             let result = store.import_snippets(&items)?;
-            println!("Imported {} snippets", result.imported);
+            println!("Imported {} snippets ({source_label})", result.imported);
             if result.inactive_keywords > 0 { eprintln!("{} keywords inactive because they are already in use", result.inactive_keywords); }
         } else {
             let items = store.export_snippets()?;
@@ -12377,6 +13678,20 @@ fn main() -> Result<()> {
                                 this.currency_rx = None;
                                 this.currency.finish(result);
                                 this.refresh(cx);
+                            }
+                        }
+                        if let Some(rx) = &this.clipboard_file_check_rx {
+                            if let Ok((gen, updates)) = rx.try_recv() {
+                                this.clipboard_file_check_rx = None;
+                                if gen == this.clipboard_file_check_gen && !updates.is_empty() {
+                                    this.clipboard_file_status.extend(updates);
+                                    if matches!(this.subview, Some(SubView::ClipboardHistory { .. }))
+                                    {
+                                        this.refresh(cx);
+                                    } else {
+                                        cx.notify();
+                                    }
+                                }
                             }
                         }
                         if let Some(rx) = &this.online_calc_rx {
@@ -12940,15 +14255,477 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+fn format_region_summary(settings: &xcast_core::GeneralSettings) -> String {
+    let defaults = settings.region_defaults();
+    let date_order = if defaults.day_first {
+        "DD/MM/YYYY"
+    } else {
+        "MM/DD/YYYY"
+    };
+    let units = if defaults.metric { "Metric" } else { "Imperial" };
+    match settings.region.as_deref() {
+        Some(code) => {
+            let name = xcast_core::SUPPORTED_REGIONS
+                .iter()
+                .find(|r| r.code == code)
+                .map(|r| r.name)
+                .unwrap_or(code);
+            format!("{code} — {name} · {date_order} · {units} · {}", defaults.currency)
+        }
+        None => format!(
+            "{} · {date_order} · {units} · {}",
+            i18n::text("System Default"),
+            defaults.currency
+        ),
+    }
+}
+
+fn format_stock_endpoint_summary(
+    settings: &xcast_core::calculator_online::OnlineCalculatorSettings,
+) -> String {
+    let endpoint = settings
+        .stock_api_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|raw| {
+            url::Url::parse(raw)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .unwrap_or_else(|| raw.to_owned())
+        })
+        .unwrap_or_else(|| i18n::text("Endpoint not configured"));
+    let key_state = if settings
+        .stock_api_key
+        .as_deref()
+        .is_some_and(|k| !k.trim().is_empty())
+    {
+        i18n::text("API key: Configured (hidden)")
+    } else {
+        i18n::text("API key: None")
+    };
+    format!("{endpoint} · {key_state}")
+}
+
+/// Rewrites ambiguous numeric date tokens (`DD/MM/YYYY` or `DD-MM-YYYY` where both day and month
+/// are `1..=12` and year is 4 digits) to European dot format (`DD.MM.YYYY`), which
+/// `xcast_core::calculator_dates::parse_numeric_date` always interprets as day-first.
+fn rewrite_day_first_date_tokens(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    let mut changed = false;
+
+    while i < bytes.len() {
+        let at_boundary = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        if at_boundary && bytes[i].is_ascii_digit() {
+            if let Some((end, replacement)) = try_rewrite_numeric_date_at(input, i) {
+                out.push_str(&replacement);
+                i = end;
+                changed = true;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
+    changed.then_some(out)
+}
+
+fn try_rewrite_numeric_date_at(input: &str, start: usize) -> Option<(usize, String)> {
+    let bytes = input.as_bytes();
+    let mut p = start;
+    while p < bytes.len() && bytes[p].is_ascii_digit() {
+        p += 1;
+    }
+    let first_len = p - start;
+    if !(1..=2).contains(&first_len) || p >= bytes.len() {
+        return None;
+    }
+    let sep = bytes[p];
+    if sep != b'/' && sep != b'-' {
+        return None;
+    }
+    let second_start = p + 1;
+    let mut q = second_start;
+    while q < bytes.len() && bytes[q].is_ascii_digit() {
+        q += 1;
+    }
+    let second_len = q - second_start;
+    if !(1..=2).contains(&second_len) || q >= bytes.len() || bytes[q] != sep {
+        return None;
+    }
+    let year_start = q + 1;
+    let mut r = year_start;
+    while r < bytes.len() && bytes[r].is_ascii_digit() {
+        r += 1;
+    }
+    if r - year_start != 4 {
+        return None;
+    }
+    if r < bytes.len()
+        && (bytes[r].is_ascii_alphanumeric() || bytes[r] == sep || bytes[r] == b'.')
+    {
+        return None;
+    }
+    let first: u32 = input[start..p].parse().ok()?;
+    let second: u32 = input[second_start..q].parse().ok()?;
+    if (1..=12).contains(&first) && (1..=12).contains(&second) {
+        let dot_date = format!(
+            "{}.{}.{}",
+            &input[start..p],
+            &input[second_start..q],
+            &input[year_start..r]
+        );
+        return Some((r, dot_date));
+    }
+    None
+}
+
+fn evaluate_calculator_for_region(query: &str, day_first: bool) -> Option<Entry> {
+    if day_first {
+        let trimmed = query.trim();
+        let original = trimmed.strip_prefix('=').unwrap_or(trimmed).trim();
+        if let Some(rewritten) = rewrite_day_first_date_tokens(trimmed) {
+            if let Some(mut entry) = xcast_core::calculator_entry(&rewritten) {
+                entry.id = format!("calculator:{original}");
+                entry.subtitle = format!("Copy result · {original}");
+                return Some(entry);
+            }
+        }
+    }
+    xcast_core::calculator_entry(query)
+}
+
+fn online_calc_query_allowed(
+    query: &str,
+    settings: &xcast_core::calculator_online::OnlineCalculatorSettings,
+) -> bool {
+    match xcast_core::calculator_online::parse_online_query(query) {
+        Some(xcast_core::calculator_online::OnlineCalcQuery::Stock { .. }) => {
+            settings.enabled && settings.enable_stock_quotes
+        }
+        Some(_) => settings.enabled,
+        None => false,
+    }
+}
+
 fn evaluate_root_online_calc_offline_guard(
     query: &str,
     settings: &xcast_core::calculator_online::OnlineCalculatorSettings,
 ) -> Option<&'static str> {
-    if !settings.enabled && xcast_core::calculator_online::parse_online_query(query).is_some() {
-        Some("Online calculator is disabled — open Online Calculator Settings to opt in")
-    } else {
-        None
+    match xcast_core::calculator_online::parse_online_query(query)? {
+        xcast_core::calculator_online::OnlineCalcQuery::Stock { .. } => {
+            if !settings.enabled || !settings.enable_stock_quotes {
+                Some("Stock quotes are disabled — open Online Calculator Settings to opt in with a BYO HTTPS endpoint")
+            } else {
+                None
+            }
+        }
+        _ => {
+            if !settings.enabled {
+                Some("Online calculator is disabled — open Online Calculator Settings to opt in")
+            } else {
+                None
+            }
+        }
     }
+}
+
+fn fallback_command_id_from_entry(entry: &Entry) -> Option<String> {
+    if let Some(id) = entry.id.strip_prefix("xcast:fallback:") {
+        return Some(id.to_owned());
+    }
+    if entry.id.starts_with("fallback:cmd:") && !entry.target.trim().is_empty() {
+        return Some(entry.target.trim().to_owned());
+    }
+    None
+}
+
+fn reorder_fallback_command(
+    config: &mut xcast_core::fallback_commands::FallbackConfig,
+    id: &str,
+    move_up: bool,
+    enabled_only: bool,
+) -> bool {
+    let Some(pos) = config.commands.iter().position(|c| c.id == id) else {
+        return false;
+    };
+    let swap_pos = if move_up {
+        config.commands[..pos]
+            .iter()
+            .rposition(|c| !enabled_only || c.enabled)
+    } else {
+        config.commands[pos + 1..]
+            .iter()
+            .position(|c| !enabled_only || c.enabled)
+            .map(|offset| pos + 1 + offset)
+    };
+    let Some(target) = swap_pos else {
+        return false;
+    };
+    config.commands.swap(pos, target);
+    true
+}
+
+fn read_snippets_for_import(
+    path: &Path,
+    source: SnippetImportSource,
+) -> Result<(String, Vec<xcast_core::snippet_json::SnippetJson>)> {
+    match source {
+        SnippetImportSource::Alfred => {
+            let items = xcast_core::snippet_json::read_alfred_snippets(path)?;
+            Ok(("Alfred Snippets".to_owned(), items))
+        }
+        SnippetImportSource::MacosTextReplacements => {
+            let items = xcast_core::snippet_json::read_macos_text_replacements_plist(path)?;
+            Ok(("macOS Text Replacements".to_owned(), items))
+        }
+        SnippetImportSource::Auto => {
+            let meta = std::fs::symlink_metadata(path)?;
+            if meta.is_dir() {
+                let items = xcast_core::snippet_json::read_alfred_snippets(path)?;
+                return Ok(("Alfred Snippets".to_owned(), items));
+            }
+            if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("plist"))
+            {
+                let items = xcast_core::snippet_json::read_macos_text_replacements_plist(path)?;
+                return Ok(("macOS Text Replacements".to_owned(), items));
+            }
+            use std::io::Read as _;
+            let mut bytes = Vec::new();
+            std::fs::File::open(path)?
+                .take(8 * 1024 * 1024 + 1)
+                .read_to_end(&mut bytes)?;
+            let trimmed = bytes
+                .iter()
+                .copied()
+                .skip_while(|b| b.is_ascii_whitespace())
+                .take(16)
+                .collect::<Vec<_>>();
+            if trimmed.starts_with(b"<?xml") || trimmed.starts_with(b"<plist") {
+                let items =
+                    xcast_core::snippet_json::parse_macos_text_replacements_plist(&bytes)?;
+                return Ok(("macOS Text Replacements".to_owned(), items));
+            }
+            if let Ok(items) = xcast_core::snippet_json::parse(&bytes) {
+                return Ok(("XCast / Raycast JSON".to_owned(), items));
+            }
+            if let Ok(items) = xcast_core::snippet_json::parse_alfred_snippet_json(&bytes) {
+                return Ok(("Alfred Snippets".to_owned(), items));
+            }
+            xcast_core::snippet_json::parse(&bytes)
+                .map(|items| ("XCast / Raycast JSON".to_owned(), items))
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ExtensionCommandRef {
+    id: String,
+    title: String,
+    subtitle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ExtensionGroup {
+    id: String,
+    title: String,
+    description: String,
+    commands: Vec<ExtensionCommandRef>,
+}
+
+fn is_always_enabled_command(id: &str) -> bool {
+    matches!(id, "xcast:settings" | "xcast:extensions")
+}
+
+fn extension_group_counts(
+    group: &ExtensionGroup,
+    prefs: &HashMap<String, xcast_core::LauncherPreference>,
+) -> (usize, usize) {
+    let total = group.commands.len();
+    let enabled = group
+        .commands
+        .iter()
+        .filter(|c| is_always_enabled_command(&c.id) || !prefs.get(&c.id).is_some_and(|p| p.disabled))
+        .count();
+    (enabled, total)
+}
+
+fn set_extension_commands_disabled(
+    store: &Store,
+    command_ids: &[String],
+    disabled: bool,
+) -> Result<usize> {
+    let existing = store.launcher_preferences()?;
+    let mut updated = 0usize;
+    for id in command_ids {
+        if is_always_enabled_command(id) {
+            continue;
+        }
+        let mut pref = existing.get(id).cloned().unwrap_or_default();
+        pref.disabled = disabled;
+        store.set_launcher_preference(id, &pref)?;
+        updated += 1;
+    }
+    Ok(updated)
+}
+
+fn collect_extension_groups_for_entries(
+    scripts: &[Entry],
+    ai_commands: &[xcast_core::ai_commands::AiCommand],
+) -> Vec<ExtensionGroup> {
+    let cmd = |id: &str, title: &str, subtitle: &str| ExtensionCommandRef {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        subtitle: subtitle.to_owned(),
+    };
+    let mut window_cmds = vec![
+        cmd("xcast:window-switcher", "Switch Windows", "List and focus open desktop windows"),
+        cmd("xcast:window-layouts", "Window Layouts", "Capture and apply multi-window layouts"),
+        cmd("xcast:win-restore", "Window: Restore Last Position", "Undo last window resize or move"),
+    ];
+    for preset in xcast_core::window_layouts::WindowPreset::ALL {
+        window_cmds.push(ExtensionCommandRef {
+            id: format!("xcast:win:{}", preset.id()),
+            title: preset.title().to_owned(),
+            subtitle: preset.subtitle().to_owned(),
+        });
+    }
+
+    let mut ai_cmds = vec![
+        cmd("xcast:ai-commands", "AI Commands", "Ask, summarize, translate and rewrite"),
+        cmd("xcast:popout-ai-chat", "Open AI Chat Window", "Pop out standalone AI Chat workspace"),
+        cmd("xcast:translate", "Translate", "Translate text with your configured AI provider"),
+        cmd("xcast:dictate", "Dictate", "Format transcripts with styles and AI cleanup"),
+        cmd("xcast:generate-image", "Generate Image", "Generate AI images locally"),
+        cmd("xcast:cli-providers", "CLI AI Providers", "Detect Claude Code / Codex CLI profiles"),
+    ];
+    for c in ai_commands {
+        let entry = c.root_entry();
+        ai_cmds.push(ExtensionCommandRef {
+            id: entry.id,
+            title: entry.title,
+            subtitle: entry.subtitle,
+        });
+    }
+
+    let mut groups = vec![
+        ExtensionGroup {
+            id: "builtin:window-management".into(),
+            title: "Window Management".into(),
+            description: "Window presets, switcher, and saved layouts".into(),
+            commands: window_cmds,
+        },
+        ExtensionGroup {
+            id: "builtin:ai-translator".into(),
+            title: "AI & Translator".into(),
+            description: "AI chat, commands, translation, dictation, and image generation".into(),
+            commands: ai_cmds,
+        },
+        ExtensionGroup {
+            id: "builtin:utilities".into(),
+            title: "Productivity & Utilities".into(),
+            description: "Clipboard history, notes, calculator, emoji, and focus".into(),
+            commands: vec![
+                cmd("xcast:clipboard-history", "Clipboard History", "Browse, search, pin and copy clips"),
+                cmd("xcast:popout-notes", "Open Notes Window", "Standalone Markdown & Checklist Notes"),
+                cmd("xcast:calculator-history", "Calculator History", "Browse and manage recent calculations"),
+                cmd("xcast:online-calculator", "Online Calculator Settings", "Weather, distance, flight, and BYO stock quotes"),
+                cmd("xcast:emoji-symbols", "Search Emoji & Symbols", "Browse emoji and Unicode symbols"),
+                cmd("xcast:focus", "Focus Mode", "Sleep-aware Focus timer"),
+                cmd("xcast:keep-awake", "Keep Awake", "Prevent system and display sleep"),
+                cmd("xcast:fallback-commands", "Fallback Commands", "Root Search fallback web searches"),
+            ],
+        },
+        ExtensionGroup {
+            id: "builtin:system-files".into(),
+            title: "Files, Processes & System".into(),
+            description: "Local file search, process manager, games, and system commands".into(),
+            commands: vec![
+                cmd("xcast:file-search", "File Search", "Search local files"),
+                cmd("xcast:processes", "Kill Process", "Inspect and quit running processes"),
+                cmd("xcast:system-commands", "System Commands", "Lock, sleep, volume, and power actions"),
+                cmd("xcast:run-command", "Run Command", "Open paths/URLs or confirm shell commands"),
+                cmd("xcast:auto-quit", "Auto Quit Inactive Apps", "Quit idle apps by rule"),
+                cmd("xcast:games", "Search Games", "Discover and launch local games"),
+            ],
+        },
+        ExtensionGroup {
+            id: "builtin:snippets-backup".into(),
+            title: "Snippets, Quicklinks & Import/Export".into(),
+            description: "Snippet/Quicklink library, Alfred & macOS imports, and backups".into(),
+            commands: vec![
+                cmd("xcast:import-snippets", "Import Snippets", "Import XCast/Raycast, Alfred, or macOS plist snippets"),
+                cmd("xcast:import-alfred-snippets", "Import Alfred Snippets", "Import Alfred snippet JSON or folder"),
+                cmd("xcast:import-macos-text-replacements", "Import macOS Text Replacements", "Import macOS Text Replacements .plist"),
+                cmd("xcast:export-snippets", "Export Snippets", "Export snippets JSON"),
+                cmd("xcast:import-quicklinks", "Import Quicklinks", "Import quicklinks JSON"),
+                cmd("xcast:export-quicklinks", "Export Quicklinks", "Export quicklinks JSON"),
+                cmd("xcast:quicklink-library", "Quicklink Library", "Install curated Quicklink presets"),
+                cmd("xcast:browse-tags", "Filter by Tag", "Browse Quicklinks and Snippets by tag"),
+                cmd("xcast:backup-export", "Export Local Backup", "Export local backup JSON"),
+                cmd("xcast:backup-import", "Import Local Backup", "Restore local backup JSON"),
+                cmd("xcast:backup-schedule", "Scheduled Local Backups", "Automatic daily/weekly backups"),
+                cmd("xcast:rayconfig-export", "Export Raycast Config (.rayconfig)", "Export portable bundle"),
+                cmd("xcast:rayconfig-import", "Import Raycast Config (.rayconfig)", "Import portable bundle"),
+            ],
+        },
+        ExtensionGroup {
+            id: "builtin:cloud-enterprise".into(),
+            title: "Cloud, Team & Store".into(),
+            description: "Opt-in cloud sync, team sharing, Extension Store, and enterprise admin".into(),
+            commands: vec![
+                cmd("xcast:sync-categories", "Sync Categories", "Choose cloud sync categories"),
+                cmd("xcast:cloud-sync", "Cloud Account & Sync", "Sign in and manage E2EE recovery keys"),
+                cmd("xcast:sessions", "Device Sessions", "View and revoke device sessions"),
+                cmd("xcast:team-sharing", "Team Sharing & Invitations", "Team shared items and invitations"),
+                cmd("xcast:hosted-ai", "Hosted Team AI & Billing", "Team AI prompts and usage ledger"),
+                cmd("xcast:extension-store", "Extension Store Catalog", "Browse extension packages (read-only)"),
+                cmd("xcast:audit-logs", "Enterprise Audit Logs", "Inspect organization audit logs"),
+                cmd("xcast:enterprise-admin", "Enterprise Admin", "Manage org SSO, domains, and SCIM"),
+                cmd("xcast:enterprise-policy", "Enterprise Policy Status", "Inspect active policy boundaries"),
+            ],
+        },
+    ];
+
+    if !scripts.is_empty() {
+        let mut by_pkg: HashMap<String, Vec<ExtensionCommandRef>> = HashMap::new();
+        for s in scripts {
+            let pkg = s
+                .subtitle
+                .split(" · ")
+                .next()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .unwrap_or("Script Commands")
+                .to_owned();
+            by_pkg.entry(pkg).or_default().push(ExtensionCommandRef {
+                id: s.id.clone(),
+                title: s.title.clone(),
+                subtitle: s.subtitle.clone(),
+            });
+        }
+        let mut pkg_names: Vec<String> = by_pkg.keys().cloned().collect();
+        pkg_names.sort();
+        for pkg in pkg_names {
+            if let Some(cmds) = by_pkg.remove(&pkg) {
+                groups.push(ExtensionGroup {
+                    id: format!("scripts:{}", pkg.to_lowercase()),
+                    title: format!("Scripts: {pkg}"),
+                    description: "Registered local script commands".into(),
+                    commands: cmds,
+                });
+            }
+        }
+    }
+
+    groups
 }
 
 fn build_online_calc_entry(res: &xcast_core::calculator_online::OnlineCalcResult) -> Entry {
@@ -13017,10 +14794,89 @@ fn clipboard_filter_label(filter: xcast_core::ClipboardFilter) -> String {
     })
 }
 
-fn clipboard_entry_row(item: &xcast_core::ClipboardItem) -> Entry {
+const MAX_CLIPBOARD_FILE_CHECKS: usize = 64;
+const MAX_CLIPBOARD_PATHS_PER_ITEM: usize = 16;
+const CLIPBOARD_FILE_CHECK_BUDGET: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClipboardFileAvailability {
+    Available,
+    PartialMissing { missing: usize, total: usize },
+    Missing,
+}
+
+fn clipboard_item_paths(item: &xcast_core::ClipboardItem) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    let mut seen = HashSet::new();
+    for raw in item.file_paths.iter().chain(item.file_path.iter()) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || paths.len() >= MAX_CLIPBOARD_PATHS_PER_ITEM {
+            continue;
+        }
+        if seen.insert(trimmed.to_owned()) {
+            paths.push(PathBuf::from(trimmed));
+        }
+    }
+    paths
+}
+
+fn check_clipboard_file_batch(
+    targets: Vec<(String, Vec<PathBuf>)>,
+    budget: Duration,
+) -> HashMap<String, ClipboardFileAvailability> {
+    let started = Instant::now();
+    let mut out = HashMap::new();
+    for (id, paths) in targets.into_iter().take(MAX_CLIPBOARD_FILE_CHECKS) {
+        if started.elapsed() >= budget {
+            break;
+        }
+        if paths.is_empty() {
+            continue;
+        }
+        let total = paths.len();
+        let mut missing = 0usize;
+        for path in paths.into_iter().take(MAX_CLIPBOARD_PATHS_PER_ITEM) {
+            if started.elapsed() >= budget {
+                break;
+            }
+            if std::fs::metadata(&path).is_err() {
+                missing += 1;
+            }
+        }
+        let state = if missing == 0 {
+            ClipboardFileAvailability::Available
+        } else if missing >= total {
+            ClipboardFileAvailability::Missing
+        } else {
+            ClipboardFileAvailability::PartialMissing { missing, total }
+        };
+        out.insert(id, state);
+    }
+    out
+}
+
+fn clipboard_file_badge_label(availability: ClipboardFileAvailability) -> Option<String> {
+    match availability {
+        ClipboardFileAvailability::Available => None,
+        ClipboardFileAvailability::Missing => Some(i18n::text("File Missing")),
+        ClipboardFileAvailability::PartialMissing { missing, total } => {
+            Some(format!("{} {missing}/{total}", i18n::text("Missing")))
+        }
+    }
+}
+
+fn clipboard_entry_row_with_availability(
+    item: &xcast_core::ClipboardItem,
+    availability: Option<ClipboardFileAvailability>,
+) -> Entry {
     let preview = item
         .display_title()
         .or_else(|| item.text.as_deref().and_then(|t| t.lines().next()))
+        .or_else(|| {
+            item.file_path
+                .as_deref()
+                .or_else(|| item.file_paths.first().map(String::as_str))
+        })
         .unwrap_or("Clipboard item")
         .trim()
         .chars()
@@ -13031,10 +14887,13 @@ fn clipboard_entry_row(item: &xcast_core::ClipboardItem) -> Entry {
     } else {
         preview
     };
-    let subtitle = item
+    let mut subtitle = item
         .source_app
         .clone()
         .unwrap_or_else(|| i18n::text("Clipboard History"));
+    if let Some(badge) = availability.and_then(clipboard_file_badge_label) {
+        subtitle = format!("[{badge}] {subtitle}");
+    }
     Entry {
         id: format!("clip:{}", item.id),
         kind: EntryKind::Command,
@@ -14019,7 +15878,7 @@ mod ai_cli_tests {
         let reloaded = xcast_core::fallback_commands::FallbackConfig::load_from(&path).unwrap();
         assert!(!reloaded.commands.iter().find(|c| c.id == "google").unwrap().enabled);
 
-        let fallback_actions = actions::fallback_commands_actions(true);
+        let fallback_actions = actions::fallback_commands_actions(true, true);
         assert_eq!(fallback_actions[0].action, actions::PanelAction::FallbackToggle);
     }
 
@@ -14068,5 +15927,182 @@ mod ai_cli_tests {
         assert_eq!(dequeue_clipboard_queue(&mut queue).as_deref(), Some("clip-1"));
         assert_eq!(dequeue_clipboard_queue(&mut queue).as_deref(), Some("clip-3"));
         assert_eq!(dequeue_clipboard_queue(&mut queue), None);
+    }
+
+    #[test]
+    fn async_clipboard_file_batch_detects_available_partial_and_missing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let existing = dir.path().join("present.txt");
+        std::fs::write(&existing, b"hello").unwrap();
+        let deleted = dir.path().join("deleted.txt");
+
+        let item_ok = xcast_core::ClipboardItem {
+            id: "c-ok".into(),
+            file_path: Some(existing.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let item_missing = xcast_core::ClipboardItem {
+            id: "c-missing".into(),
+            file_path: Some(deleted.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let item_partial = xcast_core::ClipboardItem {
+            id: "c-partial".into(),
+            file_paths: vec![
+                existing.to_string_lossy().into_owned(),
+                deleted.to_string_lossy().into_owned(),
+            ],
+            ..Default::default()
+        };
+
+        let results = check_clipboard_file_batch(
+            vec![
+                (item_ok.id.clone(), clipboard_item_paths(&item_ok)),
+                (item_missing.id.clone(), clipboard_item_paths(&item_missing)),
+                (item_partial.id.clone(), clipboard_item_paths(&item_partial)),
+            ],
+            Duration::from_secs(2),
+        );
+        assert_eq!(results.get("c-ok"), Some(&ClipboardFileAvailability::Available));
+        assert_eq!(
+            results.get("c-missing"),
+            Some(&ClipboardFileAvailability::Missing)
+        );
+        assert_eq!(
+            results.get("c-partial"),
+            Some(&ClipboardFileAvailability::PartialMissing {
+                missing: 1,
+                total: 2,
+            })
+        );
+        assert!(clipboard_file_badge_label(ClipboardFileAvailability::Available).is_none());
+        let missing_row = clipboard_entry_row_with_availability(
+            &item_missing,
+            Some(ClipboardFileAvailability::Missing),
+        );
+        assert!(missing_row.subtitle.contains("File Missing"));
+    }
+
+    #[test]
+    fn region_day_first_calculator_and_byo_stock_quote_guards_behave_safely() {
+        // US (day_first = false) vs UK/DE (day_first = true)
+        let us_day = evaluate_calculator_for_region("day of week 03/04/2026", false).unwrap();
+        let gb_day = evaluate_calculator_for_region("day of week 03/04/2026", true).unwrap();
+        assert_eq!(us_day.title, "Wednesday (Wed, Mar 4, 2026)");
+        assert_eq!(gb_day.title, "Friday (Fri, Apr 3, 2026)");
+        assert_eq!(gb_day.id, "calculator:day of week 03/04/2026");
+
+        let us_diff = evaluate_calculator_for_region("25/12/2026 - 01/12/2026", false).unwrap();
+        let gb_diff = evaluate_calculator_for_region("25/12/2026 - 01/12/2026", true).unwrap();
+        assert_eq!(us_diff.title, "347 days");
+        assert_eq!(gb_diff.title, "24 days");
+
+        // ISO dates and arithmetic division remain unaffected under day_first = true.
+        assert_eq!(
+            evaluate_calculator_for_region("day of week 2026-03-04", true)
+                .unwrap()
+                .title,
+            "Wednesday (Wed, Mar 4, 2026)"
+        );
+        assert_eq!(
+            evaluate_calculator_for_region("10/2/5", true).unwrap().target,
+            "1"
+        );
+
+        // BYO Stock Quotes must stay off by default even when general online calculator is enabled.
+        let mut settings = xcast_core::calculator_online::OnlineCalculatorSettings::default();
+        assert!(!settings.enabled);
+        assert!(!settings.enable_stock_quotes);
+        assert!(!online_calc_query_allowed("25 $AAPL", &settings));
+        assert!(evaluate_root_online_calc_offline_guard("25 $AAPL", &settings).is_some());
+
+        settings.enabled = true;
+        assert!(!online_calc_query_allowed("25 $AAPL", &settings));
+        assert!(evaluate_root_online_calc_offline_guard("25 $AAPL", &settings).is_some());
+        assert!(online_calc_query_allowed("= weather in Tokyo", &settings));
+
+        settings.enable_stock_quotes = true;
+        settings.stock_api_url = Some("https://quotes.example.com/v1/quote".into());
+        settings.stock_api_key = Some("sk-secret-do-not-display".into());
+        assert!(online_calc_query_allowed("25 $AAPL", &settings));
+        assert!(evaluate_root_online_calc_offline_guard("25 $AAPL", &settings).is_none());
+        // API key must never be exposed in formatted settings summary.
+        let summary = format_stock_endpoint_summary(&settings);
+        assert!(summary.contains("quotes.example.com"));
+        assert!(!summary.contains("sk-secret-do-not-display"));
+    }
+
+    #[test]
+    fn inline_fallback_reorder_alfred_plist_imports_and_extension_bulk_toggle_work() {
+        // Inline fallback reorder respects enabled_only in Root Search.
+        let mut cfg = xcast_core::fallback_commands::FallbackConfig::default();
+        let ids_before: Vec<String> = cfg.commands.iter().map(|c| c.id.clone()).collect();
+        assert!(cfg.toggle_command(&ids_before[1])); // disable #1
+        assert!(reorder_fallback_command(&mut cfg, &ids_before[2], true, true));
+        assert_eq!(cfg.commands[0].id, ids_before[2]);
+        assert_eq!(cfg.commands[2].id, ids_before[0]);
+
+        // Alfred JSON + folder & macOS Text Replacements plist auto-import
+        let dir = tempfile::tempdir().unwrap();
+        let alfred_path = dir.path().join("alfred.json");
+        std::fs::write(
+            &alfred_path,
+            br#"{"alfredsnippet":{"snippet":"Hello {clipboard}","name":"Greet","keyword":"!hi","uid":"1"}}"#,
+        )
+        .unwrap();
+        let (label, alfred_items) =
+            read_snippets_for_import(&alfred_path, SnippetImportSource::Auto).unwrap();
+        assert_eq!(label, "Alfred Snippets");
+        assert_eq!(alfred_items.len(), 1);
+        assert_eq!(alfred_items[0].name, "Greet");
+        assert_eq!(alfred_items[0].text, "Hello {clipboard}");
+
+        let plist_path = dir.path().join("replacements.plist");
+        std::fs::write(
+            &plist_path,
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><array><dict><key>phrase</key><string>On my way!</string><key>shortcut</key><string>omw</string></dict></array></plist>"#,
+        )
+        .unwrap();
+        let (plist_label, plist_items) =
+            read_snippets_for_import(&plist_path, SnippetImportSource::Auto).unwrap();
+        assert_eq!(plist_label, "macOS Text Replacements");
+        assert_eq!(plist_items.len(), 1);
+        assert_eq!(plist_items[0].text, "On my way!");
+        assert_eq!(plist_items[0].keyword.as_deref(), Some("omw"));
+
+        // Extension-level bulk disable/enable preserves aliases/hotkeys and skips always-enabled commands.
+        let store = Store::open(&dir.path().join("ext.db")).unwrap();
+        store
+            .set_launcher_preference(
+                "xcast:window-switcher",
+                &xcast_core::LauncherPreference {
+                    alias: "ws".into(),
+                    hotkey: "alt+KeyW".into(),
+                    disabled: false,
+                },
+            )
+            .unwrap();
+        let ids = vec![
+            "xcast:window-switcher".to_owned(),
+            "xcast:window-layouts".to_owned(),
+            "xcast:settings".to_owned(),
+        ];
+        let disabled_count = set_extension_commands_disabled(&store, &ids, true).unwrap();
+        assert_eq!(disabled_count, 2);
+        let prefs = store.launcher_preferences().unwrap();
+        assert!(prefs["xcast:window-switcher"].disabled);
+        assert_eq!(prefs["xcast:window-switcher"].alias, "ws");
+        assert_eq!(prefs["xcast:window-switcher"].hotkey, "alt+KeyW");
+        assert!(prefs["xcast:window-layouts"].disabled);
+        assert!(!prefs.contains_key("xcast:settings"));
+
+        let enabled_count = set_extension_commands_disabled(&store, &ids, false).unwrap();
+        assert_eq!(enabled_count, 2);
+        let prefs_after = store.launcher_preferences().unwrap();
+        assert!(!prefs_after["xcast:window-switcher"].disabled);
+        assert_eq!(prefs_after["xcast:window-switcher"].alias, "ws");
+        assert!(!prefs_after["xcast:window-layouts"].disabled);
     }
 }

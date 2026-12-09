@@ -46,6 +46,27 @@ pub fn dequeue_followup(queue: &mut VecDeque<String>) -> Option<String> {
     queue.pop_front()
 }
 
+pub(crate) fn update_unread_on_completion(
+    history: &mut History,
+    completed_chat_id: &str,
+    is_actively_viewing: bool,
+) {
+    if is_actively_viewing {
+        let _ = history.mark_read(completed_chat_id);
+    } else {
+        let _ = history.mark_unread(completed_chat_id);
+    }
+}
+
+pub(crate) fn clear_unread_on_open(history: &mut History, chat_id: &str) -> bool {
+    if history.get(chat_id).is_ok_and(|c| c.unread) {
+        let _ = history.mark_read(chat_id);
+        true
+    } else {
+        false
+    }
+}
+
 #[derive(Clone)]
 pub enum AiMode {
     Setup,
@@ -84,6 +105,7 @@ pub struct AiState {
     pub automations: Vec<AiAutomation>,
     pub commands: Vec<AiCommand>,
     pub running: bool,
+    running_chat_id: Option<String>,
     pub generation: Arc<AtomicU64>,
     pub receiver: Option<mpsc::Receiver<std::result::Result<Option<String>, String>>>,
     pub model_receiver: Option<mpsc::Receiver<std::result::Result<Vec<String>, String>>>,
@@ -359,6 +381,7 @@ impl AiState {
             commands: ai_commands::load_all_commands()
                 .unwrap_or_else(|_| ai_commands::builtin_commands()),
             running: false,
+            running_chat_id: None,
             generation: Arc::new(AtomicU64::new(1)),
             receiver: None,
             model_receiver: None,
@@ -546,6 +569,7 @@ impl AiState {
         let (sender, receiver) = mpsc::sync_channel(32);
         self.receiver = Some(receiver);
         self.running = true;
+        self.running_chat_id = Some(id);
         self.status = if auto_route_note.is_empty() {
             i18n::text("Generating AI response…")
         } else {
@@ -612,6 +636,7 @@ impl AiState {
     pub fn stop(&mut self) -> Result<()> {
         self.generation.fetch_add(1, Ordering::AcqRel);
         self.running = false;
+        self.running_chat_id = None;
         self.receiver = None;
         self.failed_send = None;
         self.queued_prompts.clear();
@@ -619,20 +644,35 @@ impl AiState {
         self.history.save(&self.history_path)
     }
 
-    pub fn drain(&mut self, cx: &mut Context<Launcher>) -> bool {
-        let Some(receiver) = &self.receiver else {
-            return false;
-        };
+    pub fn drain(&mut self, window_active: bool, cx: &mut Context<Launcher>) -> bool {
         let mut changed = false;
+        if window_active {
+            if let AiMode::Chat { id } = &self.mode {
+                let id = id.clone();
+                if clear_unread_on_open(&mut self.history, &id) {
+                    let _ = self.history.save(&self.history_path);
+                    changed = true;
+                }
+            }
+        }
+        let Some(receiver) = &self.receiver else {
+            return changed;
+        };
+        let target_id = self.running_chat_id.clone().or_else(|| {
+            if let AiMode::Chat { id } = &self.mode {
+                Some(id.clone())
+            } else {
+                None
+            }
+        });
         let mut finished = false;
         let mut completed_cleanly = false;
         while let Ok(result) = receiver.try_recv() {
             changed = true;
             match result {
                 Ok(Some(chunk)) => {
-                    if let AiMode::Chat { id } = &self.mode {
-                        let id = id.clone();
-                        if let Err(error) = self.history.append(&id, &chunk) {
+                    if let Some(id) = &target_id {
+                        if let Err(error) = self.history.append(id, &chunk) {
                             self.status = error.to_string();
                         }
                     }
@@ -641,9 +681,10 @@ impl AiState {
                     finished = true;
                     completed_cleanly = true;
                     self.running = false;
+                    self.running_chat_id = None;
                     self.failed_send = None;
                     self.pending_images.clear();
-                    if let AiMode::Chat { id } = &self.mode {
+                    if let Some(id) = &target_id {
                         let records = self
                             .tool_log
                             .lock()
@@ -670,6 +711,9 @@ impl AiState {
                                 );
                             }
                         }
+                        let is_viewing = window_active
+                            && matches!(&self.mode, AiMode::Chat { id: active } if active == id);
+                        update_unread_on_completion(&mut self.history, id, is_viewing);
                     }
                     if let Err(error) = self.history.save(&self.history_path) {
                         self.status = error.to_string();
@@ -683,6 +727,7 @@ impl AiState {
                 Err(error) => {
                     finished = true;
                     self.running = false;
+                    self.running_chat_id = None;
                     self.status = error;
                     if let Some((id, messages)) = self.failed_send.take() {
                         restore_failed_send(&mut self.history, &id, messages);
@@ -1320,6 +1365,9 @@ fn action(
                 state.history_filter = filter;
             }
             AiAction::OpenChat(id) => {
+                if clear_unread_on_open(&mut state.history, &id) {
+                    let _ = state.history.save(&state.history_path);
+                }
                 let chat = state.history.get(&id)?.clone();
                 state.tools = chat.tools;
                 state.documents = chat.documents;
@@ -1552,7 +1600,7 @@ pub fn drain(launcher: &mut Launcher, window: &mut Window, cx: &mut Context<Laun
         return false;
     };
     let prev_mode = std::mem::discriminant(&state.mode);
-    let chunks = state.drain(cx);
+    let chunks = state.drain(window.is_window_active(), cx);
     let models = state.drain_models();
     if std::mem::discriminant(&state.mode) != prev_mode {
         focus_active(state, window, cx);
@@ -1947,6 +1995,7 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
             panel.into_any()
         }
         AiMode::History => {
+            let unread_total = state.history.unread_count();
             let mut list = div()
                 .id("ai-history")
                 .flex_1()
@@ -1960,6 +2009,7 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
                     div()
                         .flex()
                         .flex_wrap()
+                        .items_center()
                         .gap_2()
                         .child(button(
                             "Active",
@@ -1980,22 +2030,54 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
                             "Trash",
                             AiAction::HistoryFilterTab(ConversationFilter::Trash),
                             cx,
-                        )),
+                        ))
+                        .when(unread_total > 0, |bar| {
+                            bar.child(
+                                div()
+                                    .ml_auto()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(colors.badge)
+                                    .text_xs()
+                                    .text_color(colors.focus)
+                                    .child(format!("{unread_total} {}", i18n::text("unread"))),
+                            )
+                        }),
                 );
             let filtered = state.history.filtered(state.history_filter, &history_query);
             for chat in filtered {
                 let title = chat.display_title();
+                let is_unread = chat.unread;
                 let mut row = div()
                     .flex()
                     .items_center()
                     .gap_2()
                     .child(
-                        div().flex_1().child(format!(
-                            "{}{} ({})",
-                            if chat.pinned { "★ " } else { "" },
-                            title,
-                            chat.model
-                        )),
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .when(is_unread, |el| {
+                                el.child(
+                                    div()
+                                        .w(px(7.))
+                                        .h(px(7.))
+                                        .rounded_full()
+                                        .bg(colors.focus),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .when(is_unread, |el| el.font_weight(gpui::FontWeight::SEMIBOLD))
+                                    .child(format!(
+                                        "{}{} ({})",
+                                        if chat.pinned { "★ " } else { "" },
+                                        title,
+                                        chat.model
+                                    )),
+                            ),
                     )
                     .child(button(
                         "Open Conversation",
@@ -2686,5 +2768,29 @@ mod tests {
             Some(only_draft.as_str())
         );
         assert_ne!(saved_id, draft_id);
+    }
+
+    #[test]
+    fn ai_unread_marks_background_completion_and_clears_on_open() {
+        let settings = ai::Settings {
+            protocol: "openai".into(),
+            base_url: "http://127.0.0.1:9/v1".into(),
+            model: "fixture".into(),
+            api_key: String::new(),
+        };
+        let mut history = History::default();
+        let bg_id = history.start_provider(&settings, false, vec![]).unwrap();
+        let fg_id = history.start_provider(&settings, false, vec![]).unwrap();
+
+        update_unread_on_completion(&mut history, &bg_id, false);
+        update_unread_on_completion(&mut history, &fg_id, true);
+        assert!(history.get(&bg_id).unwrap().unread);
+        assert!(!history.get(&fg_id).unwrap().unread);
+        assert_eq!(history.unread_count(), 1);
+
+        assert!(clear_unread_on_open(&mut history, &bg_id));
+        assert!(!history.get(&bg_id).unwrap().unread);
+        assert_eq!(history.unread_count(), 0);
+        assert!(!clear_unread_on_open(&mut history, &bg_id));
     }
 }
