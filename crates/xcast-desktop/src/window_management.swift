@@ -405,13 +405,23 @@ private func shouldSkipSpaceMoveForActiveCrossDisplay(
           let targetDisplay = targetSpace["display"] as? String,
           !targetDisplay.isEmpty else { return false }
     let currentSet = Set(currentSpaceIDs)
-    var currentDisplays = Set(spaces.compactMap { space -> String? in
-        guard let id = space["id"] as? UInt64, currentSet.contains(id),
-              let display = space["display"] as? String, !display.isEmpty else { return nil }
-        return display
-    })
-    if currentDisplays.isEmpty, let fallback = fallbackCurrentDisplay, !fallback.isEmpty {
-        currentDisplays.insert(fallback)
+    let knownCurrentSpaces = spaces.filter { space in
+        guard let id = space["id"] as? UInt64 else { return false }
+        return currentSet.contains(id)
+    }
+    var currentDisplays: Set<String>
+    if !knownCurrentSpaces.isEmpty {
+        guard knownCurrentSpaces.contains(where: { ($0["active"] as? Bool) == true }) else {
+            return false
+        }
+        currentDisplays = Set(knownCurrentSpaces.compactMap { space -> String? in
+            guard let display = space["display"] as? String, !display.isEmpty else { return nil }
+            return display
+        })
+    } else if let fallback = fallbackCurrentDisplay, !fallback.isEmpty {
+        currentDisplays = [fallback]
+    } else {
+        return false
     }
     guard !currentDisplays.isEmpty else { return false }
     return !currentDisplays.contains(targetDisplay)
@@ -775,10 +785,13 @@ do {
             ["id": UInt64(6), "display": "DISP-1", "active": false, "type": 0],
             ["id": UInt64(3930), "display": "DISP-2", "active": true, "type": 0],
             ["id": UInt64(3931), "display": "DISP-2", "active": true, "type": 4],
+            ["id": UInt64(3932), "display": "DISP-2", "active": false, "type": 0],
         ]
         let rectBounds: [String: Any] = ["position": ["x": 0.0, "y": 39.0], "size": ["width": 900.0, "height": 542.0]]
         // Active user space on another display + bounds -> skip stubbed moveWindowToSpace.
         precondition(shouldSkipSpaceMoveForActiveCrossDisplay(targetSpaceID: 5, currentSpaceIDs: [3930], fallbackCurrentDisplay: nil, spaces: mockSpaces, bounds: rectBounds))
+        // Inactive source space on Display 2 -> active target space on Display 1 must NOT skip.
+        precondition(!shouldSkipSpaceMoveForActiveCrossDisplay(targetSpaceID: 5, currentSpaceIDs: [3932], fallbackCurrentDisplay: nil, spaces: mockSpaces, bounds: rectBounds))
         // Desktop-only (no bounds) -> must NOT skip.
         precondition(!shouldSkipSpaceMoveForActiveCrossDisplay(targetSpaceID: 5, currentSpaceIDs: [3930], fallbackCurrentDisplay: nil, spaces: mockSpaces, bounds: nil))
         // Inactive space -> must NOT skip.
@@ -788,7 +801,7 @@ do {
         // Same display -> must NOT skip.
         precondition(!shouldSkipSpaceMoveForActiveCrossDisplay(targetSpaceID: 5, currentSpaceIDs: [5], fallbackCurrentDisplay: nil, spaces: mockSpaces, bounds: rectBounds))
         precondition(!shouldSkipSpaceMoveForActiveCrossDisplay(targetSpaceID: 6, currentSpaceIDs: [5], fallbackCurrentDisplay: nil, spaces: mockSpaces, bounds: rectBounds))
-        result = ["passed": 14, "hasAXWindowIDSymbol": axUIElementGetWindow != nil]
+        result = ["passed": 15, "hasAXWindowIDSymbol": axUIElementGetWindow != nil]
     case "windows":
         try requireAccessibilityPermission()
         result = windows()
