@@ -260,6 +260,17 @@ fn is_valid_github_ident(segment: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
+fn is_safe_entry_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !name.contains("..")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
 fn sanitize_slug(raw: &str) -> String {
     let mut out = String::new();
     let mut prev_dash = false;
@@ -790,13 +801,12 @@ pub fn parse_extension_manifest(
     };
     let description = clean_manifest_str(&manifest["description"], 512);
 
-    let raw_commands = manifest["commands"]
-        .as_array()
-        .context("Extension package.json is missing 'commands' array")?;
-    ensure!(
-        !raw_commands.is_empty(),
-        "Extension package.json declares no commands"
-    );
+    let empty_commands = Vec::new();
+    let raw_commands = match manifest.get("commands") {
+        None | Some(Value::Null) => &empty_commands,
+        Some(Value::Array(arr)) => arr,
+        Some(_) => bail!("Extension package.json 'commands' must be an array"),
+    };
     ensure!(
         raw_commands.len() <= MAX_COMMANDS,
         "Extension declares more than {MAX_COMMANDS} commands"
@@ -805,16 +815,13 @@ pub fn parse_extension_manifest(
     let mut commands = Vec::with_capacity(raw_commands.len());
     let mut seen_commands = HashSet::new();
     for item in raw_commands {
-        let cmd_name = clean_manifest_str(&item["name"], 100);
+        let cmd_name = item["name"].as_str().unwrap_or("");
         ensure!(
-            !cmd_name.is_empty()
-                && cmd_name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+            is_safe_entry_name(cmd_name),
             "Invalid command name '{cmd_name}' in package.json"
         );
         ensure!(
-            seen_commands.insert(cmd_name.clone()),
+            seen_commands.insert(cmd_name.to_owned()),
             "Duplicate command name '{cmd_name}' in package.json"
         );
         let mode = clean_manifest_str(&item["mode"], 32);
@@ -825,14 +832,14 @@ pub fn parse_extension_manifest(
         let cmd_title = {
             let t = clean_manifest_str(&item["title"], 160);
             if t.is_empty() {
-                cmd_name.clone()
+                cmd_name.to_owned()
             } else {
                 t
             }
         };
         let cmd_desc = clean_manifest_str(&item["description"], 300);
         commands.push(CommunityCommandSummary {
-            name: cmd_name,
+            name: cmd_name.to_owned(),
             title: cmd_title,
             mode,
             description: cmd_desc,
@@ -841,39 +848,73 @@ pub fn parse_extension_manifest(
 
     let mut tools = Vec::new();
     let mut seen_tools = HashSet::new();
-    if let Some(raw_tools) = manifest["tools"].as_array() {
+    if let Some(raw_tools_val) = manifest.get("tools").filter(|v| !v.is_null()) {
+        let raw_tools = raw_tools_val
+            .as_array()
+            .context("Extension package.json 'tools' must be an array")?;
         ensure!(
             raw_tools.len() <= MAX_TOOLS,
             "Extension declares more than {MAX_TOOLS} AI tools"
         );
         for item in raw_tools {
-            let tool_name = clean_manifest_str(&item["name"], 100);
-            if tool_name.is_empty()
-                || !tool_name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-            {
-                continue;
-            }
-            if !seen_tools.insert(tool_name.clone()) {
+            let tool_name = item["name"].as_str().unwrap_or("");
+            ensure!(
+                is_safe_entry_name(tool_name),
+                "Invalid tool name '{tool_name}' in package.json"
+            );
+            if !seen_tools.insert(tool_name.to_owned()) {
                 continue;
             }
             let tool_title = {
                 let t = clean_manifest_str(&item["title"], 160);
                 if t.is_empty() {
-                    tool_name.clone()
+                    tool_name.to_owned()
                 } else {
                     t
                 }
             };
             let tool_desc = clean_manifest_str(&item["description"], 300);
             tools.push(CommunityToolSummary {
-                name: tool_name,
+                name: tool_name.to_owned(),
                 title: tool_title,
                 description: tool_desc,
             });
         }
     }
+
+    let has_resource_provider = match manifest.get("resourceProvider") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(provider)) => {
+            ensure!(
+                is_safe_entry_name(provider),
+                "Invalid resourceProvider name '{provider}' in package.json"
+            );
+            true
+        }
+        Some(_) => bail!("Extension package.json 'resourceProvider' must be a string"),
+    };
+
+    let has_ai = match manifest.get("ai") {
+        None | Some(Value::Null) => false,
+        Some(Value::Object(ai_obj)) => {
+            if let Some(provider_val) = ai_obj.get("modelProvider").filter(|v| !v.is_null()) {
+                let provider = provider_val
+                    .as_str()
+                    .context("Extension package.json 'ai.modelProvider' must be a string")?;
+                ensure!(
+                    is_safe_entry_name(provider),
+                    "Invalid ai.modelProvider name '{provider}' in package.json"
+                );
+            }
+            !ai_obj.is_empty()
+        }
+        Some(_) => bail!("Extension package.json 'ai' must be an object"),
+    };
+
+    ensure!(
+        !commands.is_empty() || !tools.is_empty() || has_resource_provider || has_ai,
+        "Extension package.json declares no commands, tools, resourceProvider, or ai capabilities"
+    );
 
     let mut dependencies = BTreeMap::new();
     if let Some(deps_obj) = manifest["dependencies"].as_object() {
@@ -1345,6 +1386,18 @@ fn build_community_extension(
         || manifest["devDependencies"]
             .as_object()
             .is_some_and(|m| !m.is_empty());
+    let mut extra_entrypoints: Vec<String> = Vec::new();
+    for candidate in [
+        manifest["resourceProvider"].as_str(),
+        manifest["ai"]["modelProvider"].as_str(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if is_safe_entry_name(candidate) && !extra_entrypoints.iter().any(|s| s == candidate) {
+            extra_entrypoints.push(candidate.to_owned());
+        }
+    }
     let all_commands_prebuilt = preview
         .commands
         .iter()
@@ -1353,6 +1406,9 @@ fn build_community_extension(
         .tools
         .iter()
         .all(|t| staging_root.join("dist").join(format!("{}.js", t.name)).is_file());
+    let all_extra_prebuilt = extra_entrypoints
+        .iter()
+        .all(|name| staging_root.join("dist").join(format!("{name}.js")).is_file());
 
     if has_deps && !staging_root.join("node_modules").is_dir() {
         let npm = find_executable("npm")
@@ -1367,8 +1423,8 @@ fn build_community_extension(
             .context("npm install --ignore-scripts failed")?;
     }
 
-    // 2. Skip build if dist/ already contains all required built command & tool bundles.
-    if all_commands_prebuilt && all_tools_prebuilt {
+    // 2. Skip build if dist/ already contains all required built command, tool, & provider bundles.
+    if all_commands_prebuilt && all_tools_prebuilt && all_extra_prebuilt {
         return Ok(());
     }
 
@@ -1393,6 +1449,15 @@ fn build_community_extension(
         }
         if let Some(src) = find_source_entry(staging_root, &["src/tools", "src"], &tool.name) {
             targets.push((tool.name.clone(), src));
+        }
+    }
+    for entry in &extra_entrypoints {
+        let out_file = staging_root.join("dist").join(format!("{entry}.js"));
+        if out_file.is_file() {
+            continue;
+        }
+        if let Some(src) = find_source_entry(staging_root, &["src"], entry) {
+            targets.push((entry.clone(), src));
         }
     }
 
@@ -1770,6 +1835,104 @@ mod tests {
             br#"{"name":"demo","commands":[{"name":"bad/cmd","mode":"view"}]}"#
         )
         .is_err());
+    }
+
+    #[test]
+    fn parse_extension_manifest_allows_commandless_capabilities_and_safe_dotted_names() {
+        let source = parse_github_extension_url("https://github.com/acme/prattle").unwrap();
+
+        let tools_only = serde_json::json!({
+            "name": "tools-only",
+            "tools": [
+                {"name": "search.v2", "title": "Search v2", "description": "Find items"}
+            ]
+        });
+        let preview =
+            parse_extension_manifest(source.clone(), tools_only.to_string().as_bytes()).unwrap();
+        assert!(preview.commands.is_empty());
+        assert_eq!(preview.tools.len(), 1);
+        assert_eq!(preview.tools[0].name, "search.v2");
+
+        let resource_only = serde_json::json!({
+            "name": "resource-only",
+            "commands": [],
+            "resourceProvider": "read.item"
+        });
+        let preview =
+            parse_extension_manifest(source.clone(), resource_only.to_string().as_bytes()).unwrap();
+        assert!(preview.commands.is_empty());
+
+        let ai_only = serde_json::json!({
+            "name": "prattle",
+            "ai": {
+                "mcp": { "type": "http", "url": "https://example.com/mcp" },
+                "modelProvider": "models.v2"
+            },
+            "widgets": [
+                { "name": "status.widget", "title": "Status", "interval": "5m" }
+            ]
+        });
+        let preview =
+            parse_extension_manifest(source.clone(), ai_only.to_string().as_bytes()).unwrap();
+        assert!(preview.commands.is_empty());
+
+        let dotted_cmd = serde_json::json!({
+            "name": "dotted-ext",
+            "commands": [
+                {"name": "search.v2.beta", "mode": "view", "title": "Search"}
+            ]
+        });
+        let preview =
+            parse_extension_manifest(source.clone(), dotted_cmd.to_string().as_bytes()).unwrap();
+        assert_eq!(preview.commands[0].name, "search.v2.beta");
+
+        // Empty ai / tools without commands are still rejected.
+        assert!(parse_extension_manifest(
+            source.clone(),
+            br#"{"name":"empty-ai","ai":{}}"#
+        )
+        .is_err());
+        assert!(parse_extension_manifest(
+            source.clone(),
+            br#"{"name":"empty-tools","tools":[]}"#
+        )
+        .is_err());
+
+        // Traversal and malformed entry names must be strictly rejected across all entrypoints.
+        for bad in [".", "..", ".hidden", "trailing.", "a..b", "../evil", "a/b", "a\\b", "a\0b"] {
+            let bad_cmd = serde_json::json!({
+                "name": "bad",
+                "commands": [{"name": bad, "mode": "view"}]
+            });
+            assert!(
+                parse_extension_manifest(source.clone(), bad_cmd.to_string().as_bytes()).is_err(),
+                "expected command name to be rejected: {bad:?}"
+            );
+            let bad_tool = serde_json::json!({
+                "name": "bad",
+                "tools": [{"name": bad}]
+            });
+            assert!(
+                parse_extension_manifest(source.clone(), bad_tool.to_string().as_bytes()).is_err(),
+                "expected tool name to be rejected: {bad:?}"
+            );
+            let bad_resource = serde_json::json!({
+                "name": "bad",
+                "resourceProvider": bad
+            });
+            assert!(
+                parse_extension_manifest(source.clone(), bad_resource.to_string().as_bytes()).is_err(),
+                "expected resourceProvider name to be rejected: {bad:?}"
+            );
+            let bad_model = serde_json::json!({
+                "name": "bad",
+                "ai": {"modelProvider": bad}
+            });
+            assert!(
+                parse_extension_manifest(source.clone(), bad_model.to_string().as_bytes()).is_err(),
+                "expected ai.modelProvider name to be rejected: {bad:?}"
+            );
+        }
     }
 
     #[test]

@@ -1,7 +1,8 @@
 // Validation and normalization for Raycast AI tool entry points.  This module
 // deliberately has no host access: the worker owns execution and the desktop
 // host owns confirmation UI.
-const NAME = /^[A-Za-z0-9_-]+$/;
+import { isSafeEntryName } from './manifest.mjs';
+
 const MAX_TEXT = 1024 * 1024;
 
 function isFileIcon(value) {
@@ -60,8 +61,11 @@ export function normalizeToolResult(value) {
 }
 
 export function normalizeMentionItems(value) {
-  if (!Array.isArray(value) || value.length > 50) throw new TypeError('mention search must return at most 50 items');
-  return value.map(item => {
+  const items = Array.isArray(value)
+    ? value
+    : (value && typeof value === 'object' && Array.isArray(value.items) ? value.items : null);
+  if (!items || items.length > 50) throw new TypeError('mention search must return at most 50 items');
+  return items.map(item => {
     if (!item || typeof item !== 'object' || typeof item.title !== 'string' || item.title.length > 512) throw new TypeError('invalid mention item');
     if (item.uri === undefined && item.content === undefined) throw new TypeError('mention item requires uri or content');
     if (item.uri !== undefined && typeof item.uri !== 'string') throw new TypeError('mention uri must be a string');
@@ -78,7 +82,7 @@ export function normalizeMentionItems(value) {
 }
 
 export function toolModuleName(name) {
-  if (typeof name !== 'string' || !NAME.test(name)) throw new Error('invalid tool name');
+  if (!isSafeEntryName(name)) throw new Error('invalid tool name');
   return name;
 }
 

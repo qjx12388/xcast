@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 const args = process.argv.slice(2);
 const strict = args.includes('--strict');
 const positional = args.filter(arg => arg !== '--strict');
-const declarationPath = positional[0] ?? '/tmp/raycast-api-2.11.1.d.ts';
+const declarationPath = positional[0] ?? '/tmp/raycast-api-2.15.1.d.ts';
 const sourcePaths = positional.slice(1).length
   ? positional.slice(1)
   : ['extensions/bridge/sdk.mjs', 'extensions/bridge/utils.mjs'];

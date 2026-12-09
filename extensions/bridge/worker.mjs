@@ -57,7 +57,8 @@ async function executeTool(request, epoch) {
   const declaration = (manifest.tools ?? []).find(item => item.name === name);
   if (!declaration) throw new Error('unknown tool');
   const input = normalizeToolInput(request.input ?? request.arguments);
-  configureRuntime({ root, manifest, command: { name, mode: 'no-view' }, send, entryPointType: 'tool', launchType: request.launchType ?? 'userInitiated',
+  const command = { name, mode: 'no-view', ...(declaration.preferences ? { preferences: declaration.preferences } : {}) };
+  configureRuntime({ root, manifest, command, send, preferences: request.preferences, entryPointType: 'tool', launchType: request.launchType ?? 'userInitiated',
     raycastVersion: request.raycastVersion, appearance: request.appearance, textSize: request.textSize, isDevelopment: request.isDevelopment });
   const module = await import(pathToFileURL(resolve(root, 'dist', `${name}.js`)).href);
   if (epoch !== generation) return;
@@ -68,7 +69,9 @@ async function executeTool(request, epoch) {
   }
   if (epoch !== generation) return;
   const result = await module.default(input);
-  if (declaration.functionalities?.includes('AI mention search')) {
+  const isMentionSearch = declaration.functionalities?.includes('AI mention search');
+  const isAiTool = declaration.functionalities?.includes('AI tool');
+  if (isMentionSearch && (!isAiTool || Array.isArray(result) || (result && typeof result === 'object' && Array.isArray(result.items)))) {
     return normalizeMentionItems(result);
   }
   return normalizeToolResult(result);
@@ -77,7 +80,7 @@ async function executeResource(request, epoch) {
   const provider = manifest.resourceProvider;
   if (!provider) throw new Error('extension has no resourceProvider');
   if (typeof request.uri !== 'string' || !request.uri || request.uri.length > 8192) throw new TypeError('invalid resource URI');
-  configureRuntime({ root, manifest, command: { name: provider, mode: 'no-view' }, send, entryPointType: 'resourceProvider', launchType: 'userInitiated',
+  configureRuntime({ root, manifest, command: { name: provider, mode: 'no-view', preferences: [] }, send, preferences: request.preferences, entryPointType: 'tool', launchType: request.launchType ?? 'userInitiated',
     raycastVersion: request.raycastVersion, appearance: request.appearance, textSize: request.textSize, isDevelopment: request.isDevelopment });
   const module = await import(pathToFileURL(resolve(root, 'dist', `${provider}.js`)).href);
   if (epoch !== generation) return;

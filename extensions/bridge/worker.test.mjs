@@ -3155,3 +3155,240 @@ test('ViewSession.flush serializes overlapping flushes without dropping updates 
     await rm(data, { recursive: true, force: true });
   }
 });
+
+test('getPreferenceValues unwraps platform defaults and merges tool preferences', () => {
+  const previous = process.env.XCAST_EXTENSION_PREFERENCES;
+  try {
+    delete process.env.XCAST_EXTENSION_PREFERENCES;
+    configureRuntime({
+      root: '/tmp/xcast-fixture',
+      entryPointType: 'tool',
+      manifest: {
+        name: 'sample',
+        preferences: [
+          { name: 'editor', default: { macOS: 'Zed', Windows: 'VSCode' } },
+          { name: 'enabled', default: { macOS: false, Windows: true } },
+          { name: 'winOnly', default: { Windows: 'C:\\bin' } },
+        ],
+        tools: [{
+          name: 'search.v2',
+          preferences: [{ name: 'limit', default: { macOS: '25', Windows: '10' } }],
+        }],
+      },
+      command: { name: 'search.v2', mode: 'no-view' },
+    });
+    const expectedEditor = process.platform === 'win32' ? 'VSCode' : 'Zed';
+    const expectedEnabled = process.platform === 'win32';
+    const expectedLimit = process.platform === 'win32' ? '10' : '25';
+    assert.deepEqual(getPreferenceValues(), {
+      editor: expectedEditor,
+      enabled: expectedEnabled,
+      ...(process.platform === 'win32' ? { winOnly: 'C:\\bin' } : {}),
+      limit: expectedLimit,
+    });
+  } finally {
+    if (previous === undefined) delete process.env.XCAST_EXTENSION_PREFERENCES;
+    else process.env.XCAST_EXTENSION_PREFERENCES = previous;
+  }
+});
+
+test('environment.ownerOrAuthorName prefers manifest.owner over manifest.author', () => {
+  configureRuntime({ root: '/tmp/xcast-fixture', manifest: { name: 'sample', owner: 'acme-org', author: 'Ada' },
+    command: { name: 'search', mode: 'view' } });
+  assert.equal(environment.ownerOrAuthorName, 'acme-org');
+  configureRuntime({ root: '/tmp/xcast-fixture', manifest: { name: 'sample', owner: '', author: 'Ada' },
+    command: { name: 'search', mode: 'view' } });
+  assert.equal(environment.ownerOrAuthorName, 'Ada');
+  configureRuntime({ root: '/tmp/xcast-fixture', manifest: { name: 'sample' },
+    command: { name: 'search', mode: 'view' } });
+  assert.equal(environment.ownerOrAuthorName, '');
+});
+
+test('Keyboard.Shortcut.Common exposes Raycast 2.0 dual-platform bindings and accepts windows modifier', async () => {
+  assert.deepEqual(Keyboard.Shortcut.Common.Copy, {
+    macOS: { modifiers: ['cmd', 'shift'], key: 'c' },
+    Windows: { modifiers: ['ctrl', 'shift'], key: 'c' },
+  });
+  assert.deepEqual(Keyboard.Shortcut.Common.CopyName, {
+    macOS: { modifiers: ['cmd', 'opt'], key: 'c' },
+    Windows: { modifiers: ['ctrl', 'alt'], key: 'c' },
+  });
+  assert.deepEqual(Keyboard.Shortcut.Common.CopyPath, {
+    macOS: { modifiers: ['cmd', 'ctrl'], key: 'c' },
+    Windows: { modifiers: ['alt', 'shift'], key: 'c' },
+  });
+  assert.deepEqual(Keyboard.Shortcut.Common.Duplicate, {
+    macOS: { modifiers: ['cmd'], key: 'd' },
+    Windows: { modifiers: ['ctrl', 'shift'], key: 's' },
+  });
+  assert.deepEqual(Keyboard.Shortcut.Common.Pin, {
+    macOS: { modifiers: ['cmd'], key: '.' },
+    Windows: { modifiers: ['ctrl'], key: '.' },
+  });
+  assert.deepEqual(Keyboard.Shortcut.Common.Remove, {
+    macOS: { modifiers: ['ctrl'], key: 'x' },
+    Windows: { modifiers: ['ctrl'], key: 'd' },
+  });
+  assert.deepEqual(Keyboard.Shortcut.Common.RemoveAll, {
+    macOS: { modifiers: ['ctrl', 'shift'], key: 'x' },
+    Windows: { modifiers: ['ctrl', 'alt'], key: 'd' },
+  });
+  assert.equal(Object.keys(Keyboard.Shortcut.Common).length, 17);
+  assert.equal(Object.isFrozen(Keyboard.Shortcut.Common.Copy), true);
+  assert.equal(Object.isFrozen(Keyboard.Shortcut.Common.Copy.macOS.modifiers), true);
+
+  const views = [];
+  function Screen() {
+    return React.createElement(List, null,
+      React.createElement(List.Item, { title: 'Shortcuts', actions: React.createElement(ActionPanel, null,
+        React.createElement(Action, { title: 'Copy', shortcut: Keyboard.Shortcut.Common.Copy, onAction: () => {} }),
+        React.createElement(Action, { title: 'Pin', shortcut: Keyboard.Shortcut.Common.Pin, onAction: () => {} }),
+        React.createElement(Action, { title: 'Win', shortcut: { modifiers: ['windows', 'shift'], key: 'k' }, onAction: () => {} }),
+        React.createElement(Action, { title: 'Bad', shortcut: { modifiers: ['super'], key: 'k' }, onAction: () => {} })) }));
+  }
+  const session = new ViewSession(Screen, {}, message => views.push(message.view));
+  try {
+    await session.start();
+    assert.deepEqual(views.at(-1).items[0].actions.map(action => action.shortcut), [
+      { modifiers: ['cmd', 'shift'], key: 'c' },
+      { modifiers: ['cmd'], key: '.' },
+      { modifiers: ['windows', 'shift'], key: 'k' },
+      undefined,
+    ]);
+  } finally { session.stop(); }
+
+  const menuViews = [];
+  function MenuScreen() {
+    return React.createElement(MenuBarExtra, { title: 'M' },
+      React.createElement(MenuBarExtra.Item, { title: 'WinItem', shortcut: { modifiers: ['windows'], key: 'm' }, onAction: () => {} }));
+  }
+  const menuSession = new ViewSession(MenuScreen, {}, message => menuViews.push(message.view));
+  try {
+    await menuSession.start();
+    assert.deepEqual(menuViews.at(-1).items[0].shortcut, { modifiers: ['windows'], key: 'm' });
+  } finally { menuSession.stop(); }
+});
+
+test('worker passes preferences and tool defaults to tools and resourceProvider', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'xcast-tool-prefs-'));
+  try {
+    await mkdir(join(root, 'dist'));
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+      name: 'tool-prefs-fixture',
+      owner: 'acme',
+      author: 'ada',
+      preferences: [
+        { name: 'apiKey', type: 'password', title: 'API Key' },
+        { name: 'region', type: 'textfield', title: 'Region', default: { macOS: 'us-mac', Windows: 'us-win' } },
+      ],
+      resourceProvider: 'read.item',
+      tools: [
+        {
+          name: 'search.v2',
+          title: 'Search',
+          functionalities: ['AI mention search'],
+          preferences: [{ name: 'limit', type: 'textfield', title: 'Limit', default: { macOS: '20', Windows: '10' } }],
+        },
+        {
+          name: 'summarize',
+          title: 'Summarize',
+          functionalities: ['AI tool'],
+          preferences: [{ name: 'tone', type: 'textfield', title: 'Tone', default: 'concise' }],
+        },
+      ],
+    }));
+    await writeFile(join(root, 'dist/package.json'), '{"type":"module"}');
+    await writeFile(join(root, 'dist/search.v2.js'), `
+      import { environment, getPreferenceValues } from '@raycast/api';
+      export default async function ({ query }) {
+        const prefs = getPreferenceValues();
+        return {
+          items: [{
+            title: \`\${query}:\${prefs.apiKey}:\${prefs.region}:\${prefs.limit}:\${environment.entryPointType}:\${environment.ownerOrAuthorName}\`,
+            uri: 'items://1',
+          }],
+        };
+      }
+    `);
+    await writeFile(join(root, 'dist/summarize.js'), `
+      import { getPreferenceValues } from '@raycast/api';
+      export default async function ({ text }) {
+        const prefs = getPreferenceValues();
+        return \`\${text}|\${prefs.apiKey}|\${prefs.region}|\${prefs.tone}\`;
+      }
+    `);
+    await writeFile(join(root, 'dist/read.item.js'), `
+      import { environment, getPreferenceValues } from '@raycast/api';
+      export default async function ({ uri }) {
+        const prefs = getPreferenceValues();
+        return JSON.stringify({
+          uri,
+          apiKey: prefs.apiKey,
+          region: prefs.region,
+          limit: prefs.limit ?? null,
+          entryPointType: environment.entryPointType,
+        });
+      }
+    `);
+
+    const child = spawn(process.execPath, [new URL('./worker.mjs', import.meta.url).pathname, root]);
+    const messages = [];
+    let buffer = '';
+    child.stdout.setEncoding('utf8').on('data', chunk => {
+      buffer += chunk;
+      while (buffer.includes('\n')) {
+        const end = buffer.indexOf('\n');
+        const message = JSON.parse(buffer.slice(0, end));
+        buffer = buffer.slice(end + 1);
+        messages.push(message);
+        if (message.type === 'ready') {
+          child.stdin.write(JSON.stringify({
+            type: 'invoke_tool', request_id: '1', tool: 'search.v2',
+            input: { query: 'bugs' },
+            preferences: { apiKey: 'secret-token' },
+          }) + '\n');
+        } else if (message.type === 'result' && message.request_id === '1') {
+          child.stdin.write(JSON.stringify({
+            type: 'invoke_tool', request_id: '2', tool: 'summarize',
+            input: { text: 'hello' },
+            preferences: { apiKey: 'secret-token', region: 'eu-west' },
+          }) + '\n');
+        } else if (message.type === 'result' && message.request_id === '2') {
+          child.stdin.write(JSON.stringify({
+            type: 'resource', request_id: '3', uri: 'items://1',
+            preferences: { apiKey: 'secret-token' },
+          }) + '\n');
+        } else if (message.type === 'result' && message.request_id === '3') {
+          child.stdin.end();
+        }
+      }
+    });
+    let timeout;
+    await Promise.race([
+      new Promise((resolve, reject) => { child.on('close', resolve); child.on('error', reject); }),
+      new Promise((_, reject) => { timeout = setTimeout(() => { child.kill(); reject(new Error('tool prefs worker timed out')); }, 5000); }),
+    ]).finally(() => clearTimeout(timeout));
+
+    const results = messages.filter(message => message.type === 'result');
+    assert.equal(results.length, 3);
+    const expectedRegion = process.platform === 'win32' ? 'us-win' : 'us-mac';
+    const expectedLimit = process.platform === 'win32' ? '10' : '20';
+    assert.equal(results[0].ok, true, results[0].error);
+    assert.deepEqual(results[0].value, [{
+      title: `bugs:secret-token:${expectedRegion}:${expectedLimit}:tool:acme`,
+      uri: 'items://1',
+    }]);
+    assert.equal(results[1].ok, true, results[1].error);
+    assert.equal(results[1].value, 'hello|secret-token|eu-west|concise');
+    assert.equal(results[2].ok, true, results[2].error);
+    assert.deepEqual(JSON.parse(results[2].value), {
+      uri: 'items://1',
+      apiKey: 'secret-token',
+      region: expectedRegion,
+      limit: null,
+      entryPointType: 'tool',
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

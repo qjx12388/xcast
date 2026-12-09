@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeConfirmation, normalizeMentionItems, normalizeToolInput, normalizeToolResult, resolveConfirmation } from './tools.mjs';
+import { normalizeConfirmation, normalizeMentionItems, normalizeToolInput, normalizeToolResult, resolveConfirmation, toolModuleName } from './tools.mjs';
 
 test('tool contracts validate confirmation, input and result', () => {
   assert.deepEqual(normalizeToolInput(undefined), {});
@@ -22,12 +22,28 @@ test('tool contracts validate confirmation, input and result', () => {
 
 test('mention results are bounded and require a resource', () => {
   assert.deepEqual(normalizeMentionItems([{ title: 'One', uri: 'x' }]), [{ title: 'One', uri: 'x' }]);
+  assert.deepEqual(normalizeMentionItems({ items: [{ title: 'Wrapped', uri: 'x://1', description: 'desc', icon: 'icon.png' }] }),
+    [{ title: 'Wrapped', uri: 'x://1', description: 'desc', icon: 'icon.png' }]);
+  assert.deepEqual(normalizeMentionItems({ items: [] }), []);
   assert.deepEqual(normalizeMentionItems([{ title: 'One', content: 'x', description: 'desc', icon: 'icon.png' }]),
     [{ title: 'One', content: 'x', description: 'desc', icon: 'icon.png' }]);
+  assert.throws(() => normalizeMentionItems({ items: 'bad' }), /50/);
+  assert.throws(() => normalizeMentionItems({}), /50/);
+  assert.throws(() => normalizeMentionItems({ items: [{ title: 'Missing' }] }), /uri or content/);
   assert.throws(() => normalizeMentionItems([{ title: 'Missing' }]), /uri or content/);
   assert.throws(() => normalizeMentionItems([{ title: 'One', uri: 'x', description: 1 }]), /description/);
   assert.throws(() => normalizeMentionItems([{ title: 'One', uri: 'x', icon: { fileIcon: '/tmp/x' } }]), /icon/);
   assert.throws(() => normalizeMentionItems(Array.from({ length: 51 }, (_, i) => ({ title: String(i), content: 'x' }))), /50/);
+  assert.throws(() => normalizeMentionItems({ items: Array.from({ length: 51 }, (_, i) => ({ title: String(i), content: 'x' })) }), /50/);
+});
+
+test('toolModuleName allows safe non-traversal dotted names and rejects traversal', () => {
+  assert.equal(toolModuleName('search-issues'), 'search-issues');
+  assert.equal(toolModuleName('search.v2'), 'search.v2');
+  assert.equal(toolModuleName('read_item.1'), 'read_item.1');
+  for (const bad of ['', '.', '..', '.hidden', 'trailing.', 'a..b', '../escape', 'a/b', 'a\\b']) {
+    assert.throws(() => toolModuleName(bad), /invalid tool name/);
+  }
 });
 
 test('confirmation approval is request-id scoped and cancellation rejects', async () => {

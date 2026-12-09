@@ -5,9 +5,20 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { AI, configureRuntime, handleHostResult } from './sdk.mjs';
 
-test('AI.Model includes the Raycast 2.11.1 model additions', () => {
+test('AI.Model includes the Raycast 2.15.1 model additions and remaps', () => {
+  assert.equal(Object.isFrozen(AI.Model), true);
+  assert.equal(Object.keys(AI.Model).length, 190);
   assert.equal(AI.Model['OpenAI_GPT-6.1_Terra'], 'openai-gpt-6.1-terra');
   assert.equal(AI.Model['Vercel_Kimi_K3.1_Pro'], 'gateway-moonshotai/kimi-k3.1-pro');
+  assert.equal(AI.Model['OpenAI_GPT-6.2_Astra'], 'openai-gpt-6.2-astra');
+  assert.equal(AI.Model['OpenAI_GPT-6.2_Sol'], 'openai-gpt-6.2-sol');
+  assert.equal(AI.Model['Anthropic_Claude_Fable_5.2'], 'anthropic-claude-fable-5-2');
+  assert.equal(AI.Model['Vercel_Muse_Ember'], 'gateway-meta/muse-ember');
+  assert.equal(AI.Model['Google_Gemini_4_Carbon'], 'google-gemini-4-carbon');
+  assert.equal(AI.Model['Google_Gemini_4_Hydrogen'], 'google-gemini-4-hydrogen');
+  assert.equal(AI.Model['Google_Gemini_4_Neon'], 'google-gemini-4-neon');
+  assert.equal(AI.Model['Vercel_Inkling_2_Small'], 'gateway-thinkingmachines/inkling-2-small');
+  assert.equal(AI.Model['Vercel_Inkling_Small'], 'gateway-thinkingmachines/inkling');
 });
 
 test('AI modelProvider discovers models and streams extension completions', async () => {
@@ -82,6 +93,29 @@ test('AI rejects malformed extension model registrations', async () => {
     configureRuntime({ root, manifest: { name: 'fixture', ai: { modelProvider: 'invalid' } },
       command: { name: 'test', mode: 'view' }, send: () => {} });
     await assert.rejects(AI.refreshModels(), /invalid model/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('AI modelProvider accepts dotted entrypoint names and ignores traversal names', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'xcast-ai-dotted-'));
+  await mkdir(join(root, 'dist'));
+  await writeFile(join(root, 'dist', 'models.v2.js'), `
+    export function getModels() { return [{ id: 'dotted', title: 'Dotted' }]; }
+    export function streamCompletion() { return (async function* () { yield 'ok'; })(); }
+  `);
+  const hostCalls = [];
+  try {
+    configureRuntime({ root, manifest: { name: 'fixture', ai: { modelProvider: 'models.v2' } },
+      command: { name: 'test', mode: 'view' }, send: () => {} });
+    assert.equal(await AI.ask('hi', { model: { id: 'dotted' } }), 'ok');
+
+    configureRuntime({ root, manifest: { name: 'fixture', ai: { modelProvider: '../escape' } },
+      command: { name: 'test', mode: 'view' },
+      send: message => { hostCalls.push(message); queueMicrotask(() => handleHostResult({ type: 'host_result', call_id: message.call_id, ok: true, value: null })); } });
+    await AI.refreshModels();
+    assert.equal(hostCalls[0].method, 'ai_refresh_models');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

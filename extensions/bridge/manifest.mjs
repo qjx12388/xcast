@@ -5,8 +5,16 @@ const MODES = new Set(['view', 'no-view', 'menu-bar']);
 const PLATFORMS = new Set(['macOS', 'Windows']);
 const PREFERENCE_TYPES = new Set(['appPicker', 'checkbox', 'dropdown', 'password', 'textfield', 'file', 'directory']);
 const ARGUMENT_TYPES = new Set(['text', 'password', 'dropdown']);
-const TOOL_FUNCTIONALITIES = new Set(['AI mention search']);
-const ENTRY_NAME = /^[a-zA-Z0-9_-]+$/;
+const TOOL_FUNCTIONALITIES = new Set(['AI mention search', 'AI tool']);
+const SAFE_ENTRY_NAME = /^[a-zA-Z0-9_-](?:[a-zA-Z0-9_.-]*[a-zA-Z0-9_-])?$/;
+
+export function isSafeEntryName(value) {
+  return typeof value === 'string'
+    && value.length > 0
+    && value.length <= 255
+    && !value.includes('..')
+    && SAFE_ENTRY_NAME.test(value);
+}
 
 // Raycast accepts a single interval token for background commands. Keep the
 // parsed value alongside the original string so the host scheduler does not
@@ -36,7 +44,7 @@ function optionalString(object, key) {
 
 function optionalEntrypoint(object, key) {
   if (object[key] === undefined) return {};
-  if (typeof object[key] !== 'string' || !ENTRY_NAME.test(object[key])) {
+  if (!isSafeEntryName(object[key])) {
     throw new TypeError(`${key} must be a valid entrypoint name`);
   }
   return { [key]: object[key] };
@@ -63,7 +71,7 @@ function validatePreferenceItem(item, key) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) {
     throw new TypeError(`${key} items must be objects`);
   }
-  if (typeof item.name !== 'string' || !ENTRY_NAME.test(item.name)) {
+  if (!isSafeEntryName(item.name)) {
     throw new TypeError(`${key} item name must be a valid entrypoint name`);
   }
   if (typeof item.type !== 'string' || !PREFERENCE_TYPES.has(item.type)) {
@@ -106,7 +114,7 @@ function validateArgumentItem(item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) {
     throw new TypeError('arguments items must be objects');
   }
-  if (typeof item.name !== 'string' || !ENTRY_NAME.test(item.name)) {
+  if (!isSafeEntryName(item.name)) {
     throw new TypeError('argument name must be a valid entrypoint name');
   }
   if (typeof item.type !== 'string' || !ARGUMENT_TYPES.has(item.type)) {
@@ -146,8 +154,7 @@ function copyPreferenceList(object, key) {
 function normalizeAI(value) {
   if (value === undefined) return undefined;
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('ai must be an object');
-  if (value.modelProvider !== undefined
-    && (typeof value.modelProvider !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(value.modelProvider))) {
+  if (value.modelProvider !== undefined && !isSafeEntryName(value.modelProvider)) {
     throw new TypeError('ai.modelProvider must be a valid entrypoint name');
   }
   return { ...value, ...(value.modelProvider ? { modelProvider: value.modelProvider } : {}) };
@@ -157,7 +164,7 @@ function normalizeCommand(command) {
   if (!command || typeof command !== 'object' || Array.isArray(command)) {
     throw new TypeError('command must be an object');
   }
-  if (typeof command.name !== 'string' || !ENTRY_NAME.test(command.name)) {
+  if (!isSafeEntryName(command.name)) {
     throw new Error('invalid command name');
   }
   for (const field of ['title', 'description']) {
@@ -191,35 +198,61 @@ function normalizeCommand(command) {
 function normalizeTools(value) {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new TypeError('tools must be an array');
-  return value.map(tool => {
-    if (!tool || typeof tool !== 'object' || Array.isArray(tool) || typeof tool.name !== 'string' || !ENTRY_NAME.test(tool.name)) {
+  const tools = value.map(tool => {
+    if (!tool || typeof tool !== 'object' || Array.isArray(tool) || !isSafeEntryName(tool.name)) {
       throw new TypeError('invalid tool declaration');
     }
     for (const field of ['title', 'description', 'icon']) {
       if (tool[field] !== undefined && typeof tool[field] !== 'string') throw new TypeError(`tool ${field} must be a string`);
     }
     if (tool.functionalities !== undefined && (!Array.isArray(tool.functionalities)
-      || tool.functionalities.some(value => typeof value !== 'string' || !TOOL_FUNCTIONALITIES.has(value)))) {
+      || tool.functionalities.some(item => typeof item !== 'string' || !TOOL_FUNCTIONALITIES.has(item)))) {
       throw new TypeError('tool functionalities contains an unsupported value');
     }
-    return { name: tool.name, title: typeof tool.title === 'string' ? tool.title : tool.name,
+    return {
+      name: tool.name,
+      title: typeof tool.title === 'string' ? tool.title : tool.name,
       ...(typeof tool.description === 'string' ? { description: tool.description } : {}),
       ...(typeof tool.icon === 'string' ? { icon: tool.icon } : {}),
-      ...(Array.isArray(tool.functionalities) ? { functionalities: [...tool.functionalities] } : {}) };
+      ...stringArray(tool, 'keywords'),
+      ...(Array.isArray(tool.functionalities) ? { functionalities: [...tool.functionalities] } : {}),
+      ...copyPreferenceList(tool, 'preferences'),
+    };
   });
+  if (new Set(tools.map(tool => tool.name)).size !== tools.length) {
+    throw new Error('duplicate tool name');
+  }
+  return tools;
+}
+
+function normalizeWidgets(value) {
+  if (!Array.isArray(value)) return undefined;
+  const widgets = [];
+  const seen = new Set();
+  for (const widget of value) {
+    if (!widget || typeof widget !== 'object' || Array.isArray(widget) || !isSafeEntryName(widget.name)) continue;
+    if (seen.has(widget.name)) continue;
+    seen.add(widget.name);
+    widgets.push({
+      name: widget.name,
+      title: typeof widget.title === 'string' ? widget.title : widget.name,
+      ...(typeof widget.description === 'string' ? { description: widget.description } : {}),
+      ...(typeof widget.icon === 'string' ? { icon: widget.icon } : {}),
+      ...(typeof widget.interval === 'string' ? { interval: widget.interval } : {}),
+    });
+  }
+  return widgets;
 }
 
 export async function readManifest(directory) {
   const root = resolve(directory);
   const data = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
-  if (!data.name || !Array.isArray(data.commands)) {
+  if (typeof data.name !== 'string' || !data.name) {
     throw new Error('extension requires name and commands array');
   }
-  const commands = data.commands.map(normalizeCommand);
-  if (new Set(commands.map((command) => command.name)).size !== commands.length) {
-    throw new Error('duplicate command name');
+  if (data.commands !== undefined && !Array.isArray(data.commands)) {
+    throw new Error('extension requires name and commands array');
   }
-  if (typeof data.name !== 'string' || !data.name) throw new TypeError('extension name must be a non-empty string');
   if (data.title !== undefined && typeof data.title !== 'string') throw new TypeError('extension title must be a string');
   if (data.access !== undefined && !['public', 'private'].includes(data.access)) {
     throw new TypeError('access must be public or private');
@@ -229,6 +262,20 @@ export async function readManifest(directory) {
       || typeof data.author.name !== 'string')) {
     throw new TypeError('author must be a string or an object with a name');
   }
+  const commands = (data.commands ?? []).map(normalizeCommand);
+  if (new Set(commands.map((command) => command.name)).size !== commands.length) {
+    throw new Error('duplicate command name');
+  }
+  const resourceProvider = optionalEntrypoint(data, 'resourceProvider');
+  const tools = data.tools === undefined ? undefined : normalizeTools(data.tools);
+  const ai = data.ai === undefined ? undefined : normalizeAI(data.ai);
+  const widgets = data.widgets === undefined ? undefined : normalizeWidgets(data.widgets);
+  const hasCapabilities = (Array.isArray(tools) && tools.length > 0)
+    || Boolean(resourceProvider.resourceProvider)
+    || Boolean(ai && Object.keys(ai).length > 0);
+  if (data.commands === undefined && !hasCapabilities) {
+    throw new Error('extension requires name and commands array');
+  }
   return { name: data.name, title: data.title ?? data.name,
     ...optionalString(data, 'description'), ...optionalString(data, 'icon'),
     author: typeof data.author === 'string' ? data.author : data.author?.name ?? '',
@@ -236,8 +283,9 @@ export async function readManifest(directory) {
     ...optionalString(data, 'license'), ...stringArray(data, 'external'),
     ...platformArray(data), ...stringArray(data, 'categories'),
     ...stringArray(data, 'contributors'), ...stringArray(data, 'pastContributors'),
-    ...stringArray(data, 'keywords'), ...optionalEntrypoint(data, 'resourceProvider'),
+    ...stringArray(data, 'keywords'), ...resourceProvider,
     ...copyPreferenceList(data, 'preferences'),
-    ...(data.tools === undefined ? {} : { tools: normalizeTools(data.tools) }),
-    ...(data.ai === undefined ? {} : { ai: normalizeAI(data.ai) }), commands };
+    ...(tools === undefined ? {} : { tools }),
+    ...(ai === undefined ? {} : { ai }),
+    ...(widgets === undefined ? {} : { widgets }), commands };
 }

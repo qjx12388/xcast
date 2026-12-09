@@ -80,7 +80,7 @@ export function missingRuntimeMembers(declaration, runtime) {
 
 async function main() {
   const args = process.argv.slice(2);
-  const declarationPath = args[0] ?? '/tmp/raycast-api-2.11.1.d.ts';
+  const declarationPath = args[0] ?? '/tmp/raycast-api-2.15.1.d.ts';
   const sourcePaths = args.slice(1).length ? args.slice(1) : ['extensions/bridge/sdk.mjs', 'extensions/bridge/utils.mjs'];
   const declaration = await readFile(declarationPath, 'utf8');
   const runtime = {};

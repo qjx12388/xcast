@@ -9,9 +9,24 @@ import { renderToStaticMarkup } from './node_modules/react-dom/server.node.js';
 import { create, act } from './node_modules/react-test-renderer/index.js';
 import { Model as AIModel } from './ai-models.mjs';
 import { configureHTTP } from './http.mjs';
+import { isSafeEntryName } from './manifest.mjs';
 import { configureSQL } from './sql.mjs';
 import { configureProcess } from './process.mjs';
 export { Color, Icon } from './constants.mjs';
+
+const KEY_MODIFIERS = new Set(['cmd', 'ctrl', 'opt', 'alt', 'shift', 'windows']);
+
+function normalizeShortcut(shortcut) {
+  if (!shortcut || typeof shortcut !== 'object') return undefined;
+  const platformShortcut = process.platform === 'win32'
+    ? (shortcut.Windows ?? shortcut.windows ?? shortcut.macOS ?? shortcut)
+    : (shortcut.macOS ?? shortcut.Windows ?? shortcut.windows ?? shortcut);
+  if (!platformShortcut || !Array.isArray(platformShortcut.modifiers) || typeof platformShortcut.key !== 'string') {
+    return undefined;
+  }
+  if (!platformShortcut.modifiers.every(value => KEY_MODIFIERS.has(value))) return undefined;
+  return { modifiers: [...platformShortcut.modifiers], key: platformShortcut.key };
+}
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,7 +59,7 @@ let extensionModelCacheKey;
 
 function modelProviderName() {
   const provider = current().manifest?.ai?.modelProvider;
-  return typeof provider === 'string' && /^[a-zA-Z0-9_-]+$/.test(provider) ? provider : undefined;
+  return isSafeEntryName(provider) ? provider : undefined;
 }
 
 async function modelProviderModule() {
@@ -700,7 +715,7 @@ export class Toast {
   async show() {
     const display = this.message ? `${this.title} — ${this.message}` : this.title;
     const action = value => value && typeof value.onAction === 'function'
-      ? { title: String(value.title ?? ''), shortcut: value.shortcut } : undefined;
+      ? { title: String(value.title ?? ''), shortcut: normalizeShortcut(value.shortcut) } : undefined;
     current().send({ type: 'toast', id: this.id, style: this.style, title: this.title,
       message: this.message, display,
       ...(action(this.primaryAction) && { primaryAction: action(this.primaryAction) }),
@@ -863,11 +878,33 @@ export async function popToRoot(options = {}) {
   if (options.clearSearchBar) await clearSearchBar();
 }
 
+function resolvePlatformDefault(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const keys = Object.keys(value);
+  if (keys.length === 0 || keys.every(key => key === 'macOS' || key === 'Windows')) {
+    const platformKey = process.platform === 'win32' ? 'Windows' : 'macOS';
+    return Object.prototype.hasOwnProperty.call(value, platformKey) ? value[platformKey] : undefined;
+  }
+  return value;
+}
+
+function entryPointPreferences() {
+  const ctx = current();
+  if (Array.isArray(ctx.command?.preferences)) return ctx.command.preferences;
+  if (ctx.entryPointType === 'tool' && Array.isArray(ctx.manifest?.tools)) {
+    const tool = ctx.manifest.tools.find(item => item?.name === ctx.command?.name);
+    if (Array.isArray(tool?.preferences)) return tool.preferences;
+  }
+  return [];
+}
+
 export function getPreferenceValues() {
-  const defaults = Object.fromEntries(
-    [...(current().manifest.preferences ?? []), ...(current().command.preferences ?? [])]
-      .filter(preference => typeof preference?.name === 'string' && preference.default !== undefined)
-      .map(preference => [preference.name, preference.default]));
+  const defaults = {};
+  for (const preference of [...(current().manifest?.preferences ?? []), ...entryPointPreferences()]) {
+    if (typeof preference?.name !== 'string' || preference.default === undefined) continue;
+    const resolved = resolvePlatformDefault(preference.default);
+    if (resolved !== undefined) defaults[preference.name] = resolved;
+  }
   const raw = current().preferences ?? process.env.XCAST_EXTENSION_PREFERENCES;
   if (raw === undefined || raw === '') return defaults;
   const preferences = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -896,7 +933,7 @@ export const preferences = new Proxy({}, {
 
 export const environment = Object.freeze({
   get raycastVersion() { return current().raycastVersion; },
-  get ownerOrAuthorName() { return current().manifest.author ?? ''; },
+  get ownerOrAuthorName() { return current().manifest.owner || current().manifest.author || ''; },
   get commandName() { return current().command.name; },
   get commandMode() { return current().command.mode; },
   get extensionName() { return current().manifest.name; },
@@ -1517,24 +1554,28 @@ export const OpenInBrowserAction = Action.OpenInBrowser;
 export const PasteAction = Action.Paste;
 export const ShowInFinderAction = Action.ShowInFinder;
 
+const commonShortcut = (macOS, Windows) => Object.freeze({
+  macOS: Object.freeze({ modifiers: Object.freeze(macOS.modifiers), key: macOS.key }),
+  Windows: Object.freeze({ modifiers: Object.freeze(Windows.modifiers), key: Windows.key }),
+});
 export const Keyboard = Object.freeze({ Shortcut: Object.freeze({ Common: Object.freeze({
-  Copy: { modifiers: ['cmd'], key: 'c' },
-  CopyDeeplink: { modifiers: ['cmd', 'shift'], key: 'c' },
-  CopyName: { modifiers: ['cmd', 'shift'], key: '.' },
-  CopyPath: { modifiers: ['cmd', 'opt'], key: 'c' },
-  Save: { modifiers: ['cmd'], key: 's' },
-  Duplicate: { modifiers: ['cmd'], key: 'd' },
-  Edit: { modifiers: ['cmd'], key: 'e' },
-  MoveDown: { modifiers: ['cmd', 'opt'], key: 'arrowDown' },
-  MoveUp: { modifiers: ['cmd', 'opt'], key: 'arrowUp' },
-  New: { modifiers: ['cmd'], key: 'n' },
-  Open: { modifiers: ['cmd'], key: 'o' },
-  OpenWith: { modifiers: ['cmd', 'shift'], key: 'o' },
-  Pin: { modifiers: ['cmd', 'shift'], key: 'p' },
-  Refresh: { modifiers: ['cmd'], key: 'r' },
-  Remove: { modifiers: ['ctrl'], key: 'x' },
-  RemoveAll: { modifiers: ['ctrl', 'shift'], key: 'x' },
-  ToggleQuickLook: { modifiers: ['cmd'], key: 'y' },
+  Copy: commonShortcut({ modifiers: ['cmd', 'shift'], key: 'c' }, { modifiers: ['ctrl', 'shift'], key: 'c' }),
+  CopyDeeplink: commonShortcut({ modifiers: ['cmd', 'shift'], key: 'c' }, { modifiers: ['ctrl', 'shift'], key: 'c' }),
+  CopyName: commonShortcut({ modifiers: ['cmd', 'opt'], key: 'c' }, { modifiers: ['ctrl', 'alt'], key: 'c' }),
+  CopyPath: commonShortcut({ modifiers: ['cmd', 'ctrl'], key: 'c' }, { modifiers: ['alt', 'shift'], key: 'c' }),
+  Save: commonShortcut({ modifiers: ['cmd'], key: 's' }, { modifiers: ['ctrl'], key: 's' }),
+  Duplicate: commonShortcut({ modifiers: ['cmd'], key: 'd' }, { modifiers: ['ctrl', 'shift'], key: 's' }),
+  Edit: commonShortcut({ modifiers: ['cmd'], key: 'e' }, { modifiers: ['ctrl'], key: 'e' }),
+  MoveDown: commonShortcut({ modifiers: ['cmd', 'opt'], key: 'arrowDown' }, { modifiers: ['ctrl', 'alt'], key: 'arrowDown' }),
+  MoveUp: commonShortcut({ modifiers: ['cmd', 'opt'], key: 'arrowUp' }, { modifiers: ['ctrl', 'alt'], key: 'arrowUp' }),
+  New: commonShortcut({ modifiers: ['cmd'], key: 'n' }, { modifiers: ['ctrl'], key: 'n' }),
+  Open: commonShortcut({ modifiers: ['cmd'], key: 'o' }, { modifiers: ['ctrl'], key: 'o' }),
+  OpenWith: commonShortcut({ modifiers: ['cmd', 'shift'], key: 'o' }, { modifiers: ['ctrl', 'shift'], key: 'o' }),
+  Pin: commonShortcut({ modifiers: ['cmd'], key: '.' }, { modifiers: ['ctrl'], key: '.' }),
+  Refresh: commonShortcut({ modifiers: ['cmd'], key: 'r' }, { modifiers: ['ctrl'], key: 'r' }),
+  Remove: commonShortcut({ modifiers: ['ctrl'], key: 'x' }, { modifiers: ['ctrl'], key: 'd' }),
+  RemoveAll: commonShortcut({ modifiers: ['ctrl', 'shift'], key: 'x' }, { modifiers: ['ctrl', 'alt'], key: 'd' }),
+  ToggleQuickLook: commonShortcut({ modifiers: ['cmd'], key: 'y' }, { modifiers: ['ctrl'], key: 'y' }),
 }) }) });
 
 const NavigationContext = React.createContext(null);
@@ -1890,17 +1931,14 @@ export class ViewSession {
     const register = (title, run, icon, shortcut, mask, fallback, tint, style, autoFocus) => {
       const id = String(++nextId);
       actions.set(id, run);
-      const platformShortcut = shortcut?.macOS ?? shortcut;
-      const validShortcut = platformShortcut && Array.isArray(platformShortcut.modifiers)
-        && typeof platformShortcut.key === 'string'
-        && platformShortcut.modifiers.every(value => ['cmd', 'ctrl', 'opt', 'alt', 'shift'].includes(value));
+      const validShortcut = normalizeShortcut(shortcut);
       return { id, title, ...(typeof icon === 'string' ? { icon } : {}),
         ...(style === Action.Style.Destructive ? { style: Action.Style.Destructive } : {}),
         ...(autoFocus === true ? { autoFocus: true } : {}),
         ...(mask ? { icon_mask: mask } : {}),
         ...(fallback ? { icon_fallback: fallback } : {}),
         ...(tint ? { icon_tint: tint } : {}),
-        ...(validShortcut ? { shortcut: { modifiers: platformShortcut.modifiers, key: platformShortcut.key } } : {}) };
+        ...(validShortcut ? { shortcut: validShortcut } : {}) };
     };
     const panelOverride = this.actionPanelOverrides.get(this.depth - 1);
     const viewActions = (actions, owner) => {
@@ -2168,11 +2206,8 @@ export class ViewSession {
             // Raycast derives an alternate shortcut from its parent.  Do not
             // serialize a shortcut supplied on the alternate itself.
             if (!alternate) {
-              const shortcut = props.shortcut?.macOS ?? props.shortcut;
-              if (shortcut && Array.isArray(shortcut.modifiers) && typeof shortcut.key === 'string'
-                && shortcut.modifiers.every(value => ['cmd', 'ctrl', 'opt', 'alt', 'shift'].includes(value))) {
-                item.shortcut = { modifiers: shortcut.modifiers, key: shortcut.key };
-              }
+              const shortcut = normalizeShortcut(props.shortcut);
+              if (shortcut) item.shortcut = shortcut;
             }
             if (typeof props.onAction === 'function') {
               const id = String(++nextId);
