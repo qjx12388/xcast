@@ -17934,6 +17934,7 @@ impl Launcher {
                         enabled: view["fields"][0]["value"].as_str() == Some("enabled"),
                         metric: view["fields"][1]["value"].as_str() != Some("imperial"),
                         flight_api_url: (!flight_raw.is_empty()).then_some(flight_raw),
+                        ..self.online_calc_settings.clone()
                     };
                     next.save_to(&xcast_core::calculator_online::OnlineCalculatorSettings::default_path())?;
                     self.online_calc_settings = next;
@@ -17960,11 +17961,13 @@ impl Launcher {
                     } else {
                         view["fields"][3]["value"].as_str().unwrap_or("").to_owned()
                     };
+                    let existing_dict_cfg =
+                        xcast_core::dictation::load_dictation_settings().unwrap_or_default();
                     let dict_cfg = xcast_core::dictation::DictationSettings {
                         style,
                         ai_cleanup,
                         history_enabled,
-                        audio_input_id: None,
+                        ..existing_dict_cfg
                     };
                     xcast_core::dictation::save_dictation_settings(&dict_cfg)?;
                     match action_id.as_str() {
