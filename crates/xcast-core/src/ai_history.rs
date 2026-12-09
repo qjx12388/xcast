@@ -59,6 +59,19 @@ pub struct ConversationSearchSource {
     pub messages: Vec<Message>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationSummary {
+    pub id: String,
+    pub title: String,
+    pub model: String,
+    pub message_count: usize,
+    pub pinned: bool,
+    pub archived: bool,
+    #[serde(default)]
+    pub unread: bool,
+    pub updated_at_unix: i64,
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Conversation {
     pub id: String,
@@ -81,6 +94,8 @@ pub struct Conversation {
     pub pinned: bool,
     #[serde(default)]
     pub archived: bool,
+    #[serde(default)]
+    pub unread: bool,
     #[serde(default)]
     pub deleted_at_unix: Option<i64>,
     #[serde(default)]
@@ -127,6 +142,24 @@ impl Conversation {
 
     pub fn is_trashed(&self) -> bool {
         self.deleted_at_unix.is_some()
+    }
+
+    pub fn summary(&self) -> ConversationSummary {
+        let model = if !self.auto_selected_model.is_empty() {
+            self.auto_selected_model.clone()
+        } else {
+            self.model.clone()
+        };
+        ConversationSummary {
+            id: self.id.clone(),
+            title: self.display_title(),
+            model,
+            message_count: self.messages.len(),
+            pinned: self.pinned,
+            archived: self.archived,
+            unread: self.unread,
+            updated_at_unix: self.updated_at_unix,
+        }
     }
 
     pub fn days_until_purge(&self, now_unix: i64) -> u64 {
@@ -560,6 +593,7 @@ impl History {
             role: "user".into(),
             content: prompt.into(),
         });
+        chat.unread = false;
         chat.updated_at_unix = unix_now();
         let request = chat.messages.clone();
         chat.messages.push(Message {
@@ -637,6 +671,7 @@ impl History {
             role: "user".into(),
             content: new_prompt.into(),
         });
+        chat.unread = false;
         chat.updated_at_unix = unix_now();
         let request = chat.messages.clone();
         chat.messages.push(Message {
@@ -703,6 +738,7 @@ impl History {
         let chat = self.get_mut(id)?;
         chat.deleted_at_unix = Some(now_unix);
         chat.pinned = false;
+        chat.unread = false;
         chat.updated_at_unix = now_unix;
         Ok(())
     }
@@ -754,6 +790,44 @@ impl History {
         chat.title = trimmed.to_owned();
         chat.updated_at_unix = unix_now();
         Ok(())
+    }
+
+    pub fn mark_unread(&mut self, id: &str) -> Result<()> {
+        let chat = self.get_mut(id)?;
+        anyhow::ensure!(
+            !chat.is_trashed(),
+            "Restore the conversation before marking unread"
+        );
+        chat.unread = true;
+        Ok(())
+    }
+
+    pub fn mark_read(&mut self, id: &str) -> Result<()> {
+        let chat = self.get_mut(id)?;
+        chat.unread = false;
+        Ok(())
+    }
+
+    pub fn set_unread(&mut self, id: &str, unread: bool) -> Result<()> {
+        if unread {
+            self.mark_unread(id)
+        } else {
+            self.mark_read(id)
+        }
+    }
+
+    pub fn unread_count(&self) -> usize {
+        self.conversations
+            .iter()
+            .filter(|chat| !chat.is_trashed() && !chat.archived && chat.unread)
+            .count()
+    }
+
+    pub fn summaries(&self, filter: ConversationFilter, query: &str) -> Vec<ConversationSummary> {
+        self.filtered(filter, query)
+            .into_iter()
+            .map(Conversation::summary)
+            .collect()
     }
 
     pub fn filtered(&self, filter: ConversationFilter, query: &str) -> Vec<&Conversation> {
@@ -1285,5 +1359,79 @@ mod tests {
         assert!(history.get(&pinned_id).is_ok());
         assert!(history.get(&trashed_id).is_err());
         assert_eq!(history.conversations.len(), MAX_CONVERSATIONS);
+    }
+
+    #[test]
+    fn unread_state_persists_across_restarts_and_respects_lifecycle() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("unread-history.json");
+        let key = crate::ai_key::Key::generate().unwrap();
+        let settings = crate::ai::Settings {
+            protocol: "openai".into(),
+            base_url: "http://127.0.0.1:9/v1".into(),
+            model: "gpt-4.1".into(),
+            api_key: String::new(),
+        };
+
+        let mut history = History::default();
+        history.set_key(key.clone());
+        let id1 = history.start_provider(&settings, false, vec![]).unwrap();
+        let id2 = history.start_provider(&settings, false, vec![]).unwrap();
+        history.send(&id1, "Background research prompt").unwrap();
+        history.append(&id1, "Completed background reply").unwrap();
+        let updated_before = history.get(&id1).unwrap().updated_at_unix;
+
+        assert!(!history.get(&id1).unwrap().unread);
+        assert_eq!(history.unread_count(), 0);
+
+        history.mark_unread(&id1).unwrap();
+        assert!(history.get(&id1).unwrap().unread);
+        assert_eq!(history.get(&id1).unwrap().updated_at_unix, updated_before);
+        assert_eq!(history.unread_count(), 1);
+
+        let summaries = history.summaries(ConversationFilter::Active, "");
+        let summary_1 = summaries.iter().find(|s| s.id == id1).unwrap();
+        assert!(summary_1.unread);
+        assert_eq!(summary_1.model, "gpt-4.1");
+        assert_eq!(summary_1.message_count, 2);
+
+        // Persist encrypted history and reload to simulate app restart.
+        history.save(&path).unwrap();
+        let mut reloaded = History::load_with(&path, Some(key)).unwrap();
+        assert!(reloaded.get(&id1).unwrap().unread);
+        assert!(!reloaded.get(&id2).unwrap().unread);
+        assert_eq!(reloaded.unread_count(), 1);
+
+        // Archiving removes from active unread count; marking read clears marker without changing timestamp.
+        reloaded.set_archived(&id1, true).unwrap();
+        assert_eq!(reloaded.unread_count(), 0);
+        reloaded.set_archived(&id1, false).unwrap();
+        assert_eq!(reloaded.unread_count(), 1);
+
+        reloaded.mark_read(&id1).unwrap();
+        assert!(!reloaded.get(&id1).unwrap().unread);
+        assert_eq!(reloaded.unread_count(), 0);
+
+        // Active follow-up send clears unread; soft-delete clears unread and blocks mark_unread.
+        reloaded.set_unread(&id1, true).unwrap();
+        assert!(reloaded.get(&id1).unwrap().unread);
+        reloaded.send(&id1, "Follow-up").unwrap();
+        assert!(!reloaded.get(&id1).unwrap().unread);
+
+        reloaded.mark_unread(&id2).unwrap();
+        reloaded.soft_delete(&id2, 1_700_000_000).unwrap();
+        assert!(!reloaded.get(&id2).unwrap().unread);
+        assert!(reloaded.mark_unread(&id2).is_err());
+
+        // Legacy serialized conversation without `unread` field defaults to `false`.
+        let legacy: Conversation = serde_json::from_value(json!({
+            "id": uuid::Uuid::new_v4().to_string(),
+            "team": uuid::Uuid::nil().to_string(),
+            "server": "http://127.0.0.1:9",
+            "messages": []
+        }))
+        .unwrap();
+        assert!(!legacy.unread);
+        assert!(!legacy.summary().unread);
     }
 }

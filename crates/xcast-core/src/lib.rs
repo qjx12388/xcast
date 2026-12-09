@@ -5,10 +5,13 @@ mod calculator_colors;
 pub mod rayconfig;
 pub use date_formats::SnippetClock;
 pub mod emoji_symbols;
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(feature = "ai")]
 pub mod ai;
@@ -241,6 +244,13 @@ impl Store {
              );
              CREATE TABLE IF NOT EXISTS quicklink_metadata (
                id TEXT PRIMARY KEY REFERENCES entries(id), icon TEXT, application TEXT
+             );
+             CREATE TABLE IF NOT EXISTS menu_bar_frecency (
+               bundle_id TEXT NOT NULL,
+               menu_path TEXT NOT NULL,
+               use_count INTEGER NOT NULL DEFAULT 0,
+               last_used_at INTEGER NOT NULL DEFAULT 0,
+               PRIMARY KEY (bundle_id, menu_path)
              );",
         )?;
         let has_version = db
@@ -883,6 +893,385 @@ impl Store {
         Ok(index.search(query, limit, &self.launcher_usage()?, &self.launcher_preferences()?))
     }
 
+    pub fn record_menu_bar_usage(&self, bundle_id: &str, menu_path: &str) -> Result<()> {
+        let bundle_id = bundle_id.trim();
+        let menu_path = menu_path.trim();
+        ensure!(
+            !bundle_id.is_empty()
+                && bundle_id.len() <= 512
+                && !bundle_id.chars().any(char::is_control),
+            "Invalid application bundle ID"
+        );
+        ensure!(
+            !menu_path.is_empty()
+                && menu_path.len() <= 2048
+                && !menu_path.chars().any(char::is_control),
+            "Invalid menu path"
+        );
+        self.db.execute(
+            "INSERT INTO menu_bar_frecency (bundle_id, menu_path, use_count, last_used_at)
+             VALUES (?1, ?2, 1, unixepoch())
+             ON CONFLICT(bundle_id, menu_path) DO UPDATE SET
+               use_count = use_count + 1,
+               last_used_at = unixepoch()",
+            params![bundle_id, menu_path],
+        )?;
+        Ok(())
+    }
+
+    pub fn menu_bar_frecency_scores(&self, bundle_id: &str) -> Result<HashMap<String, f64>> {
+        let now_unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        self.menu_bar_frecency_scores_at(bundle_id, now_unix)
+    }
+
+    pub fn menu_bar_frecency_scores_at(
+        &self,
+        bundle_id: &str,
+        now_unix: i64,
+    ) -> Result<HashMap<String, f64>> {
+        let bundle_id = bundle_id.trim();
+        if bundle_id.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut stmt = self.db.prepare(
+            "SELECT menu_path, use_count, last_used_at
+             FROM menu_bar_frecency
+             WHERE bundle_id = ?1",
+        )?;
+        let rows = stmt.query_map([bundle_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?;
+        let mut scores = HashMap::new();
+        for row in rows {
+            let (menu_path, use_count, last_used_at) = row?;
+            scores.insert(
+                menu_path,
+                compute_menu_bar_frecency_score(use_count, last_used_at, now_unix),
+            );
+        }
+        Ok(scores)
+    }
+
+    pub fn reset_menu_bar_usage(&self, bundle_id: &str, menu_path: Option<&str>) -> Result<()> {
+        let bundle_id = bundle_id.trim();
+        if bundle_id.is_empty() {
+            return Ok(());
+        }
+        if let Some(menu_path) = menu_path {
+            let menu_path = menu_path.trim();
+            if menu_path.is_empty() {
+                return Ok(());
+            }
+            self.db.execute(
+                "DELETE FROM menu_bar_frecency WHERE bundle_id = ?1 AND menu_path = ?2",
+                params![bundle_id, menu_path],
+            )?;
+        } else {
+            self.db.execute(
+                "DELETE FROM menu_bar_frecency WHERE bundle_id = ?1",
+                [bundle_id],
+            )?;
+        }
+        Ok(())
+    }
+
+}
+
+const MENU_BAR_FRECENCY_HALF_LIFE_SECS: f64 = 7.0 * 86_400.0;
+const MAX_GENERAL_SETTINGS_BYTES: u64 = 32 * 1024;
+
+/// Computes a frequency + exponential recency-decay score (7-day half-life) for a
+/// menu bar item. Returns a finite non-negative score.
+pub fn compute_menu_bar_frecency_score(use_count: i64, last_used_at: i64, now_unix: i64) -> f64 {
+    if use_count <= 0 {
+        return 0.0;
+    }
+    let age_secs = now_unix.saturating_sub(last_used_at).max(0) as f64;
+    let decay = 0.5_f64.powf(age_secs / MENU_BAR_FRECENCY_HALF_LIFE_SECS);
+    let score = (use_count as f64) * decay;
+    if score.is_finite() && score > 0.0 {
+        score
+    } else {
+        0.0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegionDefaults {
+    /// Whether numeric dates like `03/04/2026` default to day-first (`DD/MM/YYYY`).
+    pub day_first: bool,
+    /// Whether units default to metric (`km`, `°C`) rather than imperial (`mi`, `°F`).
+    pub metric: bool,
+    /// Default ISO 4217 currency hint (e.g. `"USD"`, `"GBP"`, `"CNY"`, `"JPY"`, `"EUR"`).
+    pub currency: &'static str,
+}
+
+impl Default for RegionDefaults {
+    fn default() -> Self {
+        Self {
+            day_first: false,
+            metric: true,
+            currency: "USD",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegionOption {
+    pub code: &'static str,
+    pub name: &'static str,
+    pub defaults: RegionDefaults,
+}
+
+pub const SUPPORTED_REGIONS: &[RegionOption] = &[
+    RegionOption {
+        code: "US",
+        name: "United States",
+        defaults: RegionDefaults { day_first: false, metric: false, currency: "USD" },
+    },
+    RegionOption {
+        code: "GB",
+        name: "United Kingdom",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "GBP" },
+    },
+    RegionOption {
+        code: "CN",
+        name: "China",
+        defaults: RegionDefaults { day_first: false, metric: true, currency: "CNY" },
+    },
+    RegionOption {
+        code: "TW",
+        name: "Taiwan",
+        defaults: RegionDefaults { day_first: false, metric: true, currency: "TWD" },
+    },
+    RegionOption {
+        code: "HK",
+        name: "Hong Kong",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "HKD" },
+    },
+    RegionOption {
+        code: "JP",
+        name: "Japan",
+        defaults: RegionDefaults { day_first: false, metric: true, currency: "JPY" },
+    },
+    RegionOption {
+        code: "KR",
+        name: "South Korea",
+        defaults: RegionDefaults { day_first: false, metric: true, currency: "KRW" },
+    },
+    RegionOption {
+        code: "DE",
+        name: "Germany",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "EUR" },
+    },
+    RegionOption {
+        code: "FR",
+        name: "France",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "EUR" },
+    },
+    RegionOption {
+        code: "ES",
+        name: "Spain",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "EUR" },
+    },
+    RegionOption {
+        code: "IT",
+        name: "Italy",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "EUR" },
+    },
+    RegionOption {
+        code: "NL",
+        name: "Netherlands",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "EUR" },
+    },
+    RegionOption {
+        code: "PT",
+        name: "Portugal",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "EUR" },
+    },
+    RegionOption {
+        code: "CH",
+        name: "Switzerland",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "CHF" },
+    },
+    RegionOption {
+        code: "SE",
+        name: "Sweden",
+        defaults: RegionDefaults { day_first: false, metric: true, currency: "SEK" },
+    },
+    RegionOption {
+        code: "CA",
+        name: "Canada",
+        defaults: RegionDefaults { day_first: false, metric: true, currency: "CAD" },
+    },
+    RegionOption {
+        code: "AU",
+        name: "Australia",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "AUD" },
+    },
+    RegionOption {
+        code: "NZ",
+        name: "New Zealand",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "NZD" },
+    },
+    RegionOption {
+        code: "SG",
+        name: "Singapore",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "SGD" },
+    },
+    RegionOption {
+        code: "IN",
+        name: "India",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "INR" },
+    },
+    RegionOption {
+        code: "BR",
+        name: "Brazil",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "BRL" },
+    },
+    RegionOption {
+        code: "MX",
+        name: "Mexico",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "MXN" },
+    },
+    RegionOption {
+        code: "RU",
+        name: "Russia",
+        defaults: RegionDefaults { day_first: true, metric: true, currency: "RUB" },
+    },
+];
+
+/// Normalizes an ISO 3166-1 alpha-2 region code (e.g. `"us"`, `"GB"`, `"uk"`) or
+/// BCP-47 / POSIX locale tag (e.g. `"en-GB"`, `"zh_Hans_CN"`, `"en_US.UTF-8"`)
+/// into an uppercase 2-letter region code. Returns `None` for empty/`"system"`/`"auto"`
+/// or invalid inputs.
+pub fn normalize_region_code(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().any(char::is_control)
+        || trimmed.eq_ignore_ascii_case("system")
+        || trimmed.eq_ignore_ascii_case("auto")
+    {
+        return None;
+    }
+    let without_suffix = trimmed.split(['.', '@']).next().unwrap_or("");
+    let parts: Vec<&str> = without_suffix.split(['-', '_']).collect();
+    let candidate = match parts.as_slice() {
+        [code] if code.len() == 2 && code.bytes().all(|b| b.is_ascii_alphabetic()) => *code,
+        [lang, code]
+            if (2..=3).contains(&lang.len())
+                && lang.bytes().all(|b| b.is_ascii_alphabetic())
+                && code.len() == 2
+                && code.bytes().all(|b| b.is_ascii_alphabetic()) =>
+        {
+            *code
+        }
+        [lang, script, code]
+            if (2..=3).contains(&lang.len())
+                && lang.bytes().all(|b| b.is_ascii_alphabetic())
+                && script.len() == 4
+                && script.bytes().all(|b| b.is_ascii_alphabetic())
+                && code.len() == 2
+                && code.bytes().all(|b| b.is_ascii_alphabetic()) =>
+        {
+            *code
+        }
+        _ => return None,
+    };
+    let upper = candidate.to_ascii_uppercase();
+    if upper == "UK" {
+        Some("GB".to_owned())
+    } else {
+        Some(upper)
+    }
+}
+
+/// Maps an optional region code or locale tag to regional defaults (`day_first`,
+/// `metric`, and ISO 4217 `currency` hint). Unknown or `None` regions safely fall
+/// back to XCast's default (`day_first: false`, `metric: true`, `currency: "USD"`).
+pub fn region_defaults(region: Option<&str>) -> RegionDefaults {
+    let Some(code) = region.and_then(normalize_region_code) else {
+        return RegionDefaults::default();
+    };
+    if let Some(found) = SUPPORTED_REGIONS.iter().find(|opt| opt.code == code) {
+        return found.defaults;
+    }
+    match code.as_str() {
+        "AT" | "BE" | "CY" | "EE" | "FI" | "GR" | "HR" | "IE" | "LT" | "LU" | "LV" | "MT"
+        | "SI" | "SK" => RegionDefaults {
+            day_first: true,
+            metric: true,
+            currency: "EUR",
+        },
+        "NO" => RegionDefaults { day_first: true, metric: true, currency: "NOK" },
+        "DK" => RegionDefaults { day_first: true, metric: true, currency: "DKK" },
+        "PL" => RegionDefaults { day_first: true, metric: true, currency: "PLN" },
+        "AE" => RegionDefaults { day_first: true, metric: true, currency: "AED" },
+        "SA" => RegionDefaults { day_first: true, metric: true, currency: "SAR" },
+        "ZA" => RegionDefaults { day_first: false, metric: true, currency: "ZAR" },
+        "LR" => RegionDefaults { day_first: true, metric: false, currency: "LRD" },
+        "MM" => RegionDefaults { day_first: true, metric: false, currency: "MMK" },
+        _ => RegionDefaults::default(),
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GeneralSettings {
+    /// Optional ISO 3166-1 alpha-2 region override (e.g. `"US"`, `"GB"`, `"CN"`, `"JP"`, `"DE"`).
+    /// `None` defers to system defaults.
+    pub region: Option<String>,
+}
+
+impl GeneralSettings {
+    pub fn default_path() -> PathBuf {
+        default_db_path().with_file_name("general-settings.json")
+    }
+
+    pub fn load_from(path: &Path) -> Result<Self> {
+        if !path.exists() {
+            return Ok(Self::default());
+        }
+        let file = std::fs::File::open(path)?;
+        let mut bytes = Vec::new();
+        file.take(MAX_GENERAL_SETTINGS_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        ensure!(
+            bytes.len() as u64 <= MAX_GENERAL_SETTINGS_BYTES,
+            "General settings config exceeds 32 KiB"
+        );
+        let mut settings: Self = serde_json::from_slice(&bytes)?;
+        settings.region = settings.region.as_deref().and_then(normalize_region_code);
+        Ok(settings)
+    }
+
+    pub fn save_to(&self, path: &Path) -> Result<()> {
+        let normalized_region = match self.region.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(raw) if raw.eq_ignore_ascii_case("system") || raw.eq_ignore_ascii_case("auto") => {
+                None
+            }
+            Some(raw) => Some(
+                normalize_region_code(raw)
+                    .with_context(|| format!("Invalid region code: {raw}"))?,
+            ),
+        };
+        let normalized = Self {
+            region: normalized_region,
+        };
+        crate::focus::write_json_atomic(path, &normalized)
+    }
+
+    pub fn region_defaults(&self) -> RegionDefaults {
+        region_defaults(self.region.as_deref())
+    }
 }
 
 pub fn note_preview(body: &str) -> String {
@@ -1486,5 +1875,163 @@ mod tests {
         assert!(store.check_sync_binding("account-v1:second").is_ok());
         store.bind_sync("account-v1:second").unwrap();
         assert_eq!(store.list().unwrap(), vec![entry]);
+    }
+
+    #[test]
+    fn menu_bar_frecency_records_decays_migrates_and_resets_per_app_and_item() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy-menu.sqlite");
+        // Simulate an existing legacy database created before `menu_bar_frecency` existed.
+        {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute_batch(
+                "CREATE TABLE entries (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', target TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch()));",
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        assert!(store.record_menu_bar_usage("", "File > Save").is_err());
+        assert!(store.record_menu_bar_usage("com.apple.Safari", "").is_err());
+        assert!(store.record_menu_bar_usage("com.apple.Safari", "File\nSave").is_err());
+
+        store
+            .record_menu_bar_usage("com.apple.Safari", "File > New Tab")
+            .unwrap();
+        store
+            .record_menu_bar_usage("com.apple.Safari", "File > New Tab")
+            .unwrap();
+        store
+            .record_menu_bar_usage("com.apple.Safari", "View > Reload Page")
+            .unwrap();
+        store
+            .record_menu_bar_usage("com.apple.Finder", "File > New Finder Window")
+            .unwrap();
+
+        let safari_scores = store.menu_bar_frecency_scores("com.apple.Safari").unwrap();
+        assert_eq!(safari_scores.len(), 2);
+        assert!(safari_scores["File > New Tab"] > safari_scores["View > Reload Page"]);
+
+        // Reopen database idempotently and verify persistence + deterministic recency decay.
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        let now = 1_750_000_000i64;
+        store
+            .db
+            .execute(
+                "UPDATE menu_bar_frecency SET use_count = 4, last_used_at = ?1 WHERE bundle_id = 'com.apple.Safari' AND menu_path = 'File > New Tab'",
+                [now - 14 * 86_400],
+            )
+            .unwrap();
+        store
+            .db
+            .execute(
+                "UPDATE menu_bar_frecency SET use_count = 2, last_used_at = ?1 WHERE bundle_id = 'com.apple.Safari' AND menu_path = 'View > Reload Page'",
+                [now],
+            )
+            .unwrap();
+        let decayed = store
+            .menu_bar_frecency_scores_at("com.apple.Safari", now)
+            .unwrap();
+        // 4 uses * 0.5^(14/7) = 1.0 vs 2 uses * 1.0 = 2.0 (recent item overtakes stale item).
+        assert!((decayed["File > New Tab"] - 1.0).abs() < 1e-9);
+        assert!((decayed["View > Reload Page"] - 2.0).abs() < 1e-9);
+        assert!(decayed["View > Reload Page"] > decayed["File > New Tab"]);
+
+        // Single-item reset keeps sibling items and other apps intact.
+        store
+            .reset_menu_bar_usage("com.apple.Safari", Some("File > New Tab"))
+            .unwrap();
+        let after_item_reset = store.menu_bar_frecency_scores("com.apple.Safari").unwrap();
+        assert_eq!(after_item_reset.len(), 1);
+        assert!(after_item_reset.contains_key("View > Reload Page"));
+        assert_eq!(
+            store.menu_bar_frecency_scores("com.apple.Finder").unwrap().len(),
+            1
+        );
+
+        // App-wide reset clears remaining Safari items without affecting Finder.
+        store
+            .reset_menu_bar_usage("com.apple.Safari", None)
+            .unwrap();
+        assert!(store
+            .menu_bar_frecency_scores("com.apple.Safari")
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            store.menu_bar_frecency_scores("com.apple.Finder").unwrap().len(),
+            1
+        );
+        // Menu bar usage is local-only and never enters sync_items.
+        let sync_rows: i64 = store
+            .db
+            .query_row("SELECT count(*) FROM sync_items", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(sync_rows, 0);
+    }
+
+    #[test]
+    fn region_settings_normalize_map_defaults_and_persist_backcompat() {
+        assert_eq!(normalize_region_code("us").as_deref(), Some("US"));
+        assert_eq!(normalize_region_code("UK").as_deref(), Some("GB"));
+        assert_eq!(normalize_region_code("en_GB.UTF-8").as_deref(), Some("GB"));
+        assert_eq!(normalize_region_code("zh_Hans_CN").as_deref(), Some("CN"));
+        assert_eq!(normalize_region_code("system"), None);
+        assert_eq!(normalize_region_code("auto"), None);
+        assert_eq!(normalize_region_code("invalid-123"), None);
+
+        assert_eq!(
+            region_defaults(Some("US")),
+            RegionDefaults { day_first: false, metric: false, currency: "USD" }
+        );
+        assert_eq!(
+            region_defaults(Some("GB")),
+            RegionDefaults { day_first: true, metric: true, currency: "GBP" }
+        );
+        assert_eq!(
+            region_defaults(Some("CN")),
+            RegionDefaults { day_first: false, metric: true, currency: "CNY" }
+        );
+        assert_eq!(
+            region_defaults(Some("JP")),
+            RegionDefaults { day_first: false, metric: true, currency: "JPY" }
+        );
+        assert_eq!(
+            region_defaults(Some("DE")),
+            RegionDefaults { day_first: true, metric: true, currency: "EUR" }
+        );
+        assert_eq!(region_defaults(None), RegionDefaults::default());
+        assert_eq!(region_defaults(Some("ZZ")), RegionDefaults::default());
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("general-settings.json");
+        assert_eq!(GeneralSettings::load_from(&path).unwrap(), GeneralSettings::default());
+
+        // Existing config with unknown keys and missing `region` loads cleanly.
+        std::fs::write(&path, br#"{"future_field": true}"#).unwrap();
+        let compat = GeneralSettings::load_from(&path).unwrap();
+        assert_eq!(compat.region, None);
+        assert_eq!(compat.region_defaults(), RegionDefaults::default());
+
+        // Saving invalid region fails cleanly without corrupting file.
+        let invalid = GeneralSettings {
+            region: Some("not-a-region".into()),
+        };
+        assert!(invalid.save_to(&path).is_err());
+
+        // Saving lowercase/locale region normalizes and round-trips with 0o600 permissions.
+        let gb = GeneralSettings {
+            region: Some("en-gb".into()),
+        };
+        gb.save_to(&path).unwrap();
+        let loaded = GeneralSettings::load_from(&path).unwrap();
+        assert_eq!(loaded.region.as_deref(), Some("GB"));
+        assert_eq!(loaded.region_defaults(), region_defaults(Some("GB")));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
     }
 }

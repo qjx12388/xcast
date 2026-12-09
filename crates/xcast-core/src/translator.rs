@@ -133,17 +133,315 @@ fn is_han(ch: char) -> bool {
     )
 }
 
-fn is_kana_or_hangul(ch: char) -> bool {
+fn is_kana(ch: char) -> bool {
     matches!(
         ch,
         '\u{3040}'..='\u{309F}'
             | '\u{30A0}'..='\u{30FF}'
             | '\u{31F0}'..='\u{31FF}'
             | '\u{FF66}'..='\u{FF9F}'
-            | '\u{AC00}'..='\u{D7AF}'
-            | '\u{1100}'..='\u{11FF}'
-            | '\u{3130}'..='\u{318F}'
     )
+}
+
+fn is_hangul(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{AC00}'..='\u{D7AF}' | '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}'
+    )
+}
+
+fn is_kana_or_hangul(ch: char) -> bool {
+    is_kana(ch) || is_hangul(ch)
+}
+
+fn is_cyrillic(ch: char) -> bool {
+    matches!(ch, '\u{0400}'..='\u{04FF}' | '\u{0500}'..='\u{052F}')
+}
+
+fn is_non_russian_cyrillic(ch: char) -> bool {
+    matches!(
+        ch,
+        'і' | 'ї' | 'є' | 'ґ' | 'ј' | 'љ' | 'њ' | 'ћ' | 'ђ' | 'џ'
+            | 'І' | 'Ї' | 'Є' | 'Ґ' | 'Ј' | 'Љ' | 'Њ' | 'Ћ' | 'Ђ' | 'Џ'
+    )
+}
+
+fn is_arabic(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' | '\u{08A0}'..='\u{08FF}'
+    )
+}
+
+fn is_non_arabic_persian_urdu(ch: char) -> bool {
+    matches!(ch, 'پ' | 'چ' | 'ژ' | 'گ' | 'ٹ' | 'ڈ' | 'ڑ' | 'ے')
+}
+
+fn is_latin(ch: char) -> bool {
+    matches!(
+        ch,
+        'A'..='Z' | 'a'..='z' | '\u{00C0}'..='\u{024F}' | '\u{1E00}'..='\u{1EFF}'
+    )
+}
+
+fn is_traditional_han_hint(ch: char) -> bool {
+    matches!(
+        ch,
+        '體' | '繁' | '這' | '個' | '們' | '來' | '時' | '會' | '說' | '為' | '學' | '國'
+            | '經' | '發' | '對' | '開' | '關' | '點' | '問' | '題' | '機' | '電' | '書'
+            | '車' | '東' | '長' | '見' | '氣' | '業' | '實' | '進' | '過' | '還' | '讓'
+            | '從' | '無' | '與' | '應' | '該' | '當' | '後' | '裡' | '邊' | '萬' | '億'
+            | '號' | '買' | '賣' | '錢' | '寫' | '讀' | '聽' | '語' | '話' | '請' | '謝'
+            | '錯' | '難' | '歡' | '樂' | '愛' | '網' | '頁' | '軟' | '檔' | '資' | '訊'
+    )
+}
+
+fn is_simplified_han_hint(ch: char) -> bool {
+    matches!(
+        ch,
+        '体' | '简' | '这' | '个' | '们' | '来' | '时' | '会' | '说' | '为' | '学' | '国'
+            | '经' | '发' | '对' | '开' | '关' | '点' | '问' | '题' | '机' | '电' | '书'
+            | '车' | '东' | '长' | '见' | '气' | '业' | '实' | '进' | '过' | '还' | '让'
+            | '从' | '无' | '与' | '应' | '该' | '当' | '后' | '里' | '边' | '万' | '亿'
+            | '号' | '买' | '卖' | '钱' | '写' | '读' | '听' | '语' | '话' | '请' | '谢'
+            | '错' | '难' | '欢' | '乐' | '爱' | '网' | '页' | '软' | '档' | '资' | '讯'
+    )
+}
+
+const EN_STOPWORDS: &[&str] = &[
+    "the", "and", "that", "this", "with", "from", "have", "they", "their", "there", "what",
+    "when", "where", "which", "would", "should", "could", "because", "about", "your", "you",
+    "are", "were", "been", "will", "not", "but", "for", "our", "out", "into", "very", "just",
+    "than", "then", "them", "these", "those", "here", "how", "who", "why", "can", "did", "does",
+    "is", "don't", "can't", "won't", "it's", "i'm", "we're", "they're", "hello", "thanks",
+    "thank", "please", "today", "tomorrow", "morning", "world", "good",
+];
+
+const ES_STOPWORDS: &[&str] = &[
+    "el", "los", "las", "unos", "unas", "pero", "también", "muy", "más", "puede", "puedo",
+    "tengo", "tiene", "tienen", "hola", "gracias", "buenos", "buenas", "días", "mañana", "hoy",
+    "aquí", "donde", "dónde", "cuándo", "qué", "quién", "cómo", "estás", "nosotros", "ustedes",
+    "ellos", "ellas", "estos", "estas", "después", "ahora", "siempre", "nunca", "muchas",
+    "mucho", "necesito", "quieres", "podemos", "hacer", "trabajo",
+];
+
+const FR_STOPWORDS: &[&str] = &[
+    "le", "les", "des", "une", "dans", "pour", "avec", "sur", "pas", "comme", "tout", "tous",
+    "toute", "toutes", "cette", "cet", "ces", "nous", "vous", "ils", "elles", "leur", "leurs",
+    "notre", "votre", "sont", "était", "être", "avoir", "faire", "peut", "peux", "veux", "très",
+    "aussi", "bonjour", "bonsoir", "merci", "salut", "aujourd'hui", "demain", "maintenant",
+    "toujours", "jamais", "ici", "où", "quand", "pourquoi", "quoi", "suis", "êtes", "sommes",
+    "c'est", "qu'il", "d'un", "n'est", "chez", "depuis", "pendant", "avant", "après", "allez",
+    "beaucoup", "aide",
+];
+
+const DE_STOPWORDS: &[&str] = &[
+    "der", "das", "ein", "eine", "einen", "einem", "einer", "und", "oder", "aber", "nicht",
+    "kein", "keine", "sind", "waren", "wird", "werden", "kann", "können", "muss", "müssen",
+    "soll", "haben", "hatte", "ich", "wir", "ihr", "sie", "mir", "mich", "uns", "euch", "mein",
+    "dein", "sein", "unser", "von", "für", "auf", "bei", "nach", "über", "unter", "vor",
+    "zwischen", "durch", "gegen", "ohne", "sehr", "auch", "noch", "schon", "immer", "jetzt",
+    "heute", "morgen", "hier", "dort", "wann", "warum", "wie", "wer", "hallo", "danke", "bitte",
+    "guten", "möchte", "würde", "dass", "wenn", "weil", "geht", "dir", "dich", "könnte", "wäre",
+];
+
+const PT_STOPWORDS: &[&str] = &[
+    "não", "você", "vocês", "obrigado", "obrigada", "olá", "também", "muito", "muita", "muitos",
+    "muitas", "mais", "estão", "estou", "estamos", "tenho", "temos", "posso", "pelo", "pela",
+    "pelos", "pelas", "das", "nas", "numa", "isso", "isto", "esse", "essa", "esses", "essas",
+    "hoje", "amanhã", "agora", "sempre", "nunca", "então", "bom", "boa", "noite", "tudo", "nós",
+    "eles", "elas", "seu", "sua", "seus", "suas", "foi", "foram", "são", "será", "fazer",
+    "depois", "ainda", "já", "até", "ajuda", "preciso", "tarde",
+];
+
+fn detect_latin_language(text: &str) -> Option<&'static str> {
+    let mut scores = [0u32; 5]; // [en, es, fr, de, pt]
+    let langs = ["en", "es", "fr", "de", "pt"];
+    let lists: [&[&str]; 5] = [
+        EN_STOPWORDS,
+        ES_STOPWORDS,
+        FR_STOPWORDS,
+        DE_STOPWORDS,
+        PT_STOPWORDS,
+    ];
+
+    let mut es_bonus = 0u32;
+    let mut fr_bonus = 0u32;
+    let mut de_bonus = 0u32;
+    let mut pt_bonus = 0u32;
+
+    for ch in text.chars() {
+        let lower = ch.to_lowercase().next().unwrap_or(ch);
+        match lower {
+            '¿' | '¡' | 'ñ' => es_bonus = (es_bonus + 3).min(9),
+            'ß' | 'ä' | 'ö' | 'ü' => de_bonus = (de_bonus + 3).min(9),
+            'ã' | 'õ' => pt_bonus = (pt_bonus + 3).min(9),
+            'œ' | 'æ' => fr_bonus = (fr_bonus + 3).min(9),
+            'è' | 'ù' | 'î' | 'ï' => fr_bonus = (fr_bonus + 2).min(9),
+            'ç' | 'â' | 'ê' | 'ô' => {
+                fr_bonus = (fr_bonus + 1).min(9);
+                pt_bonus = (pt_bonus + 1).min(9);
+            }
+            'é' | 'à' => {
+                fr_bonus = (fr_bonus + 1).min(9);
+                es_bonus = (es_bonus + 1).min(9);
+                pt_bonus = (pt_bonus + 1).min(9);
+            }
+            'á' | 'í' | 'ó' | 'ú' => {
+                es_bonus = (es_bonus + 1).min(9);
+                pt_bonus = (pt_bonus + 1).min(9);
+            }
+            _ => {}
+        }
+    }
+    scores[1] += es_bonus;
+    scores[2] += fr_bonus;
+    scores[3] += de_bonus;
+    scores[4] += pt_bonus;
+
+    for raw_token in text.split(|ch: char| !ch.is_alphabetic() && ch != '\'' && ch != '’') {
+        let cleaned = raw_token.trim_matches(['\'', '’']);
+        if cleaned.is_empty() {
+            continue;
+        }
+        let lower = cleaned.replace('’', "'").to_lowercase();
+        for (idx, list) in lists.iter().enumerate() {
+            if list.contains(&lower.as_str()) {
+                scores[idx] += 2;
+            }
+        }
+    }
+
+    let mut best_idx = 0usize;
+    let mut best_score = 0u32;
+    let mut second_score = 0u32;
+    for (idx, &score) in scores.iter().enumerate() {
+        if score > best_score {
+            second_score = best_score;
+            best_score = score;
+            best_idx = idx;
+        } else if score > second_score {
+            second_score = score;
+        }
+    }
+    if best_score >= 4 && best_score >= second_score.saturating_mul(2) {
+        Some(langs[best_idx])
+    } else {
+        None
+    }
+}
+
+/// Conservatively detects the language of `text` offline using Unicode script
+/// dominance and high-confidence Latin stopword/diacritic cues. Returns `None`
+/// for short, mixed, or ambiguous inputs to avoid false auto-flips.
+pub fn detect_language(text: &str) -> Option<&'static str> {
+    let mut kana = 0usize;
+    let mut hangul = 0usize;
+    let mut han = 0usize;
+    let mut cyrillic = 0usize;
+    let mut arabic = 0usize;
+    let mut latin = 0usize;
+    let mut other_alpha = 0usize;
+    let mut non_russian_cyrillic = false;
+    let mut non_arabic_script = false;
+    let mut trad_han = 0usize;
+    let mut simp_han = 0usize;
+
+    for ch in text.chars() {
+        if is_kana(ch) {
+            kana += 1;
+        } else if is_hangul(ch) {
+            hangul += 1;
+        } else if is_han(ch) {
+            han += 1;
+            if is_traditional_han_hint(ch) {
+                trad_han += 1;
+            } else if is_simplified_han_hint(ch) {
+                simp_han += 1;
+            }
+        } else if is_cyrillic(ch) {
+            cyrillic += 1;
+            if is_non_russian_cyrillic(ch) {
+                non_russian_cyrillic = true;
+            }
+        } else if is_arabic(ch) {
+            arabic += 1;
+            if is_non_arabic_persian_urdu(ch) {
+                non_arabic_script = true;
+            }
+        } else if is_latin(ch) {
+            latin += 1;
+        } else if ch.is_alphabetic() {
+            other_alpha += 1;
+        }
+    }
+
+    let total_letters = kana + hangul + han + cyrillic + arabic + latin + other_alpha;
+    if total_letters == 0 {
+        return None;
+    }
+    if (kana >= 2 || (kana >= 1 && han >= 1))
+        && hangul == 0
+        && (kana + han) * 10 >= total_letters * 6
+    {
+        return Some("ja");
+    }
+    if hangul >= 2 && hangul * 10 >= total_letters * 6 {
+        return Some("ko");
+    }
+    if cyrillic >= 2 && !non_russian_cyrillic && cyrillic * 10 >= total_letters * 7 {
+        return Some("ru");
+    }
+    if arabic >= 2 && !non_arabic_script && arabic * 10 >= total_letters * 7 {
+        return Some("ar");
+    }
+    if han >= 2 && kana == 0 && hangul == 0 && han * 10 >= total_letters * 7 {
+        return Some(if trad_han > simp_han {
+            "zh-TW"
+        } else {
+            "zh-CN"
+        });
+    }
+    if latin * 10 >= total_letters * 8 {
+        return detect_latin_language(text);
+    }
+    None
+}
+
+fn is_chinese_lang(id: &str) -> bool {
+    matches!(id, "zh-CN" | "zh-TW")
+}
+
+fn detected_matches_target(detected: &str, source_id: &str, target_id: &str) -> bool {
+    if is_chinese_lang(source_id) && is_chinese_lang(target_id) {
+        return false;
+    }
+    detected == target_id || (is_chinese_lang(detected) && is_chinese_lang(target_id))
+}
+
+fn choose_auto_flip_target(
+    source_id: &str,
+    target_id: &str,
+    previous_source_lang: Option<&str>,
+) -> Option<&'static str> {
+    if source_id != "auto" && source_id != target_id {
+        return find_translation_language(source_id).map(|lang| lang.id);
+    }
+    if let Some(prev_id) = previous_source_lang
+        .and_then(find_translation_language)
+        .map(|lang| lang.id)
+    {
+        if prev_id != "auto"
+            && prev_id != target_id
+            && !(is_chinese_lang(prev_id) && is_chinese_lang(target_id))
+        {
+            return Some(prev_id);
+        }
+    }
+    if target_id != "en" {
+        return Some("en");
+    }
+    None
 }
 
 pub fn detect_zh_en(text: &str) -> ZhEnDetection {
@@ -175,6 +473,23 @@ pub fn resolve_translation_pair(
     target_lang: &str,
     text: &str,
     chinese_target: &str,
+) -> Result<BidirectionalResolution> {
+    resolve_translation_pair_with_fallback(source_lang, target_lang, text, chinese_target, None)
+}
+
+/// Resolves the effective `(source_lang, target_lang)` pair for `text`.
+///
+/// - In `zh-en` bidirectional mode, preserves the offline Chinese/English auto-detection
+///   and mixed/unknown confirmation flow (`NeedsChoice`).
+/// - For fixed target languages, automatically flips the direction when `text` is clearly
+///   already written in `target_lang`, choosing either the explicit `source_lang`,
+///   `previous_source_lang` (when valid and distinct), or English (`"en"`).
+pub fn resolve_translation_pair_with_fallback(
+    source_lang: &str,
+    target_lang: &str,
+    text: &str,
+    chinese_target: &str,
+    previous_source_lang: Option<&str>,
 ) -> Result<BidirectionalResolution> {
     let trimmed = text.trim();
     ensure!(!trimmed.is_empty(), "Enter text to translate");
@@ -222,10 +537,24 @@ pub fn resolve_translation_pair(
         });
     }
     let (source, target) = validate_translation_request(source_lang, target_lang, text)?;
+    let zh_en_detected = detect_zh_en(trimmed);
+    if let Some(detected_lang) = detect_language(trimmed) {
+        if detected_matches_target(detected_lang, source.id, target.id) {
+            if let Some(flipped_target) =
+                choose_auto_flip_target(source.id, target.id, previous_source_lang)
+            {
+                return Ok(BidirectionalResolution::Resolved {
+                    source_lang: target.id.to_owned(),
+                    target_lang: flipped_target.to_owned(),
+                    detected: zh_en_detected,
+                });
+            }
+        }
+    }
     Ok(BidirectionalResolution::Resolved {
         source_lang: source.id.to_owned(),
         target_lang: target.id.to_owned(),
-        detected: detect_zh_en(trimmed),
+        detected: zh_en_detected,
     })
 }
 
@@ -1489,5 +1818,174 @@ mod tests {
             assert!(seg.text.len() <= TRANSLATE_SEGMENT_MAX_BYTES);
             assert!(seg.text.chars().count() <= TRANSLATE_SEGMENT_MAX_CHARS);
         }
+    }
+
+    #[test]
+    fn detect_language_identifies_scripts_and_latin_languages_conservatively() {
+        assert_eq!(detect_language("こんにちは、元気ですか？"), Some("ja"));
+        assert_eq!(detect_language("안녕하세요, 오늘 날씨가 좋네요."), Some("ko"));
+        assert_eq!(detect_language("Привет, как твои дела сегодня?"), Some("ru"));
+        assert_eq!(detect_language("مرحبا، كيف حالك اليوم؟"), Some("ar"));
+        assert_eq!(detect_language("今天天气很好，我们去散步吧"), Some("zh-CN"));
+        assert_eq!(detect_language("這個系統的軟體檔案資訊"), Some("zh-TW"));
+        assert_eq!(detect_language("Hello, how are you doing today?"), Some("en"));
+        assert_eq!(detect_language("Hola, ¿cómo estás hoy? Muchas gracias."), Some("es"));
+        assert_eq!(
+            detect_language("Bonjour, merci beaucoup pour votre aide!"),
+            Some("fr")
+        );
+        assert_eq!(
+            detect_language("Guten Morgen, wie geht es dir heute?"),
+            Some("de")
+        );
+        assert_eq!(
+            detect_language("Olá, tudo bem? Muito obrigado pela ajuda."),
+            Some("pt")
+        );
+        // Ambiguous / numeric / non-Russian Cyrillic inputs return None.
+        assert_eq!(detect_language("12345 !@#"), None);
+        assert_eq!(detect_language("Rust API"), None);
+        assert_eq!(detect_language("Привіт, як справи сьогодні?"), None);
+    }
+
+    #[test]
+    fn generalized_auto_flip_flips_fixed_target_while_preserving_zh_en_mode() {
+        // Fixed target matches input with auto source and no previous source -> flips to English.
+        assert_eq!(
+            resolve_translation_pair("auto", "ja", "こんにちは、元気ですか？", "zh-CN").unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "ja".to_owned(),
+                target_lang: "en".to_owned(),
+                detected: ZhEnDetection::Unknown,
+            }
+        );
+        assert_eq!(
+            resolve_translation_pair("auto", "ko", "안녕하세요, 오늘 날씨가 좋네요.", "zh-CN")
+                .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "ko".to_owned(),
+                target_lang: "en".to_owned(),
+                detected: ZhEnDetection::Unknown,
+            }
+        );
+        assert_eq!(
+            resolve_translation_pair("auto", "de", "Guten Morgen, wie geht es dir heute?", "zh-CN")
+                .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "de".to_owned(),
+                target_lang: "en".to_owned(),
+                detected: ZhEnDetection::English,
+            }
+        );
+
+        // With a previous source language, auto-flip prefers the user's previous source language.
+        assert_eq!(
+            resolve_translation_pair_with_fallback(
+                "auto",
+                "ja",
+                "こんにちは、元気ですか？",
+                "zh-CN",
+                Some("fr"),
+            )
+            .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "ja".to_owned(),
+                target_lang: "fr".to_owned(),
+                detected: ZhEnDetection::Unknown,
+            }
+        );
+        assert_eq!(
+            resolve_translation_pair_with_fallback(
+                "auto",
+                "en",
+                "Hello, how are you doing today?",
+                "zh-CN",
+                Some("de"),
+            )
+            .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "en".to_owned(),
+                target_lang: "de".to_owned(),
+                detected: ZhEnDetection::English,
+            }
+        );
+
+        // Explicit source language flips directly with fixed target.
+        assert_eq!(
+            resolve_translation_pair("fr", "en", "Hello, how are you doing today?", "zh-CN")
+                .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "en".to_owned(),
+                target_lang: "fr".to_owned(),
+                detected: ZhEnDetection::English,
+            }
+        );
+
+        // Auto -> English with no distinct previous source never flips to invalid en -> en.
+        assert_eq!(
+            resolve_translation_pair_with_fallback(
+                "auto",
+                "en",
+                "Hello, how are you doing today?",
+                "zh-CN",
+                None,
+            )
+            .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "auto".to_owned(),
+                target_lang: "en".to_owned(),
+                detected: ZhEnDetection::English,
+            }
+        );
+        assert_eq!(
+            resolve_translation_pair_with_fallback(
+                "auto",
+                "en",
+                "Hello, how are you doing today?",
+                "zh-CN",
+                Some("en"),
+            )
+            .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "auto".to_owned(),
+                target_lang: "en".to_owned(),
+                detected: ZhEnDetection::English,
+            }
+        );
+
+        // Explicit Simplified <-> Traditional Chinese conversion never auto-flips backwards.
+        assert_eq!(
+            resolve_translation_pair("zh-TW", "zh-CN", "這個系統的軟體檔案資訊", "zh-CN").unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "zh-TW".to_owned(),
+                target_lang: "zh-CN".to_owned(),
+                detected: ZhEnDetection::Chinese,
+            }
+        );
+
+        // Ambiguous short text never falsely flips.
+        assert_eq!(
+            resolve_translation_pair("auto", "de", "Rust API 2026", "zh-CN").unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "auto".to_owned(),
+                target_lang: "de".to_owned(),
+                detected: ZhEnDetection::English,
+            }
+        );
+
+        // Existing zh-en mixed-text confirmation behavior remains strictly preserved.
+        assert_eq!(
+            resolve_translation_pair_with_fallback(
+                "auto",
+                "zh-en",
+                "使用 Rust 构建 launcher",
+                "zh-CN",
+                Some("fr"),
+            )
+            .unwrap(),
+            BidirectionalResolution::NeedsChoice {
+                detected: ZhEnDetection::Mixed,
+            }
+        );
     }
 }

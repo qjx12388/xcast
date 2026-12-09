@@ -65,10 +65,43 @@ pub enum MarkdownInsert {
     Heading,
     Bold,
     Italic,
+    Highlight,
     CodeBlock,
     Checklist,
     Link,
     BulletList,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlineHighlightSpan {
+    /// Byte range (`content_start..content_end`) of the highlighted inner text.
+    pub content_start: usize,
+    pub content_end: usize,
+    /// Byte range (`raw_start..raw_end`) including enclosing `==` markers.
+    pub raw_start: usize,
+    pub raw_end: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HighlightSegment<'a> {
+    Plain(&'a str),
+    Highlighted(&'a str),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeadingSection {
+    /// 0-based index among all headings in the note body.
+    pub index: usize,
+    /// Heading level (`1..=6`).
+    pub level: u8,
+    /// Trimmed heading title text (without leading `#` markers).
+    pub title: String,
+    /// 0-based line index of the heading itself.
+    pub heading_line: usize,
+    /// Exclusive 0-based end line index of this heading's collapsible section.
+    pub end_line: usize,
+    /// Number of body lines folded when this heading is collapsed.
+    pub hidden_line_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -384,6 +417,7 @@ pub fn insert_formatting(body: &str, kind: MarkdownInsert) -> String {
         MarkdownInsert::Heading => "## Heading",
         MarkdownInsert::Bold => "**bold**",
         MarkdownInsert::Italic => "*italic*",
+        MarkdownInsert::Highlight => "==highlight==",
         MarkdownInsert::CodeBlock => "```\ncode\n```",
         MarkdownInsert::Checklist => "- [ ] Task",
         MarkdownInsert::Link => "[title](https://example.com)",
@@ -410,6 +444,323 @@ pub fn insert_formatting(body: &str, kind: MarkdownInsert) -> String {
     } else {
         format!("{body} {snippet}")
     }
+}
+
+fn is_backslash_escaped(bytes: &[u8], pos: usize) -> bool {
+    let mut backslashes = 0usize;
+    let mut idx = pos;
+    while idx > 0 && bytes[idx - 1] == b'\\' {
+        backslashes += 1;
+        idx -= 1;
+    }
+    backslashes % 2 == 1
+}
+
+fn count_ascii_run(bytes: &[u8], start: usize, needle: u8) -> usize {
+    bytes[start..].iter().take_while(|&&b| b == needle).count()
+}
+
+fn find_matching_code_span_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let tick_len = count_ascii_run(bytes, start, b'`');
+    if tick_len == 0 {
+        return None;
+    }
+    let mut j = start + tick_len;
+    while j < bytes.len() {
+        if bytes[j] == b'`' {
+            let run_len = count_ascii_run(bytes, j, b'`');
+            if run_len == tick_len {
+                return Some(j + run_len);
+            }
+            j += run_len;
+        } else {
+            j += 1;
+        }
+    }
+    None
+}
+
+/// Parses inline `==highlight==` spans in a single Markdown text run while ignoring
+/// inline backtick code spans (e.g. `` `==literal==` ``), escaped delimiters, and
+/// bare equality operators surrounded by whitespace (`a == b == c`).
+pub fn parse_inline_highlights(input: &str) -> Vec<InlineHighlightSpan> {
+    let bytes = input.as_bytes();
+    let mut spans = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'`' && !is_backslash_escaped(bytes, i) {
+            if let Some(code_end) = find_matching_code_span_end(bytes, i) {
+                i = code_end;
+            } else {
+                i += count_ascii_run(bytes, i, b'`');
+            }
+            continue;
+        }
+        if bytes[i] == b'=' && !is_backslash_escaped(bytes, i) {
+            let run_len = count_ascii_run(bytes, i, b'=');
+            if run_len != 2 {
+                i += run_len;
+                continue;
+            }
+            let valid_open = input[i + 2..]
+                .chars()
+                .next()
+                .is_some_and(|ch| !ch.is_whitespace() && ch != '=');
+            if !valid_open {
+                i += 2;
+                continue;
+            }
+            let mut j = i + 2;
+            let mut closed_at = None;
+            while j < bytes.len() {
+                if bytes[j] == b'\n' || bytes[j] == b'\r' {
+                    break;
+                }
+                if bytes[j] == b'`' && !is_backslash_escaped(bytes, j) {
+                    if let Some(code_end) = find_matching_code_span_end(bytes, j) {
+                        if bytes[j..code_end].iter().any(|&b| b == b'\n' || b == b'\r') {
+                            break;
+                        }
+                        j = code_end;
+                    } else {
+                        j += count_ascii_run(bytes, j, b'`');
+                    }
+                    continue;
+                }
+                if bytes[j] == b'=' && !is_backslash_escaped(bytes, j) {
+                    let close_len = count_ascii_run(bytes, j, b'=');
+                    if close_len == 2 && j > i + 2 {
+                        let valid_close = input[i + 2..j]
+                            .chars()
+                            .next_back()
+                            .is_some_and(|ch| !ch.is_whitespace() && ch != '=');
+                        if valid_close {
+                            closed_at = Some(j);
+                            break;
+                        }
+                    }
+                    j += close_len;
+                    continue;
+                }
+                j += input[j..].chars().next().map_or(1, char::len_utf8);
+            }
+            if let Some(content_end) = closed_at {
+                spans.push(InlineHighlightSpan {
+                    content_start: i + 2,
+                    content_end,
+                    raw_start: i,
+                    raw_end: content_end + 2,
+                });
+                i = content_end + 2;
+            } else {
+                i += 2;
+            }
+            continue;
+        }
+        i += input[i..].chars().next().map_or(1, char::len_utf8);
+    }
+    spans
+}
+
+/// Splits an inline text string into alternating plain and `==highlighted==` segments.
+pub fn split_inline_highlights(input: &str) -> Vec<HighlightSegment<'_>> {
+    if input.is_empty() {
+        return Vec::new();
+    }
+    let spans = parse_inline_highlights(input);
+    if spans.is_empty() {
+        return vec![HighlightSegment::Plain(input)];
+    }
+    let mut out = Vec::with_capacity(spans.len() * 2 + 1);
+    let mut cursor = 0usize;
+    for span in spans {
+        if span.raw_start > cursor {
+            out.push(HighlightSegment::Plain(&input[cursor..span.raw_start]));
+        }
+        out.push(HighlightSegment::Highlighted(
+            &input[span.content_start..span.content_end],
+        ));
+        cursor = span.raw_end;
+    }
+    if cursor < input.len() {
+        out.push(HighlightSegment::Plain(&input[cursor..]));
+    }
+    out
+}
+
+fn split_logical_lines(body: &str) -> (Vec<&str>, bool) {
+    if body.is_empty() {
+        return (Vec::new(), false);
+    }
+    if let Some(stripped) = body.strip_suffix('\n') {
+        (stripped.split('\n').collect(), true)
+    } else {
+        (body.split('\n').collect(), false)
+    }
+}
+
+fn parse_fence_open(raw_line: &str) -> Option<(u8, usize)> {
+    let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+    let leading_spaces = line.bytes().take_while(|&b| b == b' ').count();
+    if leading_spaces > 3 {
+        return None;
+    }
+    let rest = &line[leading_spaces..];
+    let first = *rest.as_bytes().first()?;
+    if first != b'`' && first != b'~' {
+        return None;
+    }
+    let len = count_ascii_run(rest.as_bytes(), 0, first);
+    if len < 3 {
+        return None;
+    }
+    // CommonMark: backtick fence info strings cannot contain backtick characters.
+    if first == b'`' && rest[len..].contains('`') {
+        return None;
+    }
+    Some((first, len))
+}
+
+fn is_fence_close(raw_line: &str, fence_ch: u8, fence_len: usize) -> bool {
+    let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+    let leading_spaces = line.bytes().take_while(|&b| b == b' ').count();
+    if leading_spaces > 3 {
+        return false;
+    }
+    let rest = &line[leading_spaces..];
+    let len = count_ascii_run(rest.as_bytes(), 0, fence_ch);
+    len >= fence_len && rest[len..].trim().is_empty()
+}
+
+fn parse_atx_heading(raw_line: &str) -> Option<(u8, String)> {
+    let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+    let leading_spaces = line.bytes().take_while(|&b| b == b' ').count();
+    if leading_spaces > 3 {
+        return None;
+    }
+    let rest = &line[leading_spaces..];
+    let hashes = count_ascii_run(rest.as_bytes(), 0, b'#');
+    if !(1..=6).contains(&hashes) {
+        return None;
+    }
+    let after_hashes = &rest[hashes..];
+    if !after_hashes.is_empty()
+        && !after_hashes.starts_with(' ')
+        && !after_hashes.starts_with('\t')
+    {
+        return None;
+    }
+    let mut title = after_hashes.trim_matches([' ', '\t']);
+    let without_trailing_hashes = title.trim_end_matches('#');
+    if without_trailing_hashes.len() < title.len()
+        && (without_trailing_hashes.is_empty()
+            || without_trailing_hashes.ends_with([' ', '\t']))
+    {
+        title = without_trailing_hashes.trim_end_matches([' ', '\t']);
+    }
+    Some((hashes as u8, title.to_owned()))
+}
+
+/// Parses ATX Markdown headings (`#`–`######`, ignoring fenced code blocks) into
+/// collapsible sections whose ranges run until the next heading of equal or higher
+/// level (`<= level`) or the end of the document.
+pub fn parse_heading_sections(body: &str) -> Vec<HeadingSection> {
+    let (lines, _) = split_logical_lines(body);
+    let mut raw_headings: Vec<(usize, u8, String)> = Vec::new();
+    let mut active_fence: Option<(u8, usize)> = None;
+
+    for (line_index, raw_line) in lines.iter().enumerate() {
+        if let Some((fence_ch, fence_len)) = active_fence {
+            if is_fence_close(raw_line, fence_ch, fence_len) {
+                active_fence = None;
+            }
+            continue;
+        }
+        if let Some(fence) = parse_fence_open(raw_line) {
+            active_fence = Some(fence);
+            continue;
+        }
+        if let Some((level, title)) = parse_atx_heading(raw_line) {
+            raw_headings.push((line_index, level, title));
+        }
+    }
+
+    let total_lines = lines.len();
+    raw_headings
+        .iter()
+        .enumerate()
+        .map(|(index, (heading_line, level, title))| {
+            let end_line = raw_headings[index + 1..]
+                .iter()
+                .find(|(_, next_level, _)| *next_level <= *level)
+                .map(|(next_line, _, _)| *next_line)
+                .unwrap_or(total_lines);
+            HeadingSection {
+                index,
+                level: *level,
+                title: title.clone(),
+                heading_line: *heading_line,
+                end_line,
+                hidden_line_count: end_line.saturating_sub(heading_line + 1),
+            }
+        })
+        .collect()
+}
+
+/// Returns the headings that remain visible after applying `collapsed_heading_indices`,
+/// paired with whether each visible heading is itself collapsed.
+pub fn visible_heading_sections(
+    body: &str,
+    collapsed_heading_indices: &[usize],
+) -> Vec<(HeadingSection, bool)> {
+    let sections = parse_heading_sections(body);
+    let collapsed: std::collections::HashSet<usize> =
+        collapsed_heading_indices.iter().copied().collect();
+    let mut visible = Vec::with_capacity(sections.len());
+    let mut hidden_until = 0usize;
+    for section in sections {
+        if section.heading_line < hidden_until {
+            continue;
+        }
+        let is_collapsed = collapsed.contains(&section.index);
+        if is_collapsed {
+            hidden_until = hidden_until.max(section.end_line);
+        }
+        visible.push((section, is_collapsed));
+    }
+    visible
+}
+
+/// Produces preview-mode Markdown with the body lines of every collapsed heading
+/// (specified by 0-based `HeadingSection::index`) folded away while keeping the
+/// heading line itself visible.
+pub fn fold_markdown_headings(body: &str, collapsed_heading_indices: &[usize]) -> String {
+    if collapsed_heading_indices.is_empty() || body.is_empty() {
+        return body.to_owned();
+    }
+    let (lines, trailing_nl) = split_logical_lines(body);
+    let sections = parse_heading_sections(body);
+    let mut hidden = vec![false; lines.len()];
+    for &heading_index in collapsed_heading_indices {
+        if let Some(section) = sections.get(heading_index) {
+            let start = (section.heading_line + 1).min(lines.len());
+            let end = section.end_line.min(lines.len());
+            for flag in &mut hidden[start..end] {
+                *flag = true;
+            }
+        }
+    }
+    let mut out = lines
+        .iter()
+        .enumerate()
+        .filter(|(idx, _)| !hidden[*idx])
+        .map(|(_, line)| *line)
+        .collect::<Vec<_>>()
+        .join("\n");
+    if trailing_nl {
+        out.push('\n');
+    }
+    out
 }
 
 pub fn note_stats(body: &str) -> NoteStats {
@@ -701,5 +1052,151 @@ mod tests {
         std::fs::write(&parent_file, png_header()).unwrap();
         assert!(resolve_note_asset_path(&format!("file://{}", parent_file.display()), &assets_dir).is_none());
         assert!(resolve_note_asset_path("https://example.com/a.png", &assets_dir).is_none());
+    }
+
+    #[test]
+    fn highlight_insert_and_inline_parser_respect_code_spans_and_edge_cases() {
+        assert_eq!(insert_formatting("", MarkdownInsert::Highlight), "==highlight==");
+        assert_eq!(
+            insert_formatting("Note", MarkdownInsert::Highlight),
+            "Note ==highlight=="
+        );
+        assert_eq!(
+            insert_formatting("Note ", MarkdownInsert::Highlight),
+            "Note ==highlight=="
+        );
+
+        let line = "Mark ==important==, keep `==literal==`, and `` `==also literal==` `` plus ==重点==!";
+        let spans = parse_inline_highlights(line);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(&line[spans[0].content_start..spans[0].content_end], "important");
+        assert_eq!(&line[spans[0].raw_start..spans[0].raw_end], "==important==");
+        assert_eq!(&line[spans[1].content_start..spans[1].content_end], "重点");
+
+        assert_eq!(
+            split_inline_highlights(line),
+            vec![
+                HighlightSegment::Plain("Mark "),
+                HighlightSegment::Highlighted("important"),
+                HighlightSegment::Plain(", keep `==literal==`, and `` `==also literal==` `` plus "),
+                HighlightSegment::Highlighted("重点"),
+                HighlightSegment::Plain("!"),
+            ]
+        );
+
+        // Code span nested inside a highlight should not terminate the highlight prematurely.
+        assert_eq!(
+            split_inline_highlights("Check ==use `==` carefully== now"),
+            vec![
+                HighlightSegment::Plain("Check "),
+                HighlightSegment::Highlighted("use `==` carefully"),
+                HighlightSegment::Plain(" now"),
+            ]
+        );
+
+        // Bare equality, triple equals, escaped delimiters, empty, unclosed, and multiline spans are ignored.
+        for plain in [
+            "if a == b && c == d",
+            "=== divider ===",
+            "====",
+            "==   ==",
+            "\\==escaped==",
+            "==unclosed highlight",
+            "==line one\nline two==",
+        ] {
+            assert!(parse_inline_highlights(plain).is_empty(), "should not highlight: {plain}");
+            assert_eq!(split_inline_highlights(plain), vec![HighlightSegment::Plain(plain)]);
+        }
+        assert!(split_inline_highlights("").is_empty());
+    }
+
+    #[test]
+    fn heading_sections_and_folding_handle_hierarchy_code_fences_and_crlf() {
+        let body = "\
+Preamble
+# Chapter 1
+Intro line
+```bash
+# Not a heading inside fence
+## Also ignored
+```
+## Section 1.1 ##
+Detail A
+### Deep 1.1.1
+Deep body
+## Section 1.2
+Detail B
+###### Level 6
+Tiny detail
+# Chapter 2
+Final line
+";
+        let sections = parse_heading_sections(body);
+        assert_eq!(sections.len(), 6);
+        assert_eq!(sections[0], HeadingSection {
+            index: 0,
+            level: 1,
+            title: "Chapter 1".into(),
+            heading_line: 1,
+            end_line: 15,
+            hidden_line_count: 13,
+        });
+        assert_eq!(sections[1], HeadingSection {
+            index: 1,
+            level: 2,
+            title: "Section 1.1".into(),
+            heading_line: 7,
+            end_line: 11,
+            hidden_line_count: 3,
+        });
+        assert_eq!(sections[2], HeadingSection {
+            index: 2,
+            level: 3,
+            title: "Deep 1.1.1".into(),
+            heading_line: 9,
+            end_line: 11,
+            hidden_line_count: 1,
+        });
+        assert_eq!(sections[3].title, "Section 1.2");
+        assert_eq!(sections[3].heading_line, 11);
+        assert_eq!(sections[3].end_line, 15);
+        assert_eq!(sections[4].level, 6);
+        assert_eq!(sections[4].title, "Level 6");
+        assert_eq!(sections[5].title, "Chapter 2");
+        assert_eq!(sections[5].heading_line, 15);
+        assert_eq!(sections[5].end_line, 17);
+        assert_eq!(sections[5].hidden_line_count, 1);
+
+        // Collapsing nothing preserves original text verbatim.
+        assert_eq!(fold_markdown_headings(body, &[]), body);
+
+        // Collapsing H2 (index 1) folds its body and nested H3, leaving sibling H2 visible.
+        let folded_h2 = fold_markdown_headings(body, &[1]);
+        assert!(folded_h2.contains("## Section 1.1 ##\n## Section 1.2\n"));
+        assert!(!folded_h2.contains("Detail A"));
+        assert!(!folded_h2.contains("### Deep 1.1.1"));
+        assert!(folded_h2.contains("Detail B"));
+
+        // Collapsing Chapter 1 (index 0) hides its code fence and all nested subsections,
+        // while keeping Preamble and Chapter 2 visible.
+        let folded_h1 = fold_markdown_headings(body, &[0, 999]);
+        assert_eq!(folded_h1, "Preamble\n# Chapter 1\n# Chapter 2\nFinal line\n");
+
+        let visible = visible_heading_sections(body, &[0]);
+        assert_eq!(visible.len(), 2);
+        assert_eq!(visible[0].0.index, 0);
+        assert!(visible[0].1);
+        assert_eq!(visible[1].0.index, 5);
+        assert!(!visible[1].1);
+
+        // Non-headings (#hashtag, 4-space indented, 7 hashes) are ignored, and CRLF is preserved.
+        let crlf = "#hashtag\r\n    # Indented\r\n####### Seven\r\n# Real\r\nBody\r\n";
+        let crlf_sections = parse_heading_sections(crlf);
+        assert_eq!(crlf_sections.len(), 1);
+        assert_eq!(crlf_sections[0].title, "Real");
+        assert_eq!(
+            fold_markdown_headings(crlf, &[0]),
+            "#hashtag\r\n    # Indented\r\n####### Seven\r\n# Real\r\n"
+        );
     }
 }
