@@ -7,6 +7,7 @@ import AppKit
 import Darwin
 @preconcurrency import EventKit
 import Foundation
+import ImageIO
 @preconcurrency import PDFKit
 import QuartzCore
 @preconcurrency import Speech
@@ -15,6 +16,142 @@ import QuartzCore
 final class ResultBox<T>: @unchecked Sendable {
     var value: T?
     var error: Error?
+}
+
+private let axMessagingTimeoutSeconds: Float = 1.5
+private let maxDictationVocabTerms = 50
+private let maxDictationVocabTermChars = 20
+
+@discardableResult
+func withAXTimeout(_ element: AXUIElement, seconds: Float = axMessagingTimeoutSeconds) -> AXUIElement {
+    _ = AXUIElementSetMessagingTimeout(element, seconds)
+    return element
+}
+
+func normalizeDictationVocabulary(_ rawTerms: [String]) -> [String] {
+    var out: [String] = []
+    var seen = Set<String>()
+    for raw in rawTerms {
+        if out.count >= maxDictationVocabTerms { break }
+        let cleanedScalars = raw.unicodeScalars.filter { scalar in
+            !CharacterSet.controlCharacters.contains(scalar) || scalar == " " || scalar == "\t"
+        }
+        let cleaned = String(String.UnicodeScalarView(cleanedScalars))
+        let collapsed = cleaned.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        if collapsed.isEmpty { continue }
+        let capped = String(collapsed.prefix(maxDictationVocabTermChars))
+            .trimmingCharacters(in: .whitespaces)
+        if capped.isEmpty { continue }
+        if seen.insert(capped.lowercased()).inserted {
+            out.append(capped)
+        }
+    }
+    return out
+}
+
+func parseDictationArgs(_ args: [String], startIndex: Int) -> (positional: [String], vocab: [String]) {
+    var positional: [String] = []
+    var rawVocab: [String] = []
+    var i = startIndex
+    while i < args.count {
+        let arg = args[i]
+        if arg == "--vocab" {
+            if i + 1 < args.count {
+                rawVocab.append(args[i + 1])
+                i += 2
+            } else {
+                i += 1
+            }
+        } else if arg.hasPrefix("--vocab=") {
+            rawVocab.append(String(arg.dropFirst("--vocab=".count)))
+            i += 1
+        } else {
+            positional.append(arg)
+            i += 1
+        }
+    }
+    return (positional, normalizeDictationVocabulary(rawVocab))
+}
+
+func readRegularFileBounded(path: String, maxBytes: Int) -> Result<Data, Error> {
+    let fd = Darwin.open(path, O_RDONLY | O_NOFOLLOW)
+    if fd < 0 {
+        let errCode = errno
+        let reason = errCode == ELOOP
+            ? "Symlinks are not permitted for image input"
+            : String(cString: strerror(errCode))
+        return .failure(NSError(domain: "XCast", code: Int(errCode), userInfo: [NSLocalizedDescriptionKey: "Cannot open input file: \(reason)"]))
+    }
+    defer { Darwin.close(fd) }
+
+    var st = stat()
+    if Darwin.fstat(fd, &st) != 0 {
+        let errCode = errno
+        return .failure(NSError(domain: "XCast", code: Int(errCode), userInfo: [NSLocalizedDescriptionKey: "Cannot stat input file"]))
+    }
+    if (st.st_mode & S_IFMT) != S_IFREG {
+        return .failure(NSError(domain: "XCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "Input path must be a regular file"]))
+    }
+    if st.st_size <= 0 {
+        return .failure(NSError(domain: "XCast", code: 3, userInfo: [NSLocalizedDescriptionKey: "Input image file is empty"]))
+    }
+    if st.st_size > Int64(maxBytes) {
+        return .failure(NSError(domain: "XCast", code: 4, userInfo: [NSLocalizedDescriptionKey: "Input image exceeds \(maxBytes) byte limit"]))
+    }
+
+    var data = Data()
+    data.reserveCapacity(min(Int(st.st_size), maxBytes))
+    var buffer = [UInt8](repeating: 0, count: 65_536)
+    while true {
+        let n = Darwin.read(fd, &buffer, buffer.count)
+        if n < 0 {
+            if errno == EINTR { continue }
+            let errCode = errno
+            return .failure(NSError(domain: "XCast", code: Int(errCode), userInfo: [NSLocalizedDescriptionKey: "Failed reading input file"]))
+        }
+        if n == 0 { break }
+        if data.count + n > maxBytes {
+            return .failure(NSError(domain: "XCast", code: 4, userInfo: [NSLocalizedDescriptionKey: "Input image exceeds \(maxBytes) byte limit"]))
+        }
+        data.append(buffer, count: n)
+    }
+    if data.isEmpty {
+        return .failure(NSError(domain: "XCast", code: 3, userInfo: [NSLocalizedDescriptionKey: "Input image file is empty"]))
+    }
+    return .success(data)
+}
+
+func writeNewPrivateFileNoFollow(path: String, data: Data) -> Result<Void, Error> {
+    let fd = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
+    if fd < 0 {
+        let errCode = errno
+        let reason = String(cString: strerror(errCode))
+        return .failure(NSError(domain: "XCast", code: Int(errCode), userInfo: [NSLocalizedDescriptionKey: "Cannot create output file: \(reason)"]))
+    }
+    let writeResult: Result<Void, Error> = data.withUnsafeBytes { rawBuf in
+        guard let base = rawBuf.baseAddress else { return .success(()) }
+        var written = 0
+        while written < rawBuf.count {
+            let n = Darwin.write(fd, base.advanced(by: written), rawBuf.count - written)
+            if n < 0 {
+                if errno == EINTR { continue }
+                let errCode = errno
+                return .failure(NSError(domain: "XCast", code: Int(errCode), userInfo: [NSLocalizedDescriptionKey: "Failed writing transcoded image"]))
+            }
+            written += n
+        }
+        return .success(())
+    }
+    let closeStatus = Darwin.close(fd)
+    if case .failure(let err) = writeResult {
+        _ = Darwin.unlink(path)
+        return .failure(err)
+    }
+    if closeStatus != 0 {
+        _ = Darwin.unlink(path)
+        return .failure(NSError(domain: "XCast", code: Int(errno), userInfo: [NSLocalizedDescriptionKey: "Failed closing transcoded image"]))
+    }
+    return .success(())
 }
 
 func emitSuccess(_ value: Any) -> Never {
@@ -504,7 +641,8 @@ case "screen-capture":
     emitSuccess(["path": outPath])
 
 case "dictate-once":
-    let seconds = min(max(Int(args.count >= 3 ? args[2] : "8") ?? 8, 2), 30)
+    let (dictatePos, dictateVocab) = parseDictationArgs(args, startIndex: 2)
+    let seconds = min(max(Int(dictatePos.first ?? "8") ?? 8, 2), 30)
     let audioStatus = AVCaptureDevice.authorizationStatus(for: .audio)
     if audioStatus == .denied || audioStatus == .restricted {
         emitFailure("Microphone permission denied in System Settings", permissionDenied: true)
@@ -553,6 +691,9 @@ case "dictate-once":
     let onDevice = recognizer.supportsOnDeviceRecognition
     req.requiresOnDeviceRecognition = onDevice
     req.shouldReportPartialResults = true
+    if !dictateVocab.isEmpty {
+        req.contextualStrings = dictateVocab
+    }
 
     let transcriptBox = ResultBox<String>()
     let errBox = ResultBox<String>()
@@ -623,17 +764,19 @@ case "menu-list":
         if (mods & 8) == 0 { out += "⌘" }
         return out + key.uppercased()
     }
-    let appElem = AXUIElementCreateApplication(pid)
+    let appElem = withAXTimeout(AXUIElementCreateApplication(pid))
     guard let menuBarRef = axValue(appElem, kAXMenuBarAttribute) else {
         emitFailure("Unable to read menu bar for the target application")
     }
-    let menuBar = menuBarRef as! AXUIElement
+    let menuBar = withAXTimeout(menuBarRef as! AXUIElement)
     var collected: [[String: Any]] = []
     func walkMenu(_ elem: AXUIElement, indices: [Int], pathParts: [String], depth: Int) {
         if depth > 6 || collected.count >= 500 { return }
+        withAXTimeout(elem)
         let children = (axValue(elem, kAXChildrenAttribute) as? [AXUIElement]) ?? []
         for (idx, child) in children.enumerated() {
             if collected.count >= 500 { break }
+            withAXTimeout(child)
             let title = ((axValue(child, kAXTitleAttribute) as? String) ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if depth == 0 && idx == 0 && (title.isEmpty || title == "Apple") {
@@ -686,16 +829,16 @@ case "menu-press":
         let err = AXUIElementCopyAttributeValue(elem, attr as CFString, &out)
         return err == .success ? out : nil
     }
-    let appElem = AXUIElementCreateApplication(pid)
+    let appElem = withAXTimeout(AXUIElementCreateApplication(pid))
     guard let menuBarRef = axVal(appElem, kAXMenuBarAttribute) else {
         emitFailure("Target application menu bar is unavailable")
     }
-    var curr = menuBarRef as! AXUIElement
+    var curr = withAXTimeout(menuBarRef as! AXUIElement)
     for idx in pathTokens {
         guard let children = axVal(curr, kAXChildrenAttribute) as? [AXUIElement], idx < children.count else {
             emitFailure("Menu item changed; refresh menu items and try again")
         }
-        curr = children[idx]
+        curr = withAXTimeout(children[idx])
     }
     let actualTitle = ((axVal(curr, kAXTitleAttribute) as? String) ?? "")
         .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1336,7 +1479,8 @@ case "dictate-stream":
         }
     }
 
-    let localeArg = (args.count >= 3 ? args[2] : "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let (streamPos, streamVocab) = parseDictationArgs(args, startIndex: 2)
+    let localeArg = (streamPos.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     let recognizerOpt: SFSpeechRecognizer? = localeArg.isEmpty
         ? SFSpeechRecognizer()
         : SFSpeechRecognizer(locale: Locale(identifier: localeArg))
@@ -1355,6 +1499,9 @@ case "dictate-stream":
     let onDevice = recognizer.supportsOnDeviceRecognition
     req.requiresOnDeviceRecognition = onDevice
     req.shouldReportPartialResults = true
+    if !streamVocab.isEmpty {
+        req.contextualStrings = streamVocab
+    }
 
     let state = StreamState()
     let stopSem = DispatchSemaphore(value: 0)
@@ -1548,19 +1695,20 @@ case "selected-text":
         guard AXIsProcessTrusted(), targetPid > 0 else { return (nil, false) }
         let maxBytes = 1_048_576
         var focusedElem: AXUIElement?
-        let appElem = AXUIElementCreateApplication(targetPid)
+        let appElem = withAXTimeout(AXUIElementCreateApplication(targetPid))
         var rawFocused: CFTypeRef?
         if AXUIElementCopyAttributeValue(appElem, kAXFocusedUIElementAttribute as CFString, &rawFocused) == .success,
            let rawFocused {
             focusedElem = (rawFocused as! AXUIElement)
         } else if targetPid == NSWorkspace.shared.frontmostApplication?.processIdentifier {
-            let sysElem = AXUIElementCreateSystemWide()
+            let sysElem = withAXTimeout(AXUIElementCreateSystemWide())
             if AXUIElementCopyAttributeValue(sysElem, kAXFocusedUIElementAttribute as CFString, &rawFocused) == .success,
                let rawFocused {
                 focusedElem = (rawFocused as! AXUIElement)
             }
         }
         guard let focused = focusedElem else { return (nil, false) }
+        withAXTimeout(focused)
         if isSecureFocusedElement(focused) {
             return (nil, true)
         }
@@ -1839,6 +1987,139 @@ case "permissions-status":
         "speechRecognition": speechStatus,
         "screenRecording": CGPreflightScreenCaptureAccess() ? "granted" : "denied",
     ])
+
+case "transcode-image":
+    guard args.count >= 4 else {
+        emitFailure("Input and output image paths are required")
+    }
+    let inPath = args[2]
+    let outPath = args[3]
+    let rawFormat = (args.count >= 5 ? args[4] : "png")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .lowercased()
+    let normFormat: String
+    let destType: CFString
+    let mimeType: String
+    switch rawFormat {
+    case "png":
+        normFormat = "png"
+        destType = "public.png" as CFString
+        mimeType = "image/png"
+    case "jpeg", "jpg":
+        normFormat = "jpeg"
+        destType = "public.jpeg" as CFString
+        mimeType = "image/jpeg"
+    default:
+        emitFailure("Output image format must be png or jpeg")
+    }
+
+    let requestedMaxDim = args.count >= 6 ? (Int(args[5]) ?? 2048) : 2048
+    let maxDim = max(64, min(requestedMaxDim, 4096))
+    let maxInputBytes = 25 * 1024 * 1024
+    let maxOutputBytes = 5 * 1024 * 1024
+    let maxSourceDimension = 16_384
+    let maxSourcePixels = 64_000_000
+
+    let inputData: Data
+    switch readRegularFileBounded(path: inPath, maxBytes: maxInputBytes) {
+    case .success(let d):
+        inputData = d
+    case .failure(let err):
+        emitFailure(err.localizedDescription)
+    }
+
+    let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+    guard let source = CGImageSourceCreateWithData(inputData as CFData, sourceOptions as CFDictionary),
+          CGImageSourceGetCount(source) >= 1 else {
+        emitFailure("Unable to decode image source")
+    }
+
+    let allowedSourceTypes: Set<String> = [
+        "public.heic",
+        "public.heif",
+        "public.heifs",
+        "public.heics",
+        "public.avci",
+        "public.png",
+        "public.jpeg",
+        "public.tiff",
+        "public.webp",
+        "com.compuserve.gif",
+        "com.microsoft.bmp",
+    ]
+    guard let srcType = CGImageSourceGetType(source) as String?,
+          allowedSourceTypes.contains(srcType.lowercased()) else {
+        emitFailure("Unsupported source image type")
+    }
+
+    guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let rawWidth = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+          let rawHeight = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+          rawWidth > 0, rawHeight > 0 else {
+        emitFailure("Unable to determine source image dimensions")
+    }
+    guard rawWidth <= maxSourceDimension && rawHeight <= maxSourceDimension
+            && Int64(rawWidth) * Int64(rawHeight) <= Int64(maxSourcePixels) else {
+        emitFailure("Source image dimensions exceed safety cap")
+    }
+
+    let initialTargetDim = max(1, min(maxDim, max(rawWidth, rawHeight)))
+    var candidateDims = [initialTargetDim]
+    for fallback in [1536, 1024, 768, 512] where fallback < initialTargetDim {
+        candidateDims.append(fallback)
+    }
+
+    var encodedData: Data? = nil
+    var finalWidth = 0
+    var finalHeight = 0
+
+    for targetDim in candidateDims {
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: targetDim,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
+            emitFailure("Failed to decode image pixels")
+        }
+        guard let outMutable = CFDataCreateMutable(kCFAllocatorDefault, 0),
+              let dest = CGImageDestinationCreateWithData(outMutable, destType, 1, nil) else {
+            emitFailure("Failed to initialize image encoder")
+        }
+        var destProps: [CFString: Any] = [:]
+        if normFormat == "jpeg" {
+            destProps[kCGImageDestinationLossyCompressionQuality] = 0.88
+        }
+        CGImageDestinationAddImage(dest, cgImage, destProps.isEmpty ? nil : destProps as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            emitFailure("Failed to encode transcoded image")
+        }
+        let candidate = outMutable as Data
+        if !candidate.isEmpty && candidate.count <= maxOutputBytes {
+            encodedData = candidate
+            finalWidth = cgImage.width
+            finalHeight = cgImage.height
+            break
+        }
+    }
+
+    guard let finalData = encodedData else {
+        emitFailure("Transcoded image exceeded 5 MiB limit")
+    }
+    switch writeNewPrivateFileNoFollow(path: outPath, data: finalData) {
+    case .success:
+        emitSuccess([
+            "path": outPath,
+            "format": normFormat,
+            "mimeType": mimeType,
+            "width": finalWidth,
+            "height": finalHeight,
+            "bytes": finalData.count,
+        ])
+    case .failure(let err):
+        emitFailure(err.localizedDescription)
+    }
 
 default:
     emitFailure("Unknown native_apple subcommand: \(args[1])")

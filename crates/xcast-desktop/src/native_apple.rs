@@ -393,9 +393,158 @@ pub fn audio_inputs() -> Result<Vec<AudioInputDevice>> {
 }
 
 pub fn dictate_once(seconds: u8) -> Result<DictationCaptureResult> {
+    dictate_once_with_vocabulary(seconds, &[])
+}
+
+fn build_dictation_vocab_args(vocabulary: &[String]) -> Vec<String> {
+    let terms = xcast_core::dictation::vocabulary_contextual_strings(vocabulary);
+    let mut args = Vec::with_capacity(terms.len() * 2);
+    for term in terms {
+        args.push("--vocab".to_owned());
+        args.push(term);
+    }
+    args
+}
+
+#[allow(dead_code)]
+pub fn dictate_once_with_vocabulary(
+    seconds: u8,
+    vocabulary: &[String],
+) -> Result<DictationCaptureResult> {
     let sec_s = seconds.clamp(2, 30).to_string();
-    let val = invoke("dictate-once", &[&sec_s], None)?;
+    let vocab_args = build_dictation_vocab_args(vocabulary);
+    let mut arg_refs: Vec<&str> = Vec::with_capacity(1 + vocab_args.len());
+    arg_refs.push(&sec_s);
+    for arg in &vocab_args {
+        arg_refs.push(arg);
+    }
+    let val = invoke("dictate-once", &arg_refs, None)?;
     Ok(serde_json::from_value(val)?)
+}
+
+#[allow(dead_code)]
+pub const MAX_TRANSCODE_INPUT_BYTES: u64 = 25 * 1024 * 1024;
+#[allow(dead_code)]
+pub const DEFAULT_TRANSCODE_MAX_DIMENSION: u32 = 2048;
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscodedImageInfo {
+    pub path: String,
+    pub format: String,
+    pub mime_type: String,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
+}
+
+#[allow(dead_code)]
+pub fn is_heic_or_heif_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "heic" | "heif" | "heics" | "heifs" | "hif"
+            )
+        })
+}
+
+fn validate_transcode_format(format: &str) -> Result<&'static str> {
+    match format.trim().to_ascii_lowercase().as_str() {
+        "png" => Ok("png"),
+        "jpeg" | "jpg" => Ok("jpeg"),
+        _ => bail!("Transcode output format must be png or jpeg"),
+    }
+}
+
+fn validate_transcode_input_path(path: &Path) -> Result<()> {
+    let meta = fs::symlink_metadata(path)
+        .with_context(|| format!("Cannot inspect image file: {}", path.display()))?;
+    anyhow::ensure!(
+        !meta.file_type().is_symlink() && meta.is_file(),
+        "Image must be a regular file (symlinks are not permitted)"
+    );
+    anyhow::ensure!(meta.len() > 0, "Image file is empty");
+    anyhow::ensure!(
+        meta.len() <= MAX_TRANSCODE_INPUT_BYTES,
+        "Image exceeds {} MiB limit",
+        MAX_TRANSCODE_INPUT_BYTES / (1024 * 1024)
+    );
+    Ok(())
+}
+
+fn sanitized_transcoded_filename(input_path: &Path, ext: &str) -> String {
+    let stem: String = input_path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .chars()
+        .filter(|ch| !ch.is_control() && !matches!(ch, '/' | '\\' | '\0'))
+        .take(150)
+        .collect();
+    let trimmed = stem.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        format!("image.{ext}")
+    } else {
+        format!("{trimmed}.{ext}")
+    }
+}
+
+#[allow(dead_code)]
+pub fn transcode_image(
+    input_path: &Path,
+    output_path: &Path,
+    format: &str,
+    max_dimension: u32,
+) -> Result<TranscodedImageInfo> {
+    validate_transcode_input_path(input_path)?;
+    let norm_format = validate_transcode_format(format)?;
+    anyhow::ensure!(
+        fs::symlink_metadata(output_path).is_err(),
+        "Transcode output path already exists"
+    );
+    let max_dim = max_dimension.clamp(64, 4096).to_string();
+    let in_s = input_path.to_string_lossy();
+    let out_s = output_path.to_string_lossy();
+    let val = invoke("transcode-image", &[&in_s, &out_s, norm_format, &max_dim], None)?;
+    Ok(serde_json::from_value(val)?)
+}
+
+#[allow(dead_code)]
+pub fn transcode_image_to_attachment(
+    path: &Path,
+    format: &str,
+    max_dimension: u32,
+) -> Result<xcast_core::ai::ImageAttachment> {
+    validate_transcode_input_path(path)?;
+    let norm_format = validate_transcode_format(format)?;
+    let out_ext = if norm_format == "jpeg" { "jpg" } else { "png" };
+    let dir = env::temp_dir().join(format!("xcast-transcode-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    }
+    let out_path = dir.join(sanitized_transcoded_filename(path, out_ext));
+    let res = (|| -> Result<xcast_core::ai::ImageAttachment> {
+        let _ = transcode_image(path, &out_path, norm_format, max_dimension)?;
+        xcast_core::ai_attach::read_image_attachment(&out_path)
+    })();
+    let _ = fs::remove_file(&out_path);
+    let _ = fs::remove_dir(&dir);
+    res
+}
+
+#[allow(dead_code)]
+pub fn transcode_heic_to_png(path: &Path) -> Result<xcast_core::ai::ImageAttachment> {
+    anyhow::ensure!(
+        is_heic_or_heif_path(path),
+        "Expected a .heic or .heif image file"
+    );
+    transcode_image_to_attachment(path, "png", DEFAULT_TRANSCODE_MAX_DIMENSION)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -828,12 +977,31 @@ pub fn start_dictate_stream() -> Result<StreamingDictationHandle> {
 
 #[allow(dead_code)]
 pub fn start_dictate_stream_with_locale(locale: Option<&str>) -> Result<StreamingDictationHandle> {
+    start_dictate_stream_with_vocabulary(locale, &[])
+}
+
+#[allow(dead_code)]
+pub fn dictate_stream_with_vocabulary(
+    locale: Option<&str>,
+    vocabulary: &[String],
+) -> Result<StreamingDictationHandle> {
+    start_dictate_stream_with_vocabulary(locale, vocabulary)
+}
+
+#[allow(dead_code)]
+pub fn start_dictate_stream_with_vocabulary(
+    locale: Option<&str>,
+    vocabulary: &[String],
+) -> Result<StreamingDictationHandle> {
     let bin = helper_binary()?;
     let mut cmd = Command::new(bin);
     cmd.arg("dictate-stream");
     if let Some(loc) = locale.map(str::trim).filter(|s| !s.is_empty()) {
         let valid = validate_locale_arg(loc)?;
         cmd.arg(valid);
+    }
+    for arg in build_dictation_vocab_args(vocabulary) {
+        cmd.arg(arg);
     }
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1058,6 +1226,132 @@ mod tests {
             status.status_for(crate::system_settings::PrivacyPermission::FullDiskAccess),
             "not_determined"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn builds_bounded_argv_safe_dictation_vocab_args() {
+        let mut raw = vec![
+            "  XCast  ".into(),
+            "xcast".into(),
+            "--flag-like".into(),
+            "GPUI\x00\n".into(),
+            "SuperLongProductNameExceedingLimit".into(),
+        ];
+        for i in 0..60 {
+            raw.push(format!("Term{i:02}"));
+        }
+        let args = build_dictation_vocab_args(&raw);
+        assert_eq!(args.len(), xcast_core::dictation::MAX_DICTATION_VOCABULARY_TERMS * 2);
+        assert_eq!(args[0], "--vocab");
+        assert_eq!(args[1], "XCast");
+        assert_eq!(args[2], "--vocab");
+        assert_eq!(args[3], "--flag-like");
+        assert_eq!(args[4], "--vocab");
+        assert_eq!(args[5], "GPUI");
+        assert_eq!(args[6], "--vocab");
+        assert_eq!(args[7], "SuperLongProductName");
+        let (pairs, rem) = args.as_chunks::<2>();
+        assert!(rem.is_empty());
+        for pair in pairs {
+            assert_eq!(pair[0], "--vocab");
+            assert!(
+                pair[1].chars().count()
+                    <= xcast_core::dictation::MAX_DICTATION_VOCABULARY_TERM_CHARS
+            );
+            assert!(!pair[1].chars().any(char::is_control));
+        }
+    }
+
+    #[test]
+    fn transcode_image_validates_inputs_rejects_symlinks_and_transcodes_on_macos() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        assert!(is_heic_or_heif_path(Path::new("/tmp/photo.HEIC")));
+        assert!(is_heic_or_heif_path(Path::new("/tmp/photo.heif")));
+        assert!(!is_heic_or_heif_path(Path::new("/tmp/photo.png")));
+        assert_eq!(
+            sanitized_transcoded_filename(Path::new("/tmp/IMG_1234.HEIC"), "png"),
+            "IMG_1234.png"
+        );
+        assert_eq!(
+            sanitized_transcoded_filename(Path::new("/tmp/..."), "png"),
+            "image.png"
+        );
+        assert!(validate_transcode_format("webp").is_err());
+        assert_eq!(validate_transcode_format("jpg")?, "jpeg");
+
+        // Build a valid tiny 8x4 PNG using the `image` crate.
+        let src_png = dir.path().join("sample.png");
+        let img = image::RgbaImage::from_pixel(8, 4, image::Rgba([20, 120, 220, 255]));
+        img.save(&src_png)?;
+
+        // Reject symlink inputs both in Rust preflight and directly in Swift helper.
+        #[cfg(unix)]
+        {
+            let link_path = dir.path().join("link.heic");
+            std::os::unix::fs::symlink(&src_png, &link_path)?;
+            assert!(transcode_heic_to_png(&link_path).is_err());
+            let swift_out = dir.path().join("link-out.png");
+            let swift_res = invoke(
+                "transcode-image",
+                &[
+                    &link_path.to_string_lossy(),
+                    &swift_out.to_string_lossy(),
+                    "png",
+                    "512",
+                ],
+                None,
+            );
+            assert!(swift_res.is_err());
+            assert!(!swift_out.exists());
+        }
+
+        // Reject non-image files (e.g. plain text).
+        let txt_path = dir.path().join("fake.heic");
+        fs::write(&txt_path, b"not an image")?;
+        assert!(transcode_heic_to_png(&txt_path).is_err());
+
+        // End-to-end transcode PNG -> JPEG via native ImageIO helper.
+        let out_jpg = dir.path().join("out.jpg");
+        let info = transcode_image(&src_png, &out_jpg, "jpeg", 512)?;
+        assert_eq!(info.format, "jpeg");
+        assert_eq!(info.mime_type, "image/jpeg");
+        assert_eq!((info.width, info.height), (8, 4));
+        assert!(info.bytes > 0);
+        let jpg_bytes = fs::read(&out_jpg)?;
+        assert!(jpg_bytes.starts_with(&[0xFF, 0xD8, 0xFF]));
+
+        // Existing output path must be rejected (O_EXCL safety).
+        assert!(transcode_image(&src_png, &out_jpg, "jpeg", 512).is_err());
+
+        // End-to-end HEIC -> PNG attachment via macOS `sips` fixture when available.
+        let heic_path = dir.path().join("fixture.heic");
+        let sips_ok = Command::new("/usr/bin/sips")
+            .args([
+                "-s",
+                "format",
+                "heic",
+                &src_png.to_string_lossy(),
+                "--out",
+                &heic_path.to_string_lossy(),
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+            && heic_path.is_file();
+        if sips_ok {
+            let attachment = transcode_heic_to_png(&heic_path)?;
+            assert_eq!(attachment.mime_type, "image/png");
+            assert_eq!(attachment.name, "fixture.png");
+            use base64::Engine as _;
+            let decoded = base64::engine::general_purpose::STANDARD
+                .decode(&attachment.data_base64)?;
+            assert!(decoded.starts_with(b"\x89PNG\r\n\x1a\n"));
+        }
+
+        // Reject non-HEIC extension in transcode_heic_to_png.
+        assert!(transcode_heic_to_png(&src_png).is_err());
         Ok(())
     }
 }

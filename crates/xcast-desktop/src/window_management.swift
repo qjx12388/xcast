@@ -117,6 +117,14 @@ private func spaceID(for window: UInt32) -> String? {
     return "space:\(id)"
 }
 
+private let axMessagingTimeoutSeconds: Float = 1.5
+
+@discardableResult
+private func configureAXTimeout(_ element: AXUIElement, seconds: Float = axMessagingTimeoutSeconds) -> AXUIElement {
+    _ = AXUIElementSetMessagingTimeout(element, seconds)
+    return element
+}
+
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
     return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
@@ -142,10 +150,12 @@ func visibleWindows() -> [[String: Any]] {
 }
 
 func matchingElement(_ window: [String: Any], in process: AXUIElement) -> AXUIElement? {
+    configureAXTimeout(process)
     guard let dictionary = window[kCGWindowBounds as String] as? NSDictionary,
           let bounds = CGRect(dictionaryRepresentation: dictionary),
           let elements = attribute(process, kAXWindowsAttribute as String) as? [AXUIElement] else { return nil }
     return elements.first { element in
+        configureAXTimeout(element)
         guard let origin = point(element), let dimensions = size(element) else { return false }
         return abs(origin.x - bounds.minX) < 16 && abs(origin.y - bounds.minY) < 16 &&
             abs(dimensions.width - bounds.width) < 16 && abs(dimensions.height - bounds.height) < 16
@@ -170,7 +180,7 @@ func windows() -> [[String: Any]] {
               pid != hostPID, pid != ProcessInfo.processInfo.processIdentifier,
               let number = window[kCGWindowNumber as String] as? NSNumber,
               let app = applications[pid], app.activationPolicy == .regular else { continue }
-        let process = AXUIElementCreateApplication(app.processIdentifier)
+        let process = configureAXTimeout(AXUIElementCreateApplication(app.processIdentifier))
         guard let element = matchingElement(window, in: process),
               let origin = point(element), let dimensions = size(element), dimensions.width > 0, dimensions.height > 0 else { continue }
             let frame = CGRect(origin: origin, size: dimensions)
@@ -242,7 +252,7 @@ private func targetWindow(_ request: [String: Any]) throws -> (pid: Int32, numbe
 
 func setBounds(_ request: [String: Any]) throws {
     let (pid, number, _, window) = try targetWindow(request)
-    let process = AXUIElementCreateApplication(pid)
+    let process = configureAXTimeout(AXUIElementCreateApplication(pid))
     // AX omits inactive-Space windows; retain a handle when available, or resolve after moving.
     let originalElement = matchingElement(window, in: process)
     if let desktopID = request["desktopId"] as? String {
@@ -277,6 +287,7 @@ func setBounds(_ request: [String: Any]) throws {
     guard let element = originalElement ?? matchingElement(window, in: process) else {
         throw NSError(domain: "XCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "window is unavailable to Accessibility"])
     }
+    configureAXTimeout(element)
     if request["bounds"] is [String: Any], attribute(element, "AXFullScreen") as? Bool == true {
         guard settable(element, "AXFullScreen"),
               AXUIElementSetAttributeValue(element, "AXFullScreen" as CFString, kCFBooleanFalse) == .success else {
@@ -371,10 +382,11 @@ func setBounds(_ request: [String: Any]) throws {
 
 func focusWindow(_ request: [String: Any]) throws {
     let (pid, _, app, window) = try targetWindow(request)
-    let process = AXUIElementCreateApplication(pid)
+    let process = configureAXTimeout(AXUIElementCreateApplication(pid))
     guard let element = matchingElement(window, in: process) else {
         throw NSError(domain: "XCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "window is not accessible"])
     }
+    configureAXTimeout(element)
     if (attribute(element, kAXMinimizedAttribute as String) as? Bool) == true {
         AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
     }

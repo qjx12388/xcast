@@ -54,6 +54,25 @@ pub fn request_permissions(data: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn passive_accessibility_granted() -> bool {
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXIsProcessTrusted() -> u8;
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGPreflightListenEventAccess() -> bool;
+    }
+    // Strictly passive TCC queries: never prompt or open System Settings dialogs.
+    unsafe { AXIsProcessTrusted() != 0 && CGPreflightListenEventAccess() }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn passive_accessibility_granted() -> bool {
+    true
+}
+
 #[derive(Default)]
 pub struct Expander {
     child: Option<Child>,
@@ -91,6 +110,35 @@ impl Expander {
         self.config = None;
         self.permission_blocked = false;
         self.retry_at = None;
+    }
+
+    #[allow(dead_code)]
+    pub fn is_permission_blocked(&self) -> bool {
+        self.permission_blocked
+    }
+
+    /// Passively checks whether Accessibility / Input Monitoring access is now granted
+    /// via `AXIsProcessTrusted()` (never prompting or opening TCC dialogs). When access
+    /// is newly granted while `permission_blocked`, clears the block so the daemon restarts
+    /// automatically on the next reconcile cycle.
+    #[allow(dead_code)]
+    pub fn recheck_permission_passive(&mut self) -> bool {
+        self.recheck_permission_passive_with(passive_accessibility_granted)
+    }
+
+    fn recheck_permission_passive_with(&mut self, check: impl FnOnce() -> bool) -> bool {
+        if !self.permission_blocked {
+            return false;
+        }
+        if check() {
+            self.permission_blocked = false;
+            self.retry_at = None;
+            self.config = None;
+            self.status = "Accessibility granted; restarting Text Expansion…".into();
+            true
+        } else {
+            false
+        }
     }
 
     pub fn take_requests(&mut self) -> Vec<Value> {
@@ -159,12 +207,23 @@ impl Expander {
     }
 
     fn reconcile(&mut self, store: &Store, data: &Path) -> Result<bool> {
+        self.reconcile_with_permission_check(store, data, passive_accessibility_granted)
+    }
+
+    fn reconcile_with_permission_check(
+        &mut self,
+        store: &Store,
+        data: &Path,
+        passive_permission_check: impl FnOnce() -> bool,
+    ) -> Result<bool> {
         let before = self.status.clone();
         let settings = store.text_expansion_settings()?;
         // Pausing must not depend on whether the keyword map can be loaded.
         if !settings.enabled {
             self.stop();
             self.config = None;
+            self.permission_blocked = false;
+            self.retry_at = None;
             self.status = "Text Expansion paused".into();
             return Ok(before != self.status);
         }
@@ -202,6 +261,12 @@ impl Expander {
         }
         if self.writer.as_ref().is_some_and(|writer| writer.is_finished()) {
             bail!("text expander input writer stopped");
+        }
+        if self.permission_blocked
+            && self.retry_at.is_none_or(|t| Instant::now() >= t)
+            && !self.recheck_permission_passive_with(passive_permission_check)
+        {
+            self.retry_at = Some(Instant::now() + Duration::from_secs(2));
         }
         let mut started = false;
         if self.child.is_none()
@@ -776,5 +841,114 @@ mod tests {
             .unwrap(),
             literal
         );
+    }
+
+    #[test]
+    fn passive_permission_recheck_is_noop_when_not_blocked_and_clears_when_granted() {
+        let mut expander = Expander::default();
+        assert!(!expander.is_permission_blocked());
+        assert!(!expander.recheck_permission_passive_with(|| {
+            panic!("passive check must not run when permission is not blocked")
+        }));
+
+        expander.permission_blocked = true;
+        expander.retry_at = Some(Instant::now() + Duration::from_secs(30));
+        expander.config = Some(json!({"enabled": true}));
+        expander.status = "Blocked".into();
+
+        // Still denied: stays blocked without resetting retry_at/config.
+        assert!(!expander.recheck_permission_passive_with(|| false));
+        assert!(expander.is_permission_blocked());
+        assert!(expander.retry_at.is_some());
+        assert!(expander.config.is_some());
+        assert_eq!(expander.status, "Blocked");
+
+        // Granted: clears permission_blocked, retry_at, and config so next reconcile restarts helper.
+        assert!(expander.recheck_permission_passive_with(|| true));
+        assert!(!expander.is_permission_blocked());
+        assert!(expander.retry_at.is_none());
+        assert!(expander.config.is_none());
+        assert!(expander.status.contains("restarting"));
+
+        // Subsequent call after clearing is a no-op again.
+        assert!(!expander.recheck_permission_passive_with(|| {
+            panic!("must not recheck after block is cleared")
+        }));
+    }
+
+    #[test]
+    fn reconcile_keeps_blocked_on_exit_code_2_and_recovers_passively_without_prompting() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store
+            .upsert(&xcast_core::Entry {
+                id: "snippet:recheck".into(),
+                kind: xcast_core::EntryKind::Snippet,
+                title: "recheck".into(),
+                subtitle: String::new(),
+                target: "expanded".into(),
+            })
+            .unwrap();
+        store
+            .set_snippet_keyword("snippet:recheck", ";recheck")
+            .unwrap();
+        store
+            .set_text_expansion_settings(&xcast_core::TextExpansionSettings {
+                enabled: true,
+                ..Default::default()
+            })
+            .unwrap();
+        let snippets = store.snippet_expansions().unwrap();
+        let expected_cfg = json!({"enabled": true, "excluded_apps": Vec::<String>::new(), "snippets": snippets});
+
+        // Simulate helper exiting with code 2 (missing Accessibility/Input Monitoring).
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "exit 2"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        let mut expander = Expander::default();
+        expander.config = Some(expected_cfg);
+        expander.child = Some(child);
+
+        // First reconcile observes exit code 2 -> sets permission_blocked + 2s backoff.
+        let changed = expander
+            .reconcile_with_permission_check(&store, Path::new("/nonexistent-unused"), || {
+                panic!("must not recheck before backoff elapses")
+            })
+            .unwrap();
+        assert!(changed);
+        assert!(expander.is_permission_blocked());
+        assert!(!expander.running());
+
+        // Simulate backoff elapsed while still denied -> passive check returns false, stays blocked, never spawns.
+        expander.retry_at = Some(Instant::now() - Duration::from_millis(10));
+        let mut checks = 0;
+        let _ = expander
+            .reconcile_with_permission_check(&store, Path::new("/nonexistent-unused"), || {
+                checks += 1;
+                false
+            })
+            .unwrap();
+        assert_eq!(checks, 1);
+        assert!(expander.is_permission_blocked());
+        assert!(!expander.running());
+        assert!(expander.retry_at.is_some_and(|t| t > Instant::now()));
+
+        // Simulate backoff elapsed after user grants access -> passive check clears block and attempts daemon restart.
+        expander.retry_at = Some(Instant::now() - Duration::from_millis(10));
+        let dir = std::env::temp_dir().join(format!("xcast-recheck-{}", uuid::Uuid::new_v4()));
+        let res = expander.reconcile_with_permission_check(&store, &dir, || true);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(res.is_ok(), "expected clean daemon restart attempt: {res:?}");
+        assert!(!expander.is_permission_blocked());
+        // Helper was launched (either running or immediately exited with code 2 on hosts without TCC).
+        assert!(expander.running() || expander.status.contains("Starting Text Expansion"));
+        expander.stop();
     }
 }

@@ -13,6 +13,7 @@ use crate::{
     shortcuts::ShortcutEntry,
 };
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use xcast_core::{
     ai_cli_providers::CliProviderStatus,
     auto_quit::AutoQuitConfig,
@@ -938,7 +939,7 @@ pub fn dictation_view_with_streaming(
     let status_banner = if streaming {
         format!(
             "{}\n\n{}: {input_summary}\n\n{history_summary}",
-            i18n::text("Streaming dictation active — speak now, then press Enter or choose Stop & Insert."),
+            i18n::text("Streaming dictation active — speak now, press Enter to Stop & Insert, or Esc to Cancel."),
             i18n::text("Microphones")
         )
     } else {
@@ -946,8 +947,16 @@ pub fn dictation_view_with_streaming(
     };
     let actions = if streaming {
         vec![
-            json!({"id": "dictate-stream-toggle", "title": i18n::text("Stop & Insert")}),
-            json!({"id": "dictate-stream-cancel", "title": i18n::text("Cancel Streaming Dictation")}),
+            json!({
+                "id": "dictate-stream-toggle",
+                "title": i18n::text("Stop & Insert"),
+                "shortcut": {"modifiers": [], "key": "enter"},
+            }),
+            json!({
+                "id": "dictate-stream-cancel",
+                "title": i18n::text("Cancel Streaming Dictation"),
+                "shortcut": {"modifiers": [], "key": "escape"},
+            }),
             json!({"id": "copy", "title": i18n::text("Copy Formatted Text")}),
             json!({"id": "save", "title": i18n::text("Save Dictation Settings")}),
         ]
@@ -1076,32 +1085,108 @@ pub fn cli_providers_view(statuses: &[CliProviderStatus]) -> Value {
     })
 }
 
+#[allow(dead_code)]
+pub const ACTION_RESET_MENU_ITEM_USAGE: &str = "reset-menu-item-usage";
+#[allow(dead_code)]
+pub const ACTION_RESET_ALL_MENU_USAGE: &str = "reset-all-menu-usage";
+
+pub fn menu_item_frecency_key(item: &MenuItemRecord) -> String {
+    let path = item.path.trim();
+    let title = item.title.trim();
+    if path.is_empty() || path == title {
+        return title.to_owned();
+    }
+    if path.ends_with(&format!("→ {title}")) || path.ends_with(&format!("> {title}")) {
+        return path.to_owned();
+    }
+    format!("{path} → {title}")
+}
+
 pub fn menu_items_view(app_name: &str, pid: u32, items: &[MenuItemRecord]) -> Value {
-    let rows: Vec<Value> = items
+    menu_items_view_with_frecency(app_name, pid, items, &HashMap::new())
+}
+
+pub fn menu_items_view_with_frecency(
+    app_name: &str,
+    pid: u32,
+    items: &[MenuItemRecord],
+    scores: &HashMap<String, f64>,
+) -> Value {
+    let has_any_usage = scores.values().any(|&score| score.is_finite() && score > 0.0);
+    let mut ranked: Vec<(usize, &MenuItemRecord, String, f64)> = items
         .iter()
-        .map(|item| {
+        .enumerate()
+        .map(|(ax_index, item)| {
+            let menu_path = menu_item_frecency_key(item);
+            let raw_score = scores
+                .get(&menu_path)
+                .or_else(|| scores.get(item.path.trim()))
+                .copied()
+                .unwrap_or(0.0);
+            let score = if raw_score.is_finite() && raw_score > 0.0 {
+                raw_score
+            } else {
+                0.0
+            };
+            (ax_index, item, menu_path, score)
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.3.total_cmp(&a.3).then_with(|| a.0.cmp(&b.0)));
+
+    let rows: Vec<Value> = ranked
+        .into_iter()
+        .map(|(_, item, menu_path, score)| {
             let mut accessories = Vec::new();
             if !item.shortcut.is_empty() {
                 accessories.push(json!({"text": item.shortcut}));
+            }
+            let used = score > 0.0;
+            let mut actions = vec![json!({
+                "id": "trigger-menu-item",
+                "title": i18n::text("Trigger Menu Item"),
+            })];
+            if used {
+                actions.push(json!({
+                    "id": ACTION_RESET_MENU_ITEM_USAGE,
+                    "title": i18n::text("Reset Usage"),
+                }));
+            }
+            actions.push(json!({
+                "id": "refresh-menu-items",
+                "title": i18n::text("Refresh Menu Items"),
+            }));
+            if has_any_usage {
+                actions.push(json!({
+                    "id": ACTION_RESET_ALL_MENU_USAGE,
+                    "title": i18n::text("Reset All Menu Usage"),
+                    "style": "destructive",
+                }));
             }
             json!({
                 "id": item.id,
                 "pid": pid,
                 "expectedTitle": item.title,
+                "menuPath": menu_path,
+                "frecencyScore": score,
+                "used": used,
                 "title": item.title,
                 "subtitle": item.path,
                 "accessories": accessories,
                 "keywords": [item.title, item.path, app_name],
-                "actions": [
-                    {"id": "trigger-menu-item", "title": i18n::text("Trigger Menu Item")},
-                    {"id": "refresh-menu-items", "title": i18n::text("Refresh Menu Items")}
-                ]
+                "actions": actions,
             })
         })
         .collect();
     let mut root_actions = vec![
         json!({"id": "refresh-menu-items", "title": i18n::text("Refresh Menu Items")}),
     ];
+    if has_any_usage {
+        root_actions.push(json!({
+            "id": ACTION_RESET_ALL_MENU_USAGE,
+            "title": i18n::text("Reset All Menu Usage"),
+            "style": "destructive",
+        }));
+    }
     if rows.is_empty() {
         root_actions.push(json!({
             "id": "open-accessibility-settings",
@@ -2261,5 +2346,133 @@ mod tests {
             .filter_map(|a| a["id"].as_str())
             .collect();
         assert!(!populated_ids.contains(&"open-accessibility-settings"));
+    }
+
+    #[test]
+    fn menu_items_view_with_frecency_ranks_by_score_and_exposes_reset_actions() {
+        let items = vec![
+            MenuItemRecord {
+                id: "1.0".into(),
+                title: "New Window".into(),
+                path: "File".into(),
+                shortcut: "⌘N".into(),
+            },
+            MenuItemRecord {
+                id: "1.1".into(),
+                title: "Close Window".into(),
+                path: "File".into(),
+                shortcut: "⌘W".into(),
+            },
+            MenuItemRecord {
+                id: "2.0".into(),
+                title: "Reload Page".into(),
+                path: "View → Reload Page".into(),
+                shortcut: "⌘R".into(),
+            },
+            MenuItemRecord {
+                id: "2.1".into(),
+                title: "Actual Size".into(),
+                path: "View".into(),
+                shortcut: "⌘0".into(),
+            },
+        ];
+
+        assert_eq!(menu_item_frecency_key(&items[0]), "File → New Window");
+        assert_eq!(menu_item_frecency_key(&items[1]), "File → Close Window");
+        assert_eq!(menu_item_frecency_key(&items[2]), "View → Reload Page");
+
+        let mut scores = HashMap::new();
+        scores.insert("View → Reload Page".to_owned(), 4.5);
+        scores.insert("File → Close Window".to_owned(), 2.0);
+        scores.insert("View → Actual Size".to_owned(), f64::NAN);
+
+        let view = menu_items_view_with_frecency("Safari", 42, &items, &scores);
+        let rows = view["items"].as_array().unwrap();
+        let ordered_titles: Vec<&str> = rows
+            .iter()
+            .map(|r| r["title"].as_str().unwrap())
+            .collect();
+        // Ranked by score desc (Reload Page 4.5, Close Window 2.0), then AX order (New Window, Actual Size).
+        assert_eq!(
+            ordered_titles,
+            vec!["Reload Page", "Close Window", "New Window", "Actual Size"]
+        );
+
+        let used_actions: Vec<&str> = rows[0]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert_eq!(rows[0]["used"], true);
+        assert_eq!(rows[0]["menuPath"], "View → Reload Page");
+        assert!(used_actions.contains(&ACTION_RESET_MENU_ITEM_USAGE));
+        assert!(used_actions.contains(&ACTION_RESET_ALL_MENU_USAGE));
+
+        let unused_actions: Vec<&str> = rows[2]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert_eq!(rows[2]["used"], false);
+        assert!(!unused_actions.contains(&ACTION_RESET_MENU_ITEM_USAGE));
+        assert!(unused_actions.contains(&ACTION_RESET_ALL_MENU_USAGE));
+
+        let root_actions: Vec<&str> = view["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(root_actions.contains(&ACTION_RESET_ALL_MENU_USAGE));
+
+        // Delegated menu_items_view with empty scores preserves AX order and omits reset actions.
+        let default_view = menu_items_view("Safari", 42, &items);
+        let default_titles: Vec<&str> = default_view["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            default_titles,
+            vec!["New Window", "Close Window", "Reload Page", "Actual Size"]
+        );
+        let default_root_actions: Vec<&str> = default_view["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(!default_root_actions.contains(&ACTION_RESET_ALL_MENU_USAGE));
+    }
+
+    #[test]
+    fn dictation_view_with_streaming_exposes_enter_and_bare_esc_shortcuts() {
+        let settings = DictationSettings::default();
+        let history = DictationHistory::default();
+
+        let streaming = dictation_view_with_streaming(&settings, &history, &[], "hello", true);
+        assert_eq!(streaming["xcastDictationStreaming"], true);
+        let actions = streaming["actions"].as_array().unwrap();
+        let stop = actions
+            .iter()
+            .find(|a| a["id"] == "dictate-stream-toggle")
+            .unwrap();
+        assert_eq!(stop["shortcut"], json!({"modifiers": [], "key": "enter"}));
+        let cancel = actions
+            .iter()
+            .find(|a| a["id"] == "dictate-stream-cancel")
+            .unwrap();
+        assert_eq!(cancel["shortcut"], json!({"modifiers": [], "key": "escape"}));
+        let banner = streaming["fields"][4]["text"].as_str().unwrap();
+        assert!(banner.contains("Enter"));
+        assert!(banner.contains("Esc"));
+
+        let idle = dictation_view_with_streaming(&settings, &history, &[], "", false);
+        assert_eq!(idle["xcastDictationStreaming"], false);
+        let idle_actions = idle["actions"].as_array().unwrap();
+        assert!(idle_actions.iter().all(|a| a.get("shortcut").is_none()));
     }
 }

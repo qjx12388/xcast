@@ -44,6 +44,128 @@ pub(crate) struct Span {
     pub italic: bool,
     pub code: bool,
     pub strike: bool,
+    pub highlight: bool,
+}
+
+pub(crate) fn highlight_background(colors: crate::theme::Palette) -> gpui::Hsla {
+    gpui::Rgba {
+        r: colors.focus.r,
+        g: colors.focus.g,
+        b: colors.focus.b,
+        a: 0.24,
+    }
+    .into()
+}
+
+pub(crate) fn span_highlight_style(
+    span: &Span,
+    colors: crate::theme::Palette,
+) -> gpui::HighlightStyle {
+    let background_color = if span.highlight {
+        Some(highlight_background(colors))
+    } else if span.code {
+        Some(colors.surface.into())
+    } else {
+        None
+    };
+    gpui::HighlightStyle {
+        font_weight: span.bold.then_some(gpui::FontWeight::BOLD),
+        font_style: span.italic.then_some(gpui::FontStyle::Italic),
+        background_color,
+        strikethrough: span.strike.then_some(gpui::StrikethroughStyle::default()),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn styled_highlights(
+    text: &str,
+    spans: &[Span],
+    colors: crate::theme::Palette,
+) -> Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> {
+    let mut out = Vec::with_capacity(spans.len());
+    let mut cursor = 0usize;
+    for span in spans {
+        let start = span.start.max(cursor).min(text.len());
+        let end = span.end.min(text.len());
+        if start < end && text.is_char_boundary(start) && text.is_char_boundary(end) {
+            out.push((start..end, span_highlight_style(span, colors)));
+            cursor = end;
+        }
+    }
+    out
+}
+
+pub(crate) fn styled_text(
+    text: String,
+    spans: &[Span],
+    colors: crate::theme::Palette,
+) -> gpui::StyledText {
+    let highlights = styled_highlights(&text, spans, colors);
+    gpui::StyledText::new(text).with_highlights(highlights)
+}
+
+pub(crate) fn styled_text_slice(
+    slice: &str,
+    byte_offset: usize,
+    spans: &[Span],
+    colors: crate::theme::Palette,
+) -> gpui::StyledText {
+    let slice_end = byte_offset + slice.len();
+    let mut local_spans = Vec::new();
+    for span in spans {
+        if span.end <= byte_offset || span.start >= slice_end {
+            continue;
+        }
+        let start = span.start.saturating_sub(byte_offset);
+        let end = span.end.min(slice_end) - byte_offset;
+        if start < end && slice.is_char_boundary(start) && slice.is_char_boundary(end) {
+            local_spans.push(Span {
+                start,
+                end,
+                ..span.clone()
+            });
+        }
+    }
+    styled_text(slice.to_owned(), &local_spans, colors)
+}
+
+pub(crate) fn styled_inline_checklist_text(
+    raw: &str,
+    checked: bool,
+    colors: crate::theme::Palette,
+) -> gpui::StyledText {
+    let parsed = blocks(raw);
+    let (plain, spans) = if let Some(first) = parsed.into_iter().next() {
+        (first.text, first.spans)
+    } else {
+        (raw.to_owned(), Vec::new())
+    };
+    if !checked {
+        return styled_text(plain, &spans, colors);
+    }
+    let strike_style = gpui::HighlightStyle {
+        strikethrough: Some(gpui::StrikethroughStyle::default()),
+        ..Default::default()
+    };
+    let mut highlights = Vec::new();
+    let mut cursor = 0usize;
+    for span in &spans {
+        let start = span.start.max(cursor).min(plain.len());
+        let end = span.end.min(plain.len());
+        if start < end && plain.is_char_boundary(start) && plain.is_char_boundary(end) {
+            if cursor < start {
+                highlights.push((cursor..start, strike_style));
+            }
+            let mut style = span_highlight_style(span, colors);
+            style.strikethrough = Some(gpui::StrikethroughStyle::default());
+            highlights.push((start..end, style));
+            cursor = end;
+        }
+    }
+    if cursor < plain.len() {
+        highlights.push((cursor..plain.len(), strike_style));
+    }
+    gpui::StyledText::new(plain).with_highlights(highlights)
 }
 
 pub(crate) fn blocks(markdown: &str) -> Vec<Block> {
@@ -121,9 +243,42 @@ pub(crate) fn blocks(markdown: &str) -> Vec<Block> {
             }
             Event::End(TagEnd::TableCell) => {
                 if let Some(cells) = &mut table_cells {
-                    cells.push(text.trim().to_owned());
-                    table_cell_spans.push(std::mem::take(&mut spans));
-                    table_cell_links.push(std::mem::take(&mut links));
+                    let trimmed = text.trim();
+                    let trim_start = text.len() - text.trim_start().len();
+                    let trim_end = trim_start + trimmed.len();
+                    let cell_spans = std::mem::take(&mut spans)
+                        .into_iter()
+                        .filter_map(|mut s| {
+                            let start = s.start.max(trim_start).min(trim_end) - trim_start;
+                            let end = s.end.max(trim_start).min(trim_end) - trim_start;
+                            (start < end
+                                && trimmed.is_char_boundary(start)
+                                && trimmed.is_char_boundary(end))
+                            .then(|| {
+                                s.start = start;
+                                s.end = end;
+                                s
+                            })
+                        })
+                        .collect();
+                    let cell_links = std::mem::take(&mut links)
+                        .into_iter()
+                        .filter_map(|mut l| {
+                            let start = l.start.max(trim_start).min(trim_end) - trim_start;
+                            let end = l.end.max(trim_start).min(trim_end) - trim_start;
+                            (start < end
+                                && trimmed.is_char_boundary(start)
+                                && trimmed.is_char_boundary(end))
+                            .then(|| {
+                                l.start = start;
+                                l.end = end;
+                                l
+                            })
+                        })
+                        .collect();
+                    cells.push(trimmed.to_owned());
+                    table_cell_spans.push(cell_spans);
+                    table_cell_links.push(cell_links);
                     text.clear();
                 }
             }
@@ -231,10 +386,37 @@ pub(crate) fn blocks(markdown: &str) -> Vec<Block> {
                     });
                 }
             }
-            Event::Text(value)
-            | Event::Html(value)
-            | Event::InlineHtml(value)
-            | Event::Code(value) => {
+            Event::Text(value) => {
+                if image_source.is_some() {
+                    image_alt.push_str(&value);
+                } else if matches!(kind, BlockKind::Code) {
+                    text.push_str(&value);
+                } else {
+                    for segment in xcast_core::notes::split_inline_highlights(&value) {
+                        let (chunk, is_highlight) = match segment {
+                            xcast_core::notes::HighlightSegment::Plain(s) => (s, false),
+                            xcast_core::notes::HighlightSegment::Highlighted(s) => (s, true),
+                        };
+                        if chunk.is_empty() {
+                            continue;
+                        }
+                        let start = text.len();
+                        text.push_str(chunk);
+                        if bold > 0 || italic > 0 || strike > 0 || is_highlight {
+                            spans.push(Span {
+                                start,
+                                end: text.len(),
+                                bold: bold > 0,
+                                italic: italic > 0,
+                                code: false,
+                                strike: strike > 0,
+                                highlight: is_highlight,
+                            });
+                        }
+                    }
+                }
+            }
+            Event::Html(value) | Event::InlineHtml(value) | Event::Code(value) => {
                 if image_source.is_some() {
                     image_alt.push_str(&value);
                 } else {
@@ -248,6 +430,7 @@ pub(crate) fn blocks(markdown: &str) -> Vec<Block> {
                             italic: italic > 0,
                             code: inline_code,
                             strike: strike > 0,
+                            highlight: false,
                         });
                     }
                 }
@@ -542,5 +725,84 @@ mod tests {
             rows[3].kind,
             BlockKind::TableRow(vec!["Beta".into(), "2".into()])
         );
+    }
+
+    #[test]
+    fn parses_inline_highlights_across_blocks_and_preserves_code_literals() {
+        let md = "# ==Title== Heading\n\n\
+                  Body with ==key point==, **==bold mark==**, `==code==`, and a == b == c.\n\n\
+                  > Quote ==excerpt== here\n\n\
+                  - List ==item==\n\n\
+                  | ==Col== | Val |\n| --- | --- |\n| ==Cell== | 1 |\n\n\
+                  ```rust\nif x ==y== z {}\n```";
+        let rows = blocks(md);
+
+        assert_eq!(rows[0].kind, BlockKind::Heading(1));
+        assert_eq!(rows[0].text, "Title Heading");
+        assert!(rows[0]
+            .spans
+            .iter()
+            .any(|s| s.highlight && &rows[0].text[s.start..s.end] == "Title"));
+
+        assert_eq!(
+            rows[1].text,
+            "Body with key point, bold mark, ==code==, and a == b == c."
+        );
+        assert!(rows[1]
+            .spans
+            .iter()
+            .any(|s| s.highlight && !s.bold && &rows[1].text[s.start..s.end] == "key point"));
+        assert!(rows[1]
+            .spans
+            .iter()
+            .any(|s| s.highlight && s.bold && &rows[1].text[s.start..s.end] == "bold mark"));
+        assert!(rows[1]
+            .spans
+            .iter()
+            .any(|s| s.code && !s.highlight && &rows[1].text[s.start..s.end] == "==code=="));
+
+        assert_eq!(rows[2].kind, BlockKind::Quote);
+        assert_eq!(rows[2].text, "Quote excerpt here");
+        assert!(rows[2]
+            .spans
+            .iter()
+            .any(|s| s.highlight && &rows[2].text[s.start..s.end] == "excerpt"));
+
+        assert_eq!(rows[3].kind, BlockKind::List);
+        assert_eq!(rows[3].text, "• List item");
+        assert!(rows[3]
+            .spans
+            .iter()
+            .any(|s| s.highlight && &rows[3].text[s.start..s.end] == "item"));
+
+        assert_eq!(
+            rows[4].kind,
+            BlockKind::TableHeader(vec!["Col".into(), "Val".into()])
+        );
+        assert!(rows[4].table_spans[0]
+            .iter()
+            .any(|s| s.highlight && &"Col"[s.start..s.end] == "Col"));
+
+        assert_eq!(
+            rows[5].kind,
+            BlockKind::TableRow(vec!["Cell".into(), "1".into()])
+        );
+        assert!(rows[5].table_spans[0]
+            .iter()
+            .any(|s| s.highlight && &"Cell"[s.start..s.end] == "Cell"));
+
+        assert_eq!(rows[6].kind, BlockKind::Code);
+        assert_eq!(rows[6].text, "if x ==y== z {}");
+        assert!(rows[6].spans.is_empty());
+
+        let palette = crate::theme::CustomTheme::presets()[0].to_palette().unwrap();
+        let hl = styled_highlights(&rows[1].text, &rows[1].spans, palette);
+        assert!(hl.windows(2).all(|w| w[0].0.end <= w[1].0.start));
+        let mark_style = hl
+            .iter()
+            .find(|(range, _)| &rows[1].text[range.clone()] == "key point")
+            .unwrap()
+            .1;
+        assert_eq!(mark_style.background_color, Some(highlight_background(palette)));
     }
 }
