@@ -434,7 +434,7 @@ private func frameMatchesWithinTolerance(_ a: CGRect, _ b: CGRect, tolerance: CG
         abs(a.height - b.height) <= tolerance
 }
 
-func setBounds(_ request: [String: Any]) throws {
+func setBounds(_ request: [String: Any]) throws -> Any {
     let (pid, number, _, window) = try targetWindow(request)
     let process = configureAXTimeout(AXUIElementCreateApplication(pid))
     // AX omits inactive-Space windows; retain a handle when available, or resolve after moving.
@@ -487,12 +487,24 @@ func setBounds(_ request: [String: Any]) throws {
         }
     }
     if !hasBoundsChanges(request["bounds"]) {
-        return
+        return NSNull()
     }
     guard let element = originalElement ?? matchingElement(window, targetWindowID: number, in: process) else {
         throw NSError(domain: "XCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "window is unavailable to Accessibility"])
     }
     configureAXTimeout(element)
+    // Chromium/Electron apps enable AXEnhancedUserInterface which introduces laggy AX
+    // animation and incomplete shrinks; temporarily disable it during move/resize and restore.
+    let enhancedUIKey = "AXEnhancedUserInterface" as CFString
+    let hadEnhancedUI = (attribute(process, "AXEnhancedUserInterface") as? Bool) == true
+    if hadEnhancedUI {
+        _ = AXUIElementSetAttributeValue(process, enhancedUIKey, kCFBooleanFalse)
+    }
+    defer {
+        if hadEnhancedUI {
+            _ = AXUIElementSetAttributeValue(process, enhancedUIKey, kCFBooleanTrue)
+        }
+    }
     if request["bounds"] is [String: Any], attribute(element, "AXFullScreen") as? Bool == true {
         guard settable(element, "AXFullScreen"),
               AXUIElementSetAttributeValue(element, "AXFullScreen" as CFString, kCFBooleanFalse) == .success else {
@@ -524,7 +536,7 @@ func setBounds(_ request: [String: Any]) throws {
               AXUIElementSetAttributeValue(element, "AXFullScreen" as CFString, kCFBooleanTrue) == .success else {
             throw NSError(domain: "XCast", code: 3, userInfo: [NSLocalizedDescriptionKey: "window cannot enter fullscreen"])
         }
-        return
+        return ["bounds": "fullscreen"]
     }
     guard let bounds = request["bounds"] as? [String: Any] else {
         throw NSError(domain: "XCast", code: 3, userInfo: [NSLocalizedDescriptionKey: "invalid window bounds"])
@@ -612,14 +624,15 @@ func setBounds(_ request: [String: Any]) throws {
         }
     }
 
-    func settled(at frame: CGRect, fields: Set<String>, allowClamping: Bool, restoring: Bool = false) -> Bool {
+    func settled(at frame: CGRect, fields: Set<String>, allowClamping: Bool, restoring: Bool = false) -> CGRect? {
         let start = Date()
         let deadline = start.addingTimeInterval(1.2)
         var matching = 0
         var previousFrame: CGRect?
         var stableCount = 0
-        var retriedPosition = false
+        var retryCount = 0
         let positionFields = Set(position.keys)
+        let sizeFieldKeys = Set(sizeFields.keys)
         while Date() < deadline {
             Thread.sleep(forTimeInterval: 0.05)
             guard let origin = point(element), let dimensions = size(element) else {
@@ -631,21 +644,33 @@ func setBounds(_ request: [String: Any]) throws {
             let actual = CGRect(origin: origin, size: dimensions)
             if geometryMatches(actual, frame, fields: fields) {
                 matching += 1
-                if matching >= 4 { return true }
+                if matching >= 4 { return actual }
             } else {
                 matching = 0
-                if !restoring && !retriedPosition && !position.isEmpty && !sizeFields.isEmpty
-                    && Date().timeIntervalSince(start) >= 0.12
-                    && !geometryMatches(actual, frame, fields: positionFields)
-                {
-                    retriedPosition = true
-                    var p = frame.origin
-                    if let value = AXValueCreate(.cgPoint, &p) {
-                        _ = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
+                let elapsed = Date().timeIntervalSince(start)
+                let nextRetryAt = retryCount == 0 ? 0.12 : 0.30
+                if !restoring && retryCount < 2 && elapsed >= nextRetryAt {
+                    var retried = false
+                    if !sizeFields.isEmpty && !geometryMatches(actual, frame, fields: sizeFieldKeys) {
+                        var s = frame.size
+                        if let value = AXValueCreate(.cgSize, &s) {
+                            _ = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
+                            retried = true
+                        }
                     }
-                    previousFrame = nil
-                    stableCount = 0
-                    continue
+                    if !position.isEmpty && !geometryMatches(actual, frame, fields: positionFields) {
+                        var p = frame.origin
+                        if let value = AXValueCreate(.cgPoint, &p) {
+                            _ = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
+                            retried = true
+                        }
+                    }
+                    retryCount += 1
+                    if retried {
+                        previousFrame = nil
+                        stableCount = 0
+                        continue
+                    }
                 }
             }
             if allowClamping {
@@ -655,24 +680,50 @@ func setBounds(_ request: [String: Any]) throws {
                     stableCount = 0
                 }
                 previousFrame = actual
-                if Date().timeIntervalSince(start) >= 0.25 && stableCount >= 3 && matchesTargetDisplay(actual) {
-                    return true
+                if retryCount >= 1 && Date().timeIntervalSince(start) >= 0.25 && stableCount >= 3 && matchesTargetDisplay(actual) {
+                    return actual
                 }
             }
         }
-        return false
+        return nil
     }
     do {
         try apply(targetPosition, targetSize)
         // AX can return success before AppKit clamps or ignores a cross-display rectangle.
-        guard settled(at: targetFrame, fields: requestedFields, allowClamping: allowAppClamping) else {
+        guard let settledFrame = settled(at: targetFrame, fields: requestedFields, allowClamping: allowAppClamping) else {
             throw NSError(domain: "XCast", code: 21, userInfo: [NSLocalizedDescriptionKey: "window manager did not apply requested bounds"])
         }
+        return [
+            "bounds": [
+                "position": ["x": settledFrame.minX, "y": settledFrame.minY],
+                "size": ["width": settledFrame.width, "height": settledFrame.height],
+            ],
+        ]
     } catch {
         try? apply(originalPosition, originalSize, restoring: true)
-        let restored = settled(at: CGRect(origin: originalPosition, size: originalSize), fields: ["x", "y", "width", "height"], allowClamping: false, restoring: true)
+        let restored = settled(at: CGRect(origin: originalPosition, size: originalSize), fields: ["x", "y", "width", "height"], allowClamping: false, restoring: true) != nil
         throw NSError(domain: "XCast", code: 21, userInfo: [NSLocalizedDescriptionKey:
             "\(error.localizedDescription); original geometry \(restored ? "restored" : "restoration not confirmed")"])
+    }
+}
+
+func raiseWindow(_ request: [String: Any]) throws {
+    let (pid, number, app, window) = try targetWindow(request)
+    let process = configureAXTimeout(AXUIElementCreateApplication(pid))
+    guard let element = matchingElement(window, targetWindowID: number, in: process) else {
+        throw NSError(domain: "XCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "window is not accessible"])
+    }
+    configureAXTimeout(element)
+    if (attribute(element, kAXMinimizedAttribute as String) as? Bool) == true {
+        return
+    }
+    AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+    if (request["activateApp"] as? Bool) == true {
+        if #available(macOS 14.0, *) {
+            app.activate()
+        } else {
+            app.activate(options: [.activateIgnoringOtherApps])
+        }
     }
 }
 
@@ -844,7 +895,7 @@ do {
               let request = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw NSError(domain: "XCast", code: 10, userInfo: [NSLocalizedDescriptionKey: "invalid request"])
         }
-        try setBounds(request)
+        result = try setBounds(request)
     case "focus":
         guard CommandLine.arguments.count == 4,
               let data = CommandLine.arguments[3].data(using: .utf8),
@@ -852,6 +903,13 @@ do {
             throw NSError(domain: "XCast", code: 10, userInfo: [NSLocalizedDescriptionKey: "invalid request"])
         }
         try focusWindow(request)
+    case "raise":
+        guard CommandLine.arguments.count == 4,
+              let data = CommandLine.arguments[3].data(using: .utf8),
+              let request = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw NSError(domain: "XCast", code: 10, userInfo: [NSLocalizedDescriptionKey: "invalid request"])
+        }
+        try raiseWindow(request)
     case "membership":
         guard CommandLine.arguments.count == 4,
               let data = CommandLine.arguments[3].data(using: .utf8),

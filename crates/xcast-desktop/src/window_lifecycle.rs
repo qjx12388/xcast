@@ -266,6 +266,12 @@ pub fn install(view: WindowHandle<Launcher>, cx: &mut App) {
             launcher.clipboard_watcher.take();
             launcher.text_expander = Default::default();
             launcher.keep_awake.stop();
+            launcher
+                .window_pin_monitor_stop
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            if let Ok(mut pinned) = launcher.window_pinned.lock() {
+                pinned.clear();
+            }
             launcher.hotkeys.take();
         });
         // Allow extension close messages to flush before the native event loop ends.

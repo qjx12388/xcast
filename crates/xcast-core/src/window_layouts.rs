@@ -2775,7 +2775,7 @@ impl AppMatch {
         }
     }
 
-    fn describe(&self) -> String {
+    pub fn describe(&self) -> String {
         match self {
             Self::ActiveApp => "active application".to_owned(),
             Self::BundleId(bundle) => bundle.trim().to_owned(),
@@ -3363,6 +3363,528 @@ pub fn plan_app_window_tiling(
         skipped_unpositionable,
         wrapped_count,
     })
+}
+
+pub fn plan_specific_windows_tiling(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    selected_window_ids: &[String],
+    target_desktop_id: Option<&str>,
+    layout: AppTileLayout,
+    gaps: WindowGaps,
+) -> Result<AppTilePlan> {
+    if let AppTileLayout::CustomGrid { cols, rows } = layout {
+        AppTileLayout::custom_grid(cols, rows)?;
+    }
+
+    let mut ordered_ids: Vec<&str> = Vec::with_capacity(selected_window_ids.len());
+    let mut seen_ids = std::collections::HashSet::new();
+    for raw in selected_window_ids {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() && seen_ids.insert(trimmed) {
+            ordered_ids.push(trimmed);
+        }
+    }
+    if ordered_ids.is_empty() {
+        bail!("Select at least one window to tile");
+    }
+
+    let active = usable_active_desktops(desktops);
+    if active.is_empty() {
+        bail!("No active desktop display available");
+    }
+
+    let target_desktop = if target_desktop_id.is_some_and(|id| !id.trim().is_empty()) {
+        resolve_target_desktop(windows, desktops, &active, target_desktop_id)?
+    } else if let Some(first_selected) = ordered_ids.iter().find_map(|id| {
+        windows.iter().find(|w| {
+            w.id == *id
+                && !is_xcast_self_window(w)
+                && !window_is_on_inactive_space(w, desktops, &active)
+        })
+    }) {
+        &active[resolve_desktop_index(first_selected, &active)]
+    } else {
+        resolve_target_desktop(windows, desktops, &active, None)?
+    };
+
+    let mut eligible: Vec<&WindowInfo> = Vec::with_capacity(ordered_ids.len());
+    let mut skipped_fullscreen = 0usize;
+    let mut skipped_unpositionable = 0usize;
+
+    for id in ordered_ids {
+        let Some(window) = windows
+            .iter()
+            .find(|w| w.id == id && !is_xcast_self_window(w))
+        else {
+            continue;
+        };
+
+        if window.fullscreen {
+            skipped_fullscreen += 1;
+            continue;
+        }
+
+        // Never move windows across macOS Spaces from an inactive Space.
+        if window_is_on_inactive_space(window, desktops, &active) {
+            continue;
+        }
+
+        // Never emit a same-screen cross-Space move.
+        let on_target = window_on_target_desktop(window, target_desktop, desktops, &active);
+        if !on_target {
+            let win_active = &active[resolve_desktop_index(window, &active)];
+            if !win_active.screen_id.is_empty()
+                && !target_desktop.screen_id.is_empty()
+                && win_active.screen_id == target_desktop.screen_id
+                && win_active.id != target_desktop.id
+            {
+                continue;
+            }
+        }
+
+        if !window.positionable {
+            skipped_unpositionable += 1;
+            continue;
+        }
+
+        eligible.push(window);
+    }
+
+    if eligible.is_empty() {
+        if skipped_fullscreen > 0 || skipped_unpositionable > 0 {
+            bail!(
+                "No selected windows could be tiled ({skipped_fullscreen} fullscreen, {skipped_unpositionable} unpositionable skipped)"
+            );
+        }
+        bail!("No selected windows are available to tile");
+    }
+
+    let slots = compute_layout_slots(target_desktop.frame, gaps, layout, eligible.len())?;
+    if slots.is_empty() {
+        bail!("Layout `{}` produced no tile slots", layout.title());
+    }
+
+    let distinct_apps: std::collections::HashSet<String> = eligible
+        .iter()
+        .filter_map(|w| app_group_key(w))
+        .collect();
+    let (app_name, bundle_id) = if distinct_apps.len() == 1 {
+        let name = eligible
+            .iter()
+            .map(|w| w.app_name.trim())
+            .find(|name| !name.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| "Selected Windows".to_owned());
+        let bundle = eligible
+            .iter()
+            .map(|w| w.bundle_id.trim())
+            .find(|b| !b.is_empty())
+            .unwrap_or("")
+            .to_owned();
+        (name, bundle)
+    } else {
+        ("Selected Windows".to_owned(), String::new())
+    };
+
+    let mut wrapped_count = 0usize;
+    let mut any_cross_display = false;
+    let mut assignments = Vec::with_capacity(eligible.len());
+    for (idx, window) in eligible.iter().enumerate() {
+        let wrapped = idx >= slots.len();
+        if wrapped {
+            wrapped_count += 1;
+        }
+        let slot_index = idx % slots.len();
+        let (target_rect, slot_label) = &slots[slot_index];
+        let on_target = window_on_target_desktop(window, target_desktop, desktops, &active);
+        if !on_target {
+            any_cross_display = true;
+        }
+        let desktop_id = (!on_target).then(|| target_desktop.id.clone());
+        let previous = UndoSnapshot {
+            desktop_id: window.desktop_id.clone(),
+            bounds: match window.bounds {
+                Some(rect) => SavedBounds::Rect(rect),
+                None => SavedBounds::Fullscreen,
+            },
+        };
+        assignments.push(AppTileAssignment {
+            window_id: window.id.clone(),
+            window_title: window.title.clone(),
+            slot_index,
+            slot_label: slot_label.clone(),
+            desktop_id,
+            previous,
+            target: *target_rect,
+            resizable: window.resizable,
+            wrapped,
+        });
+    }
+
+    let scope = if any_cross_display {
+        TileScope::AllDisplays
+    } else {
+        TileScope::ActiveDisplay
+    };
+
+    Ok(AppTilePlan {
+        app_name,
+        bundle_id,
+        target_desktop_id: target_desktop.id.clone(),
+        target_screen_id: target_desktop.screen_id.clone(),
+        layout,
+        scope,
+        assignments,
+        skipped_fullscreen,
+        skipped_unpositionable,
+        wrapped_count,
+    })
+}
+
+fn rects_overlap_beyond_tolerance(a: WindowRect, b: WindowRect, tolerance: f64) -> bool {
+    let overlap_w = (a.x + a.width).min(b.x + b.width) - a.x.max(b.x);
+    let overlap_h = (a.y + a.height).min(b.y + b.height) - a.y.max(b.y);
+    overlap_w > tolerance && overlap_h > tolerance
+}
+
+/// Reflows tiled window assignments when an app enforces a minimum window size
+/// (such as Chrome's ~500 px minimum width on macOS) that causes distinct slots to
+/// overlap or overflow `display_frame`.
+///
+/// Strategy:
+/// 1. If clamped windows in each planned row still fit inside `display_frame` with
+///    `gaps.outer`/`gaps.inner`, pack rows cleanly left-to-right with zero overlap while
+///    preserving the layout's row structure.
+/// 2. Otherwise reduce columns to `max_cols = floor((usable_w + inner) / (min_w + inner)).max(1)`
+///    and compute clean non-overlapping rows (`ceil(N / max_cols)` bounded by `max_rows`).
+pub fn reflow_clamped_tile_assignments(
+    plan: &AppTilePlan,
+    settled_rects: &HashMap<String, WindowRect>,
+    display_frame: WindowRect,
+    gaps: WindowGaps,
+) -> Option<Vec<AppTileAssignment>> {
+    if plan.layout == AppTileLayout::Cascade || plan.assignments.is_empty() {
+        return None;
+    }
+
+    let outer = f64::from(gaps.outer.min(MAX_GAP_PX));
+    let inner = f64::from(gaps.inner.min(MAX_GAP_PX));
+    let usable_x = display_frame.x + outer;
+    let usable_y = display_frame.y + outer;
+    let usable_w = (display_frame.width - 2.0 * outer).max(1.0);
+    let usable_h = (display_frame.height - 2.0 * outer).max(1.0);
+    let max_x = display_frame.x + display_frame.width;
+    let max_y = display_frame.y + display_frame.height;
+
+    let mut min_clamped_w = 0.0_f64;
+    let mut min_clamped_h = 0.0_f64;
+    let mut any_clamped = false;
+
+    for a in &plan.assignments {
+        let Some(actual) = settled_rects.get(&a.window_id) else {
+            continue;
+        };
+        if actual.width > a.target.width + 2.0 {
+            any_clamped = true;
+            min_clamped_w = min_clamped_w.max(actual.width);
+        }
+        if actual.height > a.target.height + 2.0 {
+            any_clamped = true;
+            min_clamped_h = min_clamped_h.max(actual.height);
+        }
+    }
+    if !any_clamped {
+        return None;
+    }
+
+    let mut has_conflict = false;
+    for (i, a) in plan.assignments.iter().enumerate() {
+        let Some(&ra) = settled_rects.get(&a.window_id) else {
+            continue;
+        };
+        if ra.x < display_frame.x - 2.0
+            || ra.y < display_frame.y - 2.0
+            || ra.x + ra.width > max_x + 2.0
+            || ra.y + ra.height > max_y + 2.0
+        {
+            has_conflict = true;
+            break;
+        }
+        for b in plan.assignments.iter().skip(i + 1) {
+            if a.slot_index == b.slot_index {
+                continue;
+            }
+            let Some(&rb) = settled_rects.get(&b.window_id) else {
+                continue;
+            };
+            if rects_overlap_beyond_tolerance(ra, rb, 2.0) {
+                has_conflict = true;
+                break;
+            }
+        }
+        if has_conflict {
+            break;
+        }
+    }
+    if !has_conflict {
+        return None;
+    }
+
+    // Attempt 1: pack existing planned rows left-to-right if all rows fit within display_frame.
+    let non_wrapped_indices: Vec<usize> = plan
+        .assignments
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| !a.wrapped)
+        .map(|(i, _)| i)
+        .collect();
+    if non_wrapped_indices.len() == plan.assignments.len() {
+        let mut row_groups: Vec<(f64, Vec<usize>)> = Vec::new();
+        for &idx in &non_wrapped_indices {
+            let y = plan.assignments[idx].target.y;
+            if let Some((_, group)) = row_groups.iter_mut().find(|(ry, _)| (*ry - y).abs() <= 2.0) {
+                group.push(idx);
+            } else {
+                row_groups.push((y, vec![idx]));
+            }
+        }
+        row_groups.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, group) in &mut row_groups {
+            group.sort_by(|&i, &j| {
+                plan.assignments[i]
+                    .target
+                    .x
+                    .total_cmp(&plan.assignments[j].target.x)
+            });
+        }
+
+        type RowCellSpec = (usize, f64, f64);
+        let mut row_specs: Vec<(f64, Vec<RowCellSpec>)> = Vec::with_capacity(row_groups.len());
+        let mut all_rows_fit = true;
+        let mut total_h = 0.0_f64;
+
+        for (row_idx, (_, group)) in row_groups.iter().enumerate() {
+            let mut row_w = 0.0_f64;
+            let mut row_h = 0.0_f64;
+            let mut cells = Vec::with_capacity(group.len());
+            for (col_idx, &idx) in group.iter().enumerate() {
+                let a = &plan.assignments[idx];
+                let settled = settled_rects.get(&a.window_id).copied().unwrap_or(a.target);
+                let w = a.target.width.max(settled.width).ceil();
+                let h = a.target.height.max(settled.height).ceil();
+                if col_idx > 0 {
+                    row_w += inner;
+                }
+                row_w += w;
+                row_h = row_h.max(h);
+                cells.push((idx, w, h));
+            }
+            if row_w > usable_w + 0.5 {
+                all_rows_fit = false;
+                break;
+            }
+            if row_idx > 0 {
+                total_h += inner;
+            }
+            total_h += row_h;
+            row_specs.push((row_h, cells));
+        }
+
+        if all_rows_fit && total_h <= usable_h + 0.5 {
+            let mut updated = plan.assignments.clone();
+            let mut cur_y = usable_y;
+            for (row_idx, (row_h, cells)) in row_specs.iter().enumerate() {
+                if row_idx > 0 {
+                    cur_y += inner;
+                }
+                let mut cur_x = usable_x;
+                for (col_idx, &(idx, w, h)) in cells.iter().enumerate() {
+                    if col_idx > 0 {
+                        cur_x += inner;
+                    }
+                    updated[idx].target = WindowRect {
+                        x: cur_x,
+                        y: cur_y,
+                        width: w,
+                        height: h,
+                    };
+                    cur_x += w;
+                }
+                cur_y += row_h;
+            }
+            return Some(updated);
+        }
+    }
+
+    // Attempt 2: reduce columns to what fits with the app's observed minimum width/height
+    // and partition display_frame into clean non-overlapping grid cells.
+    let n = plan.assignments.len();
+    let max_cols = if min_clamped_w > 0.0 {
+        ((usable_w + inner) / (min_clamped_w + inner))
+            .floor()
+            .max(1.0) as usize
+    } else {
+        n.clamp(1, 6)
+    };
+    let cols = max_cols.min(n).clamp(1, u8::MAX as usize);
+    let needed_rows = n.div_ceil(cols).max(1);
+    let max_rows = if min_clamped_h > 0.0 {
+        ((usable_h + inner) / (min_clamped_h + inner))
+            .floor()
+            .max(1.0) as usize
+    } else {
+        needed_rows
+    };
+    let rows = needed_rows.min(max_rows).clamp(1, u8::MAX as usize);
+    let slot_count = cols * rows;
+
+    let mut updated = plan.assignments.clone();
+    for (idx, assignment) in updated.iter_mut().enumerate() {
+        let slot_idx = idx % slot_count;
+        let row = slot_idx / cols;
+        let col = slot_idx % cols;
+        if let Ok(rect) = compute_grid_cell_rect(
+            display_frame,
+            gaps,
+            cols as u8,
+            rows as u8,
+            col as u8,
+            row as u8,
+            1,
+            1,
+        ) {
+            assignment.slot_index = slot_idx;
+            assignment.wrapped = idx >= slot_count;
+            assignment.target = rect;
+            assignment.slot_label = format!("R{} C{} ({cols}×{rows})", row + 1, col + 1);
+        }
+    }
+    Some(updated)
+}
+
+pub const PINNED_TILE_DRIFT_TOLERANCE_PX: f64 = 3.0;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinnedTileWindow {
+    pub window_id: String,
+    pub locked_rect: WindowRect,
+    pub desktop_id: String,
+    pub app_name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinnedTileState {
+    pub layout_title: String,
+    pub entries: Vec<PinnedTileWindow>,
+}
+
+impl PinnedTileState {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn set_session(&mut self, layout_title: impl Into<String>, entries: Vec<PinnedTileWindow>) {
+        if entries.is_empty() {
+            self.clear();
+            return;
+        }
+        self.layout_title = layout_title.into();
+        self.entries = entries;
+    }
+
+    pub fn detach_window(&mut self, id: &str) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|entry| entry.window_id != id);
+        if self.entries.is_empty() {
+            self.layout_title.clear();
+        }
+        self.entries.len() != before
+    }
+
+    pub fn clear(&mut self) -> usize {
+        let count = self.entries.len();
+        self.entries.clear();
+        self.layout_title.clear();
+        count
+    }
+
+    /// Prunes entries whose windows are no longer present in `live_windows`,
+    /// preserving entries residing on temporarily inactive Spaces.
+    pub fn prune_closed_windows(
+        &mut self,
+        live_windows: &[WindowInfo],
+        live_desktops: &[DesktopInfo],
+    ) -> usize {
+        let before = self.entries.len();
+        let live_ids: std::collections::HashSet<&str> =
+            live_windows.iter().map(|w| w.id.as_str()).collect();
+        self.entries.retain(|entry| {
+            if live_ids.contains(entry.window_id.as_str()) {
+                return true;
+            }
+            if entry.desktop_id.is_empty() || live_desktops.is_empty() {
+                return false;
+            }
+            // Keep entry if its recorded Space currently exists but is inactive (user switched Spaces).
+            live_desktops
+                .iter()
+                .any(|d| d.id == entry.desktop_id && !d.active && d.desktop_type != "fullscreen")
+        });
+        if self.entries.is_empty() {
+            self.layout_title.clear();
+        }
+        before - self.entries.len()
+    }
+
+    /// Returns locked entries whose live window bounds have drifted by more than
+    /// `PINNED_TILE_DRIFT_TOLERANCE_PX` (> 3 px), skipping fullscreen, unpositionable,
+    /// missing, or inactive-Space windows.
+    pub fn detect_drifted_pinned_windows(
+        &self,
+        live_windows: &[WindowInfo],
+        live_desktops: &[DesktopInfo],
+    ) -> Vec<PinnedTileWindow> {
+        let active_desktops = usable_active_desktops(live_desktops);
+        let mut drifted = Vec::new();
+        for entry in &self.entries {
+            let Some(live) = live_windows.iter().find(|w| w.id == entry.window_id) else {
+                continue;
+            };
+            if live.fullscreen || !live.positionable {
+                continue;
+            }
+            let Some(actual) = live.bounds else {
+                continue;
+            };
+            if window_is_on_inactive_space(live, live_desktops, &active_desktops) {
+                continue;
+            }
+            if !entry.desktop_id.is_empty()
+                && live_desktops
+                    .iter()
+                    .any(|d| d.id == entry.desktop_id && (!d.active || d.desktop_type == "fullscreen"))
+            {
+                continue;
+            }
+            let pos_drifted = (actual.x - entry.locked_rect.x).abs() > PINNED_TILE_DRIFT_TOLERANCE_PX
+                || (actual.y - entry.locked_rect.y).abs() > PINNED_TILE_DRIFT_TOLERANCE_PX;
+            let size_drifted = live.resizable
+                && ((actual.width - entry.locked_rect.width).abs() > PINNED_TILE_DRIFT_TOLERANCE_PX
+                    || (actual.height - entry.locked_rect.height).abs()
+                        > PINNED_TILE_DRIFT_TOLERANCE_PX);
+            if pos_drifted || size_drifted {
+                drifted.push(entry.clone());
+            }
+        }
+        drifted
+    }
 }
 
 #[cfg(test)]
@@ -5079,5 +5601,441 @@ mod tests {
         assert_eq!(history.batch_count(), MAX_UNDO_BATCHES);
         let latest = history.pop_batch().unwrap();
         assert_eq!(latest.label, format!("Batch {}", MAX_UNDO_BATCHES + 4));
+    }
+
+    #[test]
+    fn plan_specific_windows_tiling_preserves_exact_order_and_supports_cross_app_subsets() {
+        let d1 = desktop(
+            "space:1",
+            "disp-1",
+            true,
+            "user",
+            WindowRect {
+                x: 0.0,
+                y: 25.0,
+                width: 1800.0,
+                height: 1080.0,
+            },
+        );
+        let d2 = desktop(
+            "space:2",
+            "disp-2",
+            true,
+            "user",
+            WindowRect {
+                x: -2560.0,
+                y: 0.0,
+                width: 2560.0,
+                height: 1440.0,
+            },
+        );
+        let d1_inactive = desktop(
+            "space:1-off",
+            "disp-1",
+            false,
+            "user",
+            WindowRect {
+                x: 0.0,
+                y: 25.0,
+                width: 1800.0,
+                height: 1080.0,
+            },
+        );
+        let desktops = vec![d1, d2, d1_inactive];
+
+        let c1 = app_window(
+            "10:1",
+            "Google Chrome",
+            "com.google.Chrome",
+            "space:1",
+            true,
+            WindowRect {
+                x: 10.0,
+                y: 40.0,
+                width: 600.0,
+                height: 500.0,
+            },
+        );
+        let c2 = app_window(
+            "10:2",
+            "Google Chrome",
+            "com.google.Chrome",
+            "space:1",
+            false,
+            WindowRect {
+                x: 700.0,
+                y: 40.0,
+                width: 600.0,
+                height: 500.0,
+            },
+        );
+        let term = app_window(
+            "20:1",
+            "Terminal",
+            "com.apple.Terminal",
+            "space:2",
+            false,
+            WindowRect {
+                x: -2400.0,
+                y: 100.0,
+                width: 800.0,
+                height: 600.0,
+            },
+        );
+        let mut fs_win = app_window(
+            "10:3",
+            "Google Chrome",
+            "com.google.Chrome",
+            "space:1",
+            false,
+            WindowRect {
+                x: 0.0,
+                y: 0.0,
+                width: 1800.0,
+                height: 1169.0,
+            },
+        );
+        fs_win.fullscreen = true;
+        fs_win.bounds = None;
+        let mut unpos = app_window(
+            "10:4",
+            "Google Chrome",
+            "com.google.Chrome",
+            "space:1",
+            false,
+            WindowRect {
+                x: 200.0,
+                y: 200.0,
+                width: 300.0,
+                height: 200.0,
+            },
+        );
+        unpos.positionable = false;
+        let off_space = app_window(
+            "10:5",
+            "Google Chrome",
+            "com.google.Chrome",
+            "space:1-off",
+            false,
+            WindowRect {
+                x: 50.0,
+                y: 50.0,
+                width: 500.0,
+                height: 400.0,
+            },
+        );
+        let windows = vec![c1, c2, term, fs_win, unpos, off_space];
+
+        // Reverse order (c2 before c1, plus cross-app Terminal from Display 2, plus skipped entries)
+        let selected = vec![
+            "10:2".to_owned(),
+            "20:1".to_owned(),
+            "10:1".to_owned(),
+            "10:2".to_owned(), // duplicate ignored
+            "10:3".to_owned(), // fullscreen skipped
+            "10:4".to_owned(), // unpositionable skipped
+            "10:5".to_owned(), // inactive space skipped
+        ];
+        let plan = plan_specific_windows_tiling(
+            &windows,
+            &desktops,
+            &selected,
+            Some("space:1"),
+            AppTileLayout::HalvesHorizontal,
+            WindowGaps::default(),
+        )
+        .unwrap();
+
+        assert_eq!(plan.app_name, "Selected Windows");
+        assert!(plan.bundle_id.is_empty());
+        assert_eq!(plan.scope, TileScope::AllDisplays);
+        assert_eq!(plan.skipped_fullscreen, 1);
+        assert_eq!(plan.skipped_unpositionable, 1);
+        assert_eq!(plan.wrapped_count, 1);
+        assert_eq!(plan.assignments.len(), 3);
+        // Exact user order preserved: Slot 1 = 10:2, Slot 2 = 20:1 (gathered), Slot 3 wraps = 10:1
+        assert_eq!(plan.assignments[0].window_id, "10:2");
+        assert_eq!(plan.assignments[0].slot_index, 0);
+        assert_eq!(plan.assignments[0].desktop_id, None);
+        assert_eq!(plan.assignments[1].window_id, "20:1");
+        assert_eq!(plan.assignments[1].slot_index, 1);
+        assert_eq!(plan.assignments[1].desktop_id.as_deref(), Some("space:1"));
+        assert_eq!(plan.assignments[2].window_id, "10:1");
+        assert_eq!(plan.assignments[2].slot_index, 0);
+        assert!(plan.assignments[2].wrapped);
+
+        // Single-app subset preserves app name and bundle ID
+        let single_app_plan = plan_specific_windows_tiling(
+            &windows,
+            &desktops,
+            &["10:2".to_owned(), "10:1".to_owned()],
+            Some("space:1"),
+            AppTileLayout::HalvesHorizontal,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        assert_eq!(single_app_plan.app_name, "Google Chrome");
+        assert_eq!(single_app_plan.bundle_id, "com.google.Chrome");
+        assert_eq!(single_app_plan.assignments[0].window_id, "10:2");
+        assert_eq!(single_app_plan.assignments[1].window_id, "10:1");
+
+        // Empty selection errors
+        assert!(plan_specific_windows_tiling(
+            &windows,
+            &desktops,
+            &[],
+            Some("space:1"),
+            AppTileLayout::HalvesHorizontal,
+            WindowGaps::default(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn pinned_tile_state_detects_drift_skips_fullscreen_or_inactive_and_prunes_closed() {
+        let active_d1 = desktop(
+            "space:1",
+            "disp-1",
+            true,
+            "user",
+            WindowRect {
+                x: 0.0,
+                y: 25.0,
+                width: 1800.0,
+                height: 1080.0,
+            },
+        );
+        let inactive_d2 = desktop(
+            "space:2",
+            "disp-1",
+            false,
+            "user",
+            WindowRect {
+                x: 0.0,
+                y: 25.0,
+                width: 1800.0,
+                height: 1080.0,
+            },
+        );
+        let desktops = vec![active_d1, inactive_d2];
+
+        let locked_a = WindowRect {
+            x: 0.0,
+            y: 25.0,
+            width: 900.0,
+            height: 1080.0,
+        };
+        let locked_b = WindowRect {
+            x: 900.0,
+            y: 25.0,
+            width: 900.0,
+            height: 1080.0,
+        };
+
+        let mut state = PinnedTileState::default();
+        assert!(state.is_empty());
+        state.set_session(
+            "Chrome · Halves",
+            vec![
+                PinnedTileWindow {
+                    window_id: "1:1".to_owned(),
+                    locked_rect: locked_a,
+                    desktop_id: "space:1".to_owned(),
+                    app_name: "Chrome".to_owned(),
+                },
+                PinnedTileWindow {
+                    window_id: "1:2".to_owned(),
+                    locked_rect: locked_b,
+                    desktop_id: "space:1".to_owned(),
+                    app_name: "Chrome".to_owned(),
+                },
+                PinnedTileWindow {
+                    window_id: "1:3".to_owned(),
+                    locked_rect: locked_a,
+                    desktop_id: "space:1".to_owned(),
+                    app_name: "Chrome".to_owned(),
+                },
+                PinnedTileWindow {
+                    window_id: "1:4".to_owned(),
+                    locked_rect: locked_a,
+                    desktop_id: "space:2".to_owned(),
+                    app_name: "Chrome".to_owned(),
+                },
+            ],
+        );
+        assert_eq!(state.len(), 4);
+
+        // 1:1 within 3px tolerance (not drifted), 1:2 drifted by 12px (flagged),
+        // 1:3 closed on active space:1 (pruned), 1:4 absent because space:2 is inactive (preserved).
+        let w1_jitter = app_window(
+            "1:1",
+            "Chrome",
+            "com.google.Chrome",
+            "space:1",
+            false,
+            WindowRect {
+                x: 2.5,
+                y: 26.0,
+                width: 898.0,
+                height: 1080.0,
+            },
+        );
+        let w2_drifted = app_window(
+            "1:2",
+            "Chrome",
+            "com.google.Chrome",
+            "space:1",
+            false,
+            WindowRect {
+                x: 912.0,
+                y: 25.0,
+                width: 900.0,
+                height: 1080.0,
+            },
+        );
+        let live = vec![w1_jitter, w2_drifted.clone()];
+
+        let pruned = state.prune_closed_windows(&live, &desktops);
+        assert_eq!(pruned, 1);
+        assert_eq!(state.len(), 3);
+        assert!(state.entries.iter().any(|e| e.window_id == "1:4"));
+
+        let drifted = state.detect_drifted_pinned_windows(&live, &desktops);
+        assert_eq!(drifted.len(), 1);
+        assert_eq!(drifted[0].window_id, "1:2");
+
+        // Fullscreen window is skipped by drift detection
+        let mut w2_fs = w2_drifted;
+        w2_fs.fullscreen = true;
+        assert!(state
+            .detect_drifted_pinned_windows(&[w2_fs], &desktops)
+            .is_empty());
+
+        // Detach and clear
+        assert!(state.detach_window("1:2"));
+        assert!(!state.detach_window("1:2"));
+        assert_eq!(state.len(), 2);
+        assert_eq!(state.clear(), 2);
+        assert!(state.is_empty());
+        assert!(state.layout_title.is_empty());
+    }
+
+    #[test]
+    fn reflow_clamped_tile_assignments_eliminates_chrome_min_width_overlap_for_3_and_4_windows() {
+        let frame = WindowRect {
+            x: 0.0,
+            y: 39.0,
+            width: 1800.0,
+            height: 1084.0,
+        };
+        let d1 = desktop("space:5", "disp-1", true, "user", frame);
+        let desktops = vec![d1];
+
+        let make_chrome = |id: &str, x: f64| {
+            app_window(
+                id,
+                "Google Chrome",
+                "com.google.Chrome",
+                "space:5",
+                false,
+                WindowRect {
+                    x,
+                    y: 39.0,
+                    width: 800.0,
+                    height: 600.0,
+                },
+            )
+        };
+
+        // Case A: 3 Chrome windows in Eighths (4×2, 450×542 cells) on 1800×1084 -> Chrome clamps to 500px.
+        // 3 × 500 = 1500 <= 1800 -> row packs cleanly with 0px² overlap inside display.
+        let three_windows = vec![
+            make_chrome("10:1", 0.0),
+            make_chrome("10:2", 200.0),
+            make_chrome("10:3", 400.0),
+        ];
+        let plan3 = plan_app_window_tiling(
+            &three_windows,
+            &desktops,
+            &AppMatch::from_window(&three_windows[0]),
+            Some("space:5"),
+            TileScope::ActiveDisplay,
+            AppTileLayout::Eighths,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        let mut settled3 = HashMap::new();
+        for a in &plan3.assignments {
+            settled3.insert(
+                a.window_id.clone(),
+                WindowRect {
+                    x: a.target.x,
+                    y: a.target.y,
+                    width: a.target.width.max(500.0),
+                    height: a.target.height,
+                },
+            );
+        }
+        let reflowed3 =
+            reflow_clamped_tile_assignments(&plan3, &settled3, frame, WindowGaps::default())
+                .expect("3 clamped Chrome windows should reflow");
+        assert_eq!(reflowed3.len(), 3);
+        assert_eq!(reflowed3[0].target, WindowRect { x: 0.0, y: 39.0, width: 500.0, height: 542.0 });
+        assert_eq!(reflowed3[1].target, WindowRect { x: 500.0, y: 39.0, width: 500.0, height: 542.0 });
+        assert_eq!(reflowed3[2].target, WindowRect { x: 1000.0, y: 39.0, width: 500.0, height: 542.0 });
+        for (i, a) in reflowed3.iter().enumerate() {
+            assert!(a.target.x >= frame.x && a.target.x + a.target.width <= frame.x + frame.width);
+            assert!(a.target.y >= frame.y && a.target.y + a.target.height <= frame.y + frame.height);
+            for b in reflowed3.iter().skip(i + 1) {
+                assert!(!rects_overlap_beyond_tolerance(a.target, b.target, 0.0));
+            }
+        }
+
+        // Case B: 4 Chrome windows in Eighths (4×2, 450×542 cells) on 1800×1084 -> 4 × 500 = 2000 > 1800.
+        // Automatically reduces to 3×2 (600×542 cells) with 0px² overlap and stays inside display.
+        let four_windows = vec![
+            make_chrome("10:1", 0.0),
+            make_chrome("10:2", 200.0),
+            make_chrome("10:3", 400.0),
+            make_chrome("10:4", 600.0),
+        ];
+        let plan4 = plan_app_window_tiling(
+            &four_windows,
+            &desktops,
+            &AppMatch::from_window(&four_windows[0]),
+            Some("space:5"),
+            TileScope::ActiveDisplay,
+            AppTileLayout::Eighths,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        let mut settled4 = HashMap::new();
+        for a in &plan4.assignments {
+            settled4.insert(
+                a.window_id.clone(),
+                WindowRect {
+                    x: a.target.x,
+                    y: a.target.y,
+                    width: a.target.width.max(500.0),
+                    height: a.target.height,
+                },
+            );
+        }
+        let reflowed4 =
+            reflow_clamped_tile_assignments(&plan4, &settled4, frame, WindowGaps::default())
+                .expect("4 clamped Chrome windows should reflow to 3x2");
+        assert_eq!(reflowed4.len(), 4);
+        assert_eq!(reflowed4[0].target, WindowRect { x: 0.0, y: 39.0, width: 600.0, height: 542.0 });
+        assert_eq!(reflowed4[1].target, WindowRect { x: 600.0, y: 39.0, width: 600.0, height: 542.0 });
+        assert_eq!(reflowed4[2].target, WindowRect { x: 1200.0, y: 39.0, width: 600.0, height: 542.0 });
+        assert_eq!(reflowed4[3].target, WindowRect { x: 0.0, y: 581.0, width: 600.0, height: 542.0 });
+        for (i, a) in reflowed4.iter().enumerate() {
+            assert!(a.target.width >= 500.0);
+            assert!(a.target.x >= frame.x && a.target.x + a.target.width <= frame.x + frame.width);
+            assert!(a.target.y >= frame.y && a.target.y + a.target.height <= frame.y + frame.height);
+            for b in reflowed4.iter().skip(i + 1) {
+                assert!(!rects_overlap_beyond_tolerance(a.target, b.target, 0.0));
+            }
+        }
     }
 }

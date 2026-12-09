@@ -22,10 +22,11 @@ pub fn apply_preset(
     preset: WindowPreset,
     gaps: WindowGaps,
     undo: &std::sync::Mutex<WindowUndoHistory>,
+    pinned: Option<&std::sync::Mutex<PinnedTileState>>,
 ) -> Result<String> {
     let active = parse_window(&crate::extension::window_management_request("active", &json!({}))?)?;
     let desktops = parse_desktops(&crate::extension::window_management_request("desktops", &json!({}))?)?;
-    apply_preset_on_window(&active, &desktops, preset, gaps, undo, None)
+    apply_preset_on_window(&active, &desktops, preset, gaps, undo, None, pinned)
 }
 
 #[allow(dead_code)]
@@ -34,10 +35,11 @@ pub fn apply_preset_with_cycle(
     gaps: WindowGaps,
     undo: &std::sync::Mutex<WindowUndoHistory>,
     cycle: &std::sync::Mutex<WindowCycleState>,
+    pinned: &std::sync::Mutex<PinnedTileState>,
 ) -> Result<String> {
     let active = parse_window(&crate::extension::window_management_request("active", &json!({}))?)?;
     let desktops = parse_desktops(&crate::extension::window_management_request("desktops", &json!({}))?)?;
-    apply_preset_on_window(&active, &desktops, preset, gaps, undo, Some(cycle))
+    apply_preset_on_window(&active, &desktops, preset, gaps, undo, Some(cycle), Some(pinned))
 }
 
 pub fn apply_preset_to_window(
@@ -45,13 +47,14 @@ pub fn apply_preset_to_window(
     preset: WindowPreset,
     gaps: WindowGaps,
     undo: &std::sync::Mutex<WindowUndoHistory>,
+    pinned: &std::sync::Mutex<PinnedTileState>,
 ) -> Result<String> {
     let (windows, desktops) = list_windows_and_desktops()?;
     let target_window = windows
         .iter()
         .find(|window| window.id == window_id)
         .context("Selected window is no longer available")?;
-    apply_preset_on_window(target_window, &desktops, preset, gaps, undo, None)
+    apply_preset_on_window(target_window, &desktops, preset, gaps, undo, None, Some(pinned))
 }
 
 fn build_set_payload(
@@ -95,6 +98,7 @@ fn apply_preset_on_window(
     gaps: WindowGaps,
     undo: &std::sync::Mutex<WindowUndoHistory>,
     cycle: Option<&std::sync::Mutex<WindowCycleState>>,
+    pinned: Option<&std::sync::Mutex<PinnedTileState>>,
 ) -> Result<String> {
     let (effective_preset, next_cycle) = if let Some(cycle_lock) = cycle {
         let mut candidate = cycle_lock
@@ -114,6 +118,11 @@ fn apply_preset_on_window(
             None => SavedBounds::Fullscreen,
         },
     };
+    if let Some(pinned_lock) = pinned {
+        if let Ok(mut guard) = pinned_lock.lock() {
+            guard.detach_window(&window.id);
+        }
+    }
     let payload = build_set_payload(effective_preset, window, &target);
     crate::extension::window_management_request("set", &payload)?;
     if let (Some(cycle_lock), Some(updated_cycle)) = (cycle, next_cycle) {
@@ -140,7 +149,10 @@ fn should_restore_desktop(
         && desktops.iter().any(|desktop| desktop.id == snapshot_desktop_id)
 }
 
-pub fn restore_window(undo: &std::sync::Mutex<WindowUndoHistory>) -> Result<String> {
+pub fn restore_window(
+    undo: &std::sync::Mutex<WindowUndoHistory>,
+    pinned: &std::sync::Mutex<PinnedTileState>,
+) -> Result<String> {
     let live = list_windows_and_desktops().ok();
     let active_id = crate::extension::window_management_request("active", &json!({}))
         .ok()
@@ -153,6 +165,9 @@ pub fn restore_window(undo: &std::sync::Mutex<WindowUndoHistory>) -> Result<Stri
             .pop(active_id.as_deref())
             .context("No previous window position to restore")?
     };
+    if let Ok(mut guard) = pinned.lock() {
+        guard.detach_window(&window_id);
+    }
     let mut payload = json!({
         "id": window_id,
         "bounds": snapshot.bounds.to_json_bounds(),
@@ -311,7 +326,24 @@ fn build_grid_cell_set_payload(window: &WindowInfo, target: &PresetTarget) -> se
     payload
 }
 
-fn format_tile_summary(plan: &AppTilePlan, moved: usize, failed: usize) -> String {
+fn parse_set_response_bounds(response: &serde_json::Value) -> Option<WindowRect> {
+    let bounds = response.get("bounds")?;
+    let pos = bounds.get("position")?;
+    let size = bounds.get("size")?;
+    let x = pos.get("x")?.as_f64()?;
+    let y = pos.get("y")?.as_f64()?;
+    let width = size.get("width")?.as_f64()?;
+    let height = size.get("height")?.as_f64()?;
+    (x.is_finite() && y.is_finite() && width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0)
+        .then_some(WindowRect {
+            x,
+            y,
+            width,
+            height,
+        })
+}
+
+fn format_tile_summary(plan: &AppTilePlan, moved: usize, failed: usize, reflowed_for_min_size: bool) -> String {
     let noun = if moved == 1 { "window" } else { "windows" };
     let mut summary = format!(
         "Tiled {moved} {noun} of {} ({})",
@@ -321,6 +353,9 @@ fn format_tile_summary(plan: &AppTilePlan, moved: usize, failed: usize) -> Strin
     let mut notes = Vec::new();
     if plan.wrapped_count > 0 {
         notes.push(format!("{} wrapped", plan.wrapped_count));
+    }
+    if reflowed_for_min_size {
+        notes.push("adjusted for min window size".to_owned());
     }
     if plan.skipped_fullscreen > 0 {
         notes.push(format!("{} fullscreen skipped", plan.skipped_fullscreen));
@@ -341,31 +376,34 @@ fn format_tile_summary(plan: &AppTilePlan, moved: usize, failed: usize) -> Strin
     summary
 }
 
-pub fn tile_app_windows(
-    target_app: Option<&AppMatch>,
-    target_desktop_id: Option<&str>,
-    scope: TileScope,
-    layout: AppTileLayout,
+fn raise_window(window_id: &str, activate_app: bool) -> Result<()> {
+    crate::extension::window_management_request(
+        "raise",
+        &json!({ "id": window_id, "activateApp": activate_app }),
+    )?;
+    Ok(())
+}
+
+fn execute_tile_plan(
+    plan: &AppTilePlan,
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
     gaps: WindowGaps,
     undo: &std::sync::Mutex<WindowUndoHistory>,
+    pinned: &std::sync::Mutex<PinnedTileState>,
 ) -> Result<String> {
-    let (windows, desktops) = list_windows_and_desktops()?;
-    let (effective_app, effective_desktop_id) =
-        resolve_default_tile_target(&windows, &desktops, target_app, target_desktop_id)?;
-    let plan = plan_app_window_tiling(
-        &windows,
-        &desktops,
-        &effective_app,
-        effective_desktop_id.as_deref(),
-        scope,
-        layout,
-        gaps,
-    )?;
+    // Clear any prior locked tile session first so the lock monitor never fights re-tiling.
+    if let Ok(mut guard) = pinned.lock() {
+        guard.clear();
+    }
 
     let mut moved = 0usize;
     let mut failed = 0usize;
     let mut first_error = None;
     let mut moved_undo = Vec::with_capacity(plan.assignments.len());
+    let mut moved_assignments: Vec<AppTileAssignment> = Vec::with_capacity(plan.assignments.len());
+    let mut settled_rects: std::collections::HashMap<String, WindowRect> =
+        std::collections::HashMap::with_capacity(plan.assignments.len());
 
     for assignment in &plan.assignments {
         let current_desktop_id = windows
@@ -374,9 +412,12 @@ pub fn tile_app_windows(
             .map(|w| w.desktop_id.as_str());
         let payload = build_tile_assignment_payload(assignment, current_desktop_id);
         match crate::extension::window_management_request("set", &payload) {
-            Ok(_) => {
+            Ok(resp) => {
                 moved += 1;
                 moved_undo.push((assignment.window_id.clone(), assignment.previous.clone()));
+                let settled = parse_set_response_bounds(&resp).unwrap_or(assignment.target);
+                settled_rects.insert(assignment.window_id.clone(), settled);
+                moved_assignments.push(assignment.clone());
             }
             Err(error) => {
                 failed += 1;
@@ -394,12 +435,251 @@ pub fn tile_app_windows(
         anyhow::bail!("No windows could be tiled");
     }
 
-    if let Ok(mut guard) = undo.lock() {
-        let batch_label = format!("{} · {}", plan.app_name, plan.layout.title());
-        guard.record_batch(batch_label, moved_undo);
+    // If an app enforced a minimum size (e.g. Chrome ~500px) causing overlap across slots,
+    // reflow into clean non-overlapping positions and re-apply only the changed windows.
+    let mut reflowed_for_min_size = false;
+    if let Some(target_desktop) = desktops.iter().find(|d| d.id == plan.target_desktop_id) {
+        let moved_plan = AppTilePlan {
+            assignments: moved_assignments.clone(),
+            ..plan.clone()
+        };
+        if let Some(reflowed) =
+            reflow_clamped_tile_assignments(&moved_plan, &settled_rects, target_desktop.frame, gaps)
+        {
+            for assignment in &reflowed {
+                let needs_move = settled_rects.get(&assignment.window_id).is_none_or(|cur| {
+                    (cur.x - assignment.target.x).abs() > 2.0
+                        || (cur.y - assignment.target.y).abs() > 2.0
+                        || (assignment.resizable
+                            && ((cur.width - assignment.target.width).abs() > 2.0
+                                || (cur.height - assignment.target.height).abs() > 2.0))
+                });
+                if !needs_move {
+                    continue;
+                }
+                let payload = build_bounds_payload(
+                    &assignment.window_id,
+                    assignment.target,
+                    assignment.resizable,
+                );
+                if let Ok(resp) = crate::extension::window_management_request("set", &payload) {
+                    let settled = parse_set_response_bounds(&resp).unwrap_or(assignment.target);
+                    settled_rects.insert(assignment.window_id.clone(), settled);
+                }
+            }
+            moved_assignments = reflowed;
+            reflowed_for_min_size = true;
+        }
     }
 
-    Ok(format_tile_summary(&plan, moved, failed))
+    let batch_label = format!("{} · {}", plan.app_name, plan.layout.title());
+    if let Ok(mut guard) = undo.lock() {
+        guard.record_batch(batch_label.clone(), moved_undo);
+    }
+
+    // Surface all tiled windows side-by-side in reverse slot order so Slot 1 ends up frontmost,
+    // activating each distinct app once (on its primary/highest-priority tiled window).
+    let mut primary_index_per_pid: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut seen_pids: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for (idx, assignment) in moved_assignments.iter().enumerate() {
+        let pid_prefix = assignment.window_id.split(':').next().unwrap_or("");
+        if seen_pids.insert(pid_prefix) {
+            primary_index_per_pid.insert(idx);
+        }
+    }
+    for (idx, assignment) in moved_assignments.iter().enumerate().rev() {
+        let activate_app = primary_index_per_pid.contains(&idx);
+        let _ = raise_window(&assignment.window_id, activate_app);
+    }
+
+    // Lock actual settled bounds (e.g. Chrome's ~500px min-width or reflowed cells) so the
+    // background lock monitor never enters a resize loop against app constraints.
+    let mut pinned_entries = Vec::with_capacity(moved_assignments.len());
+    for assignment in &moved_assignments {
+        let orig_win = windows.iter().find(|w| w.id == assignment.window_id);
+        let locked_rect = settled_rects
+            .get(&assignment.window_id)
+            .copied()
+            .unwrap_or(assignment.target);
+        let desktop_id = if !plan.target_desktop_id.is_empty() {
+            plan.target_desktop_id.clone()
+        } else {
+            orig_win
+                .map(|w| w.desktop_id.clone())
+                .unwrap_or_default()
+        };
+        let app_name = orig_win
+            .map(|w| w.app_name.as_str())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(plan.app_name.as_str())
+            .to_owned();
+        pinned_entries.push(PinnedTileWindow {
+            window_id: assignment.window_id.clone(),
+            locked_rect,
+            desktop_id,
+            app_name,
+        });
+    }
+    if let Ok(mut guard) = pinned.lock() {
+        guard.set_session(batch_label, pinned_entries);
+    }
+
+    Ok(format_tile_summary(plan, moved, failed, reflowed_for_min_size))
+}
+
+pub fn tile_app_windows(
+    target_app: Option<&AppMatch>,
+    target_desktop_id: Option<&str>,
+    scope: TileScope,
+    layout: AppTileLayout,
+    gaps: WindowGaps,
+    undo: &std::sync::Mutex<WindowUndoHistory>,
+    pinned: &std::sync::Mutex<PinnedTileState>,
+) -> Result<String> {
+    let (windows, desktops) = list_windows_and_desktops()?;
+    let (effective_app, effective_desktop_id) =
+        resolve_default_tile_target(&windows, &desktops, target_app, target_desktop_id)?;
+    let plan = plan_app_window_tiling(
+        &windows,
+        &desktops,
+        &effective_app,
+        effective_desktop_id.as_deref(),
+        scope,
+        layout,
+        gaps,
+    )?;
+    execute_tile_plan(&plan, &windows, &desktops, gaps, undo, pinned)
+}
+
+pub fn tile_specific_windows(
+    selected_window_ids: &[String],
+    target_desktop_id: Option<&str>,
+    layout: AppTileLayout,
+    gaps: WindowGaps,
+    undo: &std::sync::Mutex<WindowUndoHistory>,
+    pinned: &std::sync::Mutex<PinnedTileState>,
+) -> Result<String> {
+    let (windows, desktops) = list_windows_and_desktops()?;
+    let plan = plan_specific_windows_tiling(
+        &windows,
+        &desktops,
+        selected_window_ids,
+        target_desktop_id,
+        layout,
+        gaps,
+    )?;
+    execute_tile_plan(&plan, &windows, &desktops, gaps, undo, pinned)
+}
+
+pub fn unlock_tiled_windows(pinned: &std::sync::Mutex<PinnedTileState>) -> Result<String> {
+    let unlocked = pinned
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Pinned tile state lock poisoned"))?
+        .clear();
+    if unlocked == 0 {
+        Ok("No locked tiled windows".to_owned())
+    } else {
+        Ok("Unlocked tiled windows".to_owned())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn can_poll_pinned_tiles() -> bool {
+    use core::ffi::c_void;
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXIsProcessTrusted() -> u8;
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGSessionCopyCurrentDictionary() -> *const c_void;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFDictionaryGetValue(dict: *const c_void, key: *const c_void) -> *const c_void;
+        fn CFBooleanGetValue(boolean: *const c_void) -> u8;
+        fn CFGetTypeID(cf: *const c_void) -> usize;
+        fn CFBooleanGetTypeID() -> usize;
+        fn CFRelease(cf: *const c_void);
+    }
+    unsafe {
+        if AXIsProcessTrusted() == 0 {
+            return false;
+        }
+        let dict = CGSessionCopyCurrentDictionary();
+        if dict.is_null() {
+            return false;
+        }
+        use cocoa::foundation::NSString;
+        let key = NSString::alloc(cocoa::base::nil).init_str("CGSSessionScreenIsLocked")
+            as *const c_void;
+        let value = CFDictionaryGetValue(dict, key);
+        let locked = !value.is_null()
+            && CFGetTypeID(value) == CFBooleanGetTypeID()
+            && CFBooleanGetValue(value) != 0;
+        CFRelease(key);
+        CFRelease(dict);
+        !locked
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn can_poll_pinned_tiles() -> bool {
+    true
+}
+
+pub fn enforce_pinned_tiles_once(pinned: &std::sync::Mutex<PinnedTileState>) -> usize {
+    if pinned.lock().map(|g| g.is_empty()).unwrap_or(true) {
+        return 0;
+    }
+    if !can_poll_pinned_tiles() {
+        return 0;
+    }
+    let Ok((windows, desktops)) = list_windows_and_desktops() else {
+        return 0;
+    };
+    let drifted = {
+        let Ok(mut guard) = pinned.lock() else {
+            return 0;
+        };
+        guard.prune_closed_windows(&windows, &desktops);
+        if guard.is_empty() {
+            return 0;
+        }
+        guard.detect_drifted_pinned_windows(&windows, &desktops)
+    };
+    let mut enforced = 0usize;
+    for entry in drifted {
+        let still_pinned = pinned
+            .lock()
+            .map(|g| g.entries.iter().any(|e| e.window_id == entry.window_id))
+            .unwrap_or(false);
+        if !still_pinned {
+            continue;
+        }
+        let live_window = windows.iter().find(|w| w.id == entry.window_id);
+        let resizable = live_window.is_none_or(|w| w.resizable);
+        let mut payload = build_bounds_payload(&entry.window_id, entry.locked_rect, resizable);
+        let current_desktop_id = live_window.map(|w| w.desktop_id.as_str());
+        if should_restore_batch_desktop(&entry.desktop_id, current_desktop_id, &desktops) {
+            let same_screen = current_desktop_id
+                .and_then(|cid| desktops.iter().find(|d| d.id == cid))
+                .zip(desktops.iter().find(|d| d.id == entry.desktop_id))
+                .is_some_and(|(cur, dst)| {
+                    !cur.screen_id.is_empty()
+                        && !dst.screen_id.is_empty()
+                        && cur.screen_id == dst.screen_id
+                        && cur.id != dst.id
+                });
+            if !same_screen {
+                payload["desktopId"] = json!(entry.desktop_id);
+            }
+        }
+        if crate::extension::window_management_request("set", &payload).is_ok() {
+            enforced += 1;
+        }
+    }
+    enforced
 }
 
 pub fn apply_grid_cell_to_window(
@@ -409,6 +689,7 @@ pub fn apply_grid_cell_to_window(
     target_desktop_id: Option<&str>,
     gaps: WindowGaps,
     undo: &std::sync::Mutex<WindowUndoHistory>,
+    pinned: &std::sync::Mutex<PinnedTileState>,
 ) -> Result<String> {
     let (windows, desktops) = list_windows_and_desktops()?;
     let target_window = match window_id.map(str::trim).filter(|id| !id.is_empty()) {
@@ -427,6 +708,9 @@ pub fn apply_grid_cell_to_window(
             None => SavedBounds::Fullscreen,
         },
     };
+    if let Ok(mut guard) = pinned.lock() {
+        guard.detach_window(&target_window.id);
+    }
     let payload = build_grid_cell_set_payload(target_window, &target);
     crate::extension::window_management_request("set", &payload)?;
     if let Ok(mut guard) = undo.lock() {
@@ -487,7 +771,14 @@ fn build_batch_restore_payload(
     payload
 }
 
-pub fn restore_last_tiled_batch(undo: &std::sync::Mutex<WindowUndoHistory>) -> Result<String> {
+pub fn restore_last_tiled_batch(
+    undo: &std::sync::Mutex<WindowUndoHistory>,
+    pinned: &std::sync::Mutex<PinnedTileState>,
+) -> Result<String> {
+    // Clear active locked tile proportions FIRST so the background monitor never fights restore.
+    if let Ok(mut guard) = pinned.lock() {
+        guard.clear();
+    }
     let live = list_windows_and_desktops().ok();
     let batch = {
         let mut guard = undo
@@ -578,7 +869,11 @@ pub fn apply_layout(
     layout: &WindowLayout,
     gaps: WindowGaps,
     undo: &std::sync::Mutex<WindowUndoHistory>,
+    pinned: &std::sync::Mutex<PinnedTileState>,
 ) -> Result<(usize, usize)> {
+    if let Ok(mut guard) = pinned.lock() {
+        guard.clear();
+    }
     let (mut windows, mut desktops) = list_windows_and_desktops()?;
     let missing = missing_layout_slots(layout, &windows);
     let mut launched_any = false;
@@ -1258,7 +1553,7 @@ mod tests {
             wrapped_count: 2,
         };
         assert_eq!(
-            format_tile_summary(&plan, 6, 0),
+            format_tile_summary(&plan, 6, 0, false),
             "Tiled 6 windows of Terminal (Quarters (2×2)) · 2 wrapped, 1 fullscreen skipped"
         );
         let clean_plan = AppTilePlan {
@@ -1267,8 +1562,38 @@ mod tests {
             ..plan
         };
         assert_eq!(
-            format_tile_summary(&clean_plan, 1, 1),
+            format_tile_summary(&clean_plan, 1, 1, false),
             "Tiled 1 window of Terminal (Quarters (2×2)) · 1 failed"
         );
+        assert_eq!(
+            format_tile_summary(&clean_plan, 3, 0, true),
+            "Tiled 3 windows of Terminal (Quarters (2×2)) · adjusted for min window size"
+        );
+        let parsed = parse_set_response_bounds(&json!({
+            "bounds": { "position": { "x": 12.0, "y": 51.0 }, "size": { "width": 500.0, "height": 542.0 } }
+        }))
+        .unwrap();
+        assert_eq!(
+            parsed,
+            WindowRect {
+                x: 12.0,
+                y: 51.0,
+                width: 500.0,
+                height: 542.0
+            }
+        );
+        let pinned = std::sync::Mutex::new(PinnedTileState::default());
+        assert_eq!(unlock_tiled_windows(&pinned).unwrap(), "No locked tiled windows");
+        pinned.lock().unwrap().set_session(
+            "Chrome · Halves",
+            vec![PinnedTileWindow {
+                window_id: "1:1".to_owned(),
+                locked_rect: parsed,
+                desktop_id: "space:1".to_owned(),
+                app_name: "Chrome".to_owned(),
+            }],
+        );
+        assert_eq!(unlock_tiled_windows(&pinned).unwrap(), "Unlocked tiled windows");
+        assert!(pinned.lock().unwrap().is_empty());
     }
 }

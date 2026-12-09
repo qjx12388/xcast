@@ -14,9 +14,10 @@ use crate::{
     window_workflows::{
         auto_grid_dimensions, compute_grid_cell_spec_rect, compute_grid_cell_target,
         grid_position_slots_for_layout, is_xcast_self_window, list_tileable_app_groups,
-        parse_grid_position, plan_app_window_tiling, resolve_active_non_xcast_window,
-        resolve_desktop_index, usable_active_desktops, AppMatch, AppTileLayout, DesktopInfo,
-        GridCellSpec, GridPositionSlot, TileScope, WindowGaps, WindowInfo,
+        parse_grid_position, plan_app_window_tiling, plan_specific_windows_tiling,
+        resolve_active_non_xcast_window, resolve_desktop_index, usable_active_desktops, AppMatch,
+        AppTileLayout, DesktopInfo, GridCellSpec, GridPositionSlot, TileScope, WindowGaps,
+        WindowInfo,
     },
 };
 use serde_json::{json, Value};
@@ -2052,8 +2053,21 @@ fn layout_badge_label(layout: AppTileLayout, window_count: usize) -> String {
     }
 }
 
-pub fn window_switcher_view(windows: &[WindowInfo], desktops: &[DesktopInfo]) -> Value {
+pub fn window_switcher_view(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    selected_tile_ids: &[String],
+) -> Value {
     let active_desktops = usable_active_desktops(desktops);
+    let selected_count = selected_tile_ids
+        .iter()
+        .filter(|id| windows.iter().any(|w| w.id == **id && !is_xcast_self_window(w)))
+        .count();
+    let tile_selected_title = format!(
+        "{} ({selected_count})…",
+        i18n::text("Tile Selected Windows")
+    );
+
     let items = windows
         .iter()
         .map(|window| {
@@ -2092,11 +2106,24 @@ pub fn window_switcher_view(windows: &[WindowInfo], desktops: &[DesktopInfo]) ->
             } else {
                 window.bundle_id.trim()
             };
+            let tile_pos = selected_tile_ids.iter().position(|id| id == &window.id);
 
             let mut actions = vec![
                 json!({"id": "focus", "title": i18n::text("Switch to Window")}),
                 json!({"id": "position-grid", "title": i18n::text("Position on Grid…")}),
             ];
+            if !is_xcast_self_window(window) {
+                actions.push(json!({
+                    "id": "toggle-tile-select",
+                    "title": i18n::text("Toggle Tile Selection"),
+                }));
+                if selected_count > 0 {
+                    actions.push(json!({
+                        "id": "tile-selected",
+                        "title": tile_selected_title,
+                    }));
+                }
+            }
             if !is_xcast_self_window(window) && !app_label.is_empty() {
                 let tile_title = format!(
                     "{} \"{app_label}\" {}",
@@ -2122,9 +2149,18 @@ pub fn window_switcher_view(windows: &[WindowInfo], desktops: &[DesktopInfo]) ->
                 "desktopId": window.desktop_id,
                 "title": title,
                 "subtitle": subtitle,
+                "isSelectedForTile": tile_pos.is_some(),
                 "keywords": [window.app_name, window.bundle_id, window.title],
                 "actions": actions,
             });
+            if let Some(pos) = tile_pos {
+                let badge = if selected_count > 1 {
+                    format!("✓ Tile #{}", pos + 1)
+                } else {
+                    "✓ Tile".to_owned()
+                };
+                row["accessories"] = json!([{"text": badge}]);
+            }
             if !window.app_path.trim().is_empty() {
                 row["icon_file_path"] = json!(window.app_path);
                 row["icon_fallback"] = json!("app-window-16");
@@ -2136,12 +2172,340 @@ pub fn window_switcher_view(windows: &[WindowInfo], desktops: &[DesktopInfo]) ->
         })
         .collect::<Vec<_>>();
 
+    let mut top_actions = Vec::new();
+    if selected_count > 0 {
+        top_actions.push(json!({
+            "id": "tile-selected",
+            "title": tile_selected_title,
+        }));
+    }
+    top_actions.push(json!({"id": "refresh", "title": i18n::text("Refresh Window List")}));
+
     json!({
         "kind": "list",
         "xcastWindowSwitcher": true,
         "items": items,
         "empty": i18n::text("No open windows found"),
-        "actions": [{"id": "refresh", "title": i18n::text("Refresh Window List")}],
+        "actions": top_actions,
+    })
+}
+
+fn format_window_display_name(window: &WindowInfo, active_desktops: &[DesktopInfo]) -> String {
+    if active_desktops.is_empty() {
+        return i18n::text("Display");
+    }
+    let idx = active_desktops
+        .iter()
+        .position(|d| !window.desktop_id.is_empty() && d.id == window.desktop_id)
+        .unwrap_or_else(|| resolve_desktop_index(window, active_desktops));
+    format_display_name(idx)
+}
+
+fn window_is_selectable_for_tiling(
+    window: &WindowInfo,
+    desktops: &[DesktopInfo],
+    active_desktops: &[DesktopInfo],
+) -> bool {
+    if is_xcast_self_window(window) || window.fullscreen || !window.positionable {
+        return false;
+    }
+    if !window.desktop_id.is_empty() && !active_desktops.is_empty() {
+        if let Some(d) = desktops.iter().find(|d| d.id == window.desktop_id) {
+            if !d.active || d.desktop_type == "fullscreen" {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+pub fn default_selectable_tile_window_ids(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    selected_app: Option<&AppMatch>,
+    target_desktop_id: Option<&str>,
+    scope: TileScope,
+) -> Vec<String> {
+    let active_desktops = usable_active_desktops(desktops);
+    let preferred_window = match selected_app {
+        Some(app) if !matches!(app, AppMatch::ActiveApp) => windows
+            .iter()
+            .find(|w| !is_xcast_self_window(w) && app.matches(w) && w.active)
+            .or_else(|| {
+                windows.iter().find(|w| {
+                    !is_xcast_self_window(w) && app.matches(w) && !w.fullscreen && w.positionable
+                })
+            }),
+        _ => resolve_active_non_xcast_window(windows, desktops),
+    };
+    let resolved_desktop = resolve_picker_desktop(
+        windows,
+        desktops,
+        &active_desktops,
+        target_desktop_id,
+        preferred_window,
+    );
+    let resolved_desktop_id = resolved_desktop.map(|(_, d)| d.id.as_str());
+    let effective_match = match selected_app {
+        Some(app) if !matches!(app, AppMatch::ActiveApp) => Some(app.clone()),
+        _ => preferred_window.map(AppMatch::from_window),
+    };
+    if let Some(app) = effective_match.as_ref() {
+        if let Ok(plan) = plan_app_window_tiling(
+            windows,
+            desktops,
+            app,
+            resolved_desktop_id,
+            scope,
+            AppTileLayout::AutoGrid,
+            WindowGaps::default(),
+        ) {
+            return plan.assignments.into_iter().map(|a| a.window_id).collect();
+        }
+    }
+    windows
+        .iter()
+        .filter(|w| window_is_selectable_for_tiling(w, desktops, &active_desktops))
+        .map(|w| w.id.clone())
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn select_tile_windows_view(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    selected_app: Option<&AppMatch>,
+    target_desktop_id: Option<&str>,
+    selected_window_ids: &[String],
+    show_all_apps: bool,
+    query: &str,
+) -> Value {
+    let active_desktops = usable_active_desktops(desktops);
+    let preferred_window = match selected_app {
+        Some(app) if !matches!(app, AppMatch::ActiveApp) => windows
+            .iter()
+            .find(|w| !is_xcast_self_window(w) && app.matches(w) && w.active)
+            .or_else(|| {
+                windows.iter().find(|w| {
+                    !is_xcast_self_window(w) && app.matches(w) && !w.fullscreen && w.positionable
+                })
+            })
+            .or_else(|| windows.iter().find(|w| !is_xcast_self_window(w) && app.matches(w))),
+        _ => resolve_active_non_xcast_window(windows, desktops),
+    };
+    let resolved_desktop = resolve_picker_desktop(
+        windows,
+        desktops,
+        &active_desktops,
+        target_desktop_id,
+        preferred_window,
+    );
+    let display_label = resolved_desktop
+        .map(|(idx, _)| format_display_name(idx))
+        .unwrap_or_else(|| i18n::text("Display"));
+
+    let effective_match = match selected_app {
+        Some(app) if !matches!(app, AppMatch::ActiveApp) => Some(app.clone()),
+        _ => preferred_window.map(AppMatch::from_window),
+    };
+    let app_label = preferred_window
+        .map(|w| {
+            if !w.app_name.trim().is_empty() {
+                w.app_name.trim().to_owned()
+            } else {
+                w.bundle_id.trim().to_owned()
+            }
+        })
+        .or_else(|| effective_match.as_ref().map(AppMatch::describe))
+        .unwrap_or_default();
+
+    let all_candidates: Vec<&WindowInfo> = windows
+        .iter()
+        .filter(|w| window_is_selectable_for_tiling(w, desktops, &active_desktops))
+        .collect();
+    let visible_candidates: Vec<&WindowInfo> = if show_all_apps || effective_match.is_none() {
+        all_candidates.clone()
+    } else if let Some(app) = effective_match.as_ref() {
+        all_candidates
+            .iter()
+            .copied()
+            .filter(|w| app.matches(w) || selected_window_ids.iter().any(|id| id == &w.id))
+            .collect()
+    } else {
+        all_candidates.clone()
+    };
+
+    // Order selected windows first in exact slot priority order, followed by unselected candidates.
+    let mut ordered_candidates: Vec<&WindowInfo> = Vec::with_capacity(visible_candidates.len());
+    for sel_id in selected_window_ids {
+        if let Some(win) = visible_candidates.iter().copied().find(|w| w.id == *sel_id) {
+            if !ordered_candidates.iter().any(|w| w.id == win.id) {
+                ordered_candidates.push(win);
+            }
+        }
+    }
+    for win in &visible_candidates {
+        if !ordered_candidates.iter().any(|existing| existing.id == win.id) {
+            ordered_candidates.push(*win);
+        }
+    }
+
+    let selected_live_ids: Vec<&str> = selected_window_ids
+        .iter()
+        .map(String::as_str)
+        .filter(|id| all_candidates.iter().any(|w| w.id == *id))
+        .collect();
+    let selected_count = selected_live_ids.len();
+    let total_visible = ordered_candidates.len();
+
+    let toggle_apps_title = if show_all_apps {
+        if app_label.is_empty() {
+            i18n::text("Show Only Active App")
+        } else {
+            format!("{} {app_label}", i18n::text("Show Only"))
+        }
+    } else {
+        i18n::text("Show All Apps")
+    };
+
+    let scope_mode_label = if show_all_apps {
+        i18n::text("All Apps")
+    } else if app_label.is_empty() {
+        i18n::text("Active App")
+    } else {
+        app_label.clone()
+    };
+    let subtitle = format!(
+        "{} ({selected_count}/{total_visible}) · {scope_mode_label} · {display_label}",
+        i18n::text("Select Windows to Tile")
+    );
+
+    let trimmed_query = query.trim();
+    let mut items: Vec<Value> = Vec::with_capacity(ordered_candidates.len() + 1);
+    for win in &ordered_candidates {
+        let app_name = if !win.app_name.trim().is_empty() {
+            win.app_name.trim()
+        } else {
+            win.bundle_id.trim()
+        };
+        let win_title = if win.title.trim().is_empty() {
+            i18n::text("Untitled Window")
+        } else {
+            win.title.trim().to_owned()
+        };
+        let win_display = format_window_display_name(win, &active_desktops);
+        let selected_pos = selected_live_ids.iter().position(|id| *id == win.id);
+        let row_title = if let Some(pos) = selected_pos {
+            format!("[✓] #{} · {app_name} — {win_title} ({win_display})", pos + 1)
+        } else {
+            format!("[ ] {app_name} — {win_title} ({win_display})")
+        };
+        let bounds_text = win
+            .bounds
+            .map(|r| format!("{}×{}", r.width.round() as i64, r.height.round() as i64))
+            .unwrap_or_default();
+
+        if !trimmed_query.is_empty() {
+            let haystack = format!(
+                "{row_title} {app_name} {} {win_title} {win_display}",
+                win.bundle_id
+            );
+            if !tokens_match_haystack(trimmed_query, &haystack) {
+                continue;
+            }
+        }
+
+        let mut actions = vec![
+            json!({
+                "id": "toggle",
+                "title": if selected_pos.is_some() {
+                    i18n::text("Deselect Window")
+                } else {
+                    i18n::text("Select Window")
+                },
+            }),
+            json!({
+                "id": "done",
+                "title": i18n::text("Done — Choose Layout"),
+            }),
+        ];
+        if let Some(pos) = selected_pos {
+            if pos > 0 {
+                actions.push(json!({"id": "move-up", "title": i18n::text("Move Up")}));
+            }
+            if pos + 1 < selected_count {
+                actions.push(json!({"id": "move-down", "title": i18n::text("Move Down")}));
+            }
+        }
+        actions.extend([
+            json!({"id": "select-all", "title": i18n::text("Select All")}),
+            json!({"id": "select-none", "title": i18n::text("Select None")}),
+            json!({"id": "toggle-all-apps", "title": toggle_apps_title}),
+        ]);
+
+        let mut row = json!({
+            "id": format!("win:{}", win.id),
+            "windowId": win.id,
+            "isSelected": selected_pos.is_some(),
+            "title": row_title,
+            "subtitle": bounds_text,
+            "keywords": [win.app_name, win.bundle_id, win.title, win_display],
+            "actions": actions,
+        });
+        if let Some(pos) = selected_pos {
+            row["accessories"] = json!([{"text": format!("#{}", pos + 1)}]);
+        }
+        if !win.app_path.trim().is_empty() {
+            row["icon_file_path"] = json!(win.app_path);
+            row["icon_fallback"] = json!("app-window-16");
+            row["icon_mask"] = json!("roundedRectangle");
+        } else if let Some(icon) = crate::resolve_quicklink_icon(Some("app-window-16")) {
+            row["icon_path"] = json!(icon);
+        }
+        items.push(row);
+    }
+
+    let done_title = format!(
+        "{} ({selected_count} {})",
+        i18n::text("Done — Choose Layout"),
+        i18n::text("selected")
+    );
+    if trimmed_query.is_empty()
+        || tokens_match_haystack(trimmed_query, "done choose layout confirm apply")
+    {
+        let mut done_row = json!({
+            "id": "done",
+            "title": done_title,
+            "subtitle": i18n::text("Return to Tile App Windows with selected windows"),
+            "actions": [
+                {"id": "done", "title": i18n::text("Done — Choose Layout")},
+                {"id": "select-all", "title": i18n::text("Select All")},
+                {"id": "select-none", "title": i18n::text("Select None")},
+                {"id": "toggle-all-apps", "title": toggle_apps_title},
+            ],
+        });
+        if let Some(icon) = crate::resolve_quicklink_icon(Some("checkmark-16")) {
+            done_row["icon_path"] = json!(icon);
+        }
+        items.push(done_row);
+    }
+
+    json!({
+        "kind": "list",
+        "xcastSelectTileWindows": true,
+        "subtitle": subtitle,
+        "showAllApps": show_all_apps,
+        "selectedCount": selected_count,
+        "totalCount": total_visible,
+        "visibleWindowIds": ordered_candidates.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(),
+        "items": items,
+        "empty": i18n::text("No tileable windows match your filter"),
+        "actions": [
+            {"id": "done", "title": i18n::text("Done — Choose Layout")},
+            {"id": "select-all", "title": i18n::text("Select All")},
+            {"id": "select-none", "title": i18n::text("Select None")},
+            {"id": "toggle-all-apps", "title": toggle_apps_title},
+        ],
     })
 }
 
@@ -2154,6 +2518,8 @@ pub fn tile_app_windows_view(
     scope: TileScope,
     gaps: WindowGaps,
     undo_batch_count: usize,
+    pinned_tile_count: usize,
+    selected_window_ids: Option<&[String]>,
     query: &str,
 ) -> Value {
     let active_desktops = usable_active_desktops(desktops);
@@ -2234,12 +2600,57 @@ pub fn tile_app_windows_view(
             (String::new(), String::new(), 0, 0)
         };
 
+    let custom_selected_ids: Option<&[String]> =
+        selected_window_ids.filter(|ids| !ids.is_empty());
+    let custom_live_windows: Vec<&WindowInfo> = custom_selected_ids
+        .map(|ids| {
+            ids.iter()
+                .filter_map(|id| {
+                    windows.iter().find(|w| {
+                        w.id == *id && window_is_selectable_for_tiling(w, desktops, &active_desktops)
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
     let scope_label = match scope {
         TileScope::ActiveDisplay => i18n::text("Active Display"),
         TileScope::AllDisplays => i18n::text("All Displays"),
     };
 
-    let subtitle = if target_app_name.is_empty() {
+    let all_tileable_count = windows
+        .iter()
+        .filter(|w| window_is_selectable_for_tiling(w, desktops, &active_desktops))
+        .count();
+    let (selection_selected_count, selection_total_count) = if custom_selected_ids.is_some() {
+        let same_app = !target_app_name.is_empty()
+            && custom_live_windows.iter().all(|w| {
+                effective_match
+                    .as_ref()
+                    .is_some_and(|app| app.matches(w))
+            });
+        let denom = if same_app && total_count > 0 {
+            total_count.max(custom_live_windows.len())
+        } else {
+            all_tileable_count.max(custom_live_windows.len())
+        };
+        (custom_live_windows.len(), denom)
+    } else {
+        let count = match scope {
+            TileScope::ActiveDisplay => on_display_count,
+            TileScope::AllDisplays => total_count,
+        };
+        (count, total_count.max(count))
+    };
+
+    let subtitle = if custom_selected_ids.is_some() {
+        format!(
+            "{} · {selection_selected_count}/{selection_total_count} {} · {display_label}",
+            i18n::text("Selected Windows"),
+            i18n::text("selected")
+        )
+    } else if target_app_name.is_empty() {
         format!(
             "{} · {display_label} · {scope_label}",
             i18n::text("No active application")
@@ -2256,10 +2667,28 @@ pub fn tile_app_windows_view(
         TileScope::AllDisplays => i18n::text("Toggle Scope: Active Display"),
     };
 
-    let mut secondary_actions = vec![json!({
-        "id": "toggle-scope",
-        "title": toggle_scope_title,
-    })];
+    let mut secondary_actions = vec![
+        json!({
+            "id": "select-windows",
+            "title": i18n::text("Select Windows to Tile…"),
+        }),
+        json!({
+            "id": "toggle-scope",
+            "title": toggle_scope_title,
+        }),
+    ];
+    if custom_selected_ids.is_some() {
+        secondary_actions.push(json!({
+            "id": "clear-selection",
+            "title": i18n::text("Use All App Windows"),
+        }));
+    }
+    if pinned_tile_count > 0 {
+        secondary_actions.push(json!({
+            "id": "unlock-tiles",
+            "title": i18n::text("Unlock Tiled Windows"),
+        }));
+    }
     if undo_batch_count > 0 {
         secondary_actions.push(json!({
             "id": "restore-batch",
@@ -2349,12 +2778,102 @@ pub fn tile_app_windows_view(
 
     let grid_2x2_icon = crate::resolve_quicklink_icon(Some("app-window-grid-2x2-16"));
     let grid_3x3_icon = crate::resolve_quicklink_icon(Some("app-window-grid-3x3-16"));
+    let check_list_icon = crate::resolve_quicklink_icon(Some("check-list-16"));
     let gaps_text = format!("{}px / {}px", gaps.outer, gaps.inner);
 
-    let items: Vec<Value> = layouts_to_show
-        .into_iter()
-        .map(|(layout, is_custom)| {
-            let plan_result = effective_match.as_ref().map(|app| {
+    let mut items: Vec<Value> = Vec::with_capacity(layouts_to_show.len() + 1);
+    if trimmed_query.is_empty()
+        || tokens_match_haystack(trimmed_query, "select windows choose pick subset reorder")
+    {
+        let select_title = format!(
+            "{} ({selection_selected_count}/{selection_total_count} {})…",
+            i18n::text("Select Windows"),
+            i18n::text("selected")
+        );
+        let select_subtitle = if custom_selected_ids.is_some() {
+            i18n::text("Custom window selection & slot order")
+        } else {
+            i18n::text("Choose specific windows & slot order")
+        };
+        let preview_ids: Vec<String> = if let Some(ids) = custom_selected_ids {
+            ids.to_vec()
+        } else {
+            default_selectable_tile_window_ids(
+                windows,
+                desktops,
+                effective_match.as_ref(),
+                resolved_desktop_id,
+                scope,
+            )
+        };
+        let mut select_md = format!(
+            "### {}\n\n{}\n",
+            i18n::text("Select Windows to Tile"),
+            i18n::text("Toggle individual windows, reorder slot priority, or combine windows across apps.")
+        );
+        if !preview_ids.is_empty() {
+            select_md.push_str(&format!("\n#### {}\n", i18n::text("Currently Targeted")));
+            for (idx, wid) in preview_ids.iter().enumerate() {
+                if let Some(w) = windows.iter().find(|w| w.id == *wid) {
+                    let title = if w.title.trim().is_empty() {
+                        w.app_name.trim()
+                    } else {
+                        w.title.trim()
+                    };
+                    select_md.push_str(&format!(
+                        "- **#{}**: {} — {}\n",
+                        idx + 1,
+                        w.app_name.trim(),
+                        title
+                    ));
+                }
+            }
+        }
+        let mut select_actions = vec![json!({
+            "id": "select-windows",
+            "title": i18n::text("Select Windows to Tile…"),
+        })];
+        for action in &secondary_actions {
+            if action["id"] != "select-windows" {
+                select_actions.push(action.clone());
+            }
+        }
+        let mut select_item = json!({
+            "id": "select-windows",
+            "isSelectWindowsRow": true,
+            "title": select_title,
+            "subtitle": select_subtitle,
+            "accessories": [{"text": format!("{selection_selected_count}/{selection_total_count}")}],
+            "keywords": ["select", "windows", "choose", "pick", "subset", "reorder"],
+            "actions": select_actions,
+            "detail": {
+                "markdown": select_md,
+                "metadata": [
+                    {"title": i18n::text("Selected"), "text": format!("{selection_selected_count}/{selection_total_count}")},
+                    {"title": i18n::text("Display"), "text": display_detail},
+                    {"title": i18n::text("Scope"), "text": scope_label},
+                    {"title": i18n::text("Gaps"), "text": gaps_text},
+                ],
+            },
+        });
+        if let Some(path) = check_list_icon.as_deref() {
+            select_item["icon_path"] = json!(path);
+        }
+        items.push(select_item);
+    }
+
+    items.extend(layouts_to_show.into_iter().map(|(layout, is_custom)| {
+        let plan_result = if let Some(ids) = custom_selected_ids {
+            Some(plan_specific_windows_tiling(
+                windows,
+                desktops,
+                ids,
+                resolved_desktop_id,
+                layout,
+                gaps,
+            ))
+        } else {
+            effective_match.as_ref().map(|app| {
                 plan_app_window_tiling(
                     windows,
                     desktops,
@@ -2364,161 +2883,171 @@ pub fn tile_app_windows_view(
                     layout,
                     gaps,
                 )
-            });
+            })
+        };
 
-            let (detail_md, mut metadata, badge_count) = match plan_result {
-                Some(Ok(plan)) => {
-                    let mut md = format!("### {}\n\n{}\n", layout.title(), layout.subtitle());
-                    if layout == AppTileLayout::AutoGrid {
-                        let (cols, rows) = auto_grid_dimensions(plan.assignments.len());
-                        md.push_str(&format!(
-                            "\n{} {cols}×{rows}\n",
-                            i18n::text("Selected Grid:")
-                        ));
-                    }
-                    md.push_str(&format!("\n#### {}\n", i18n::text("Planned Slot Assignments")));
-                    for assignment in &plan.assignments {
-                        let win_title = if assignment.window_title.trim().is_empty() {
-                            plan.app_name.as_str()
-                        } else {
-                            assignment.window_title.as_str()
-                        };
-                        let wrap_tag = if assignment.wrapped {
-                            format!(" [{}]", i18n::text("Wrapped"))
-                        } else {
-                            String::new()
-                        };
-                        let gather_tag = if assignment.desktop_id.is_some() {
-                            format!(" [{}]", i18n::text("Gather"))
-                        } else {
-                            String::new()
-                        };
-                        md.push_str(&format!(
-                            "- **{} {}**: {} ({}){wrap_tag}{gather_tag}\n",
-                            i18n::text("Slot"),
-                            assignment.slot_index + 1,
-                            win_title,
-                            assignment.slot_label
-                        ));
-                    }
-                    let mut warning_parts = Vec::new();
-                    if plan.wrapped_count > 0 {
-                        warning_parts.push(format!(
-                            "{}: {}",
-                            i18n::text("Wrapped"),
-                            plan.wrapped_count
-                        ));
-                    }
-                    if plan.skipped_fullscreen > 0 {
-                        warning_parts.push(format!(
-                            "{}: {}",
-                            i18n::text("Fullscreen Skipped"),
-                            plan.skipped_fullscreen
-                        ));
-                    }
-                    if plan.skipped_unpositionable > 0 {
-                        warning_parts.push(format!(
-                            "{}: {}",
-                            i18n::text("Unpositionable Skipped"),
-                            plan.skipped_unpositionable
-                        ));
-                    }
-                    if !warning_parts.is_empty() {
-                        md.push_str(&format!("\n> {}\n", warning_parts.join(" · ")));
-                    }
+        let (detail_md, mut metadata, badge_count) = match plan_result {
+            Some(Ok(plan)) => {
+                let mut md = format!("### {}\n\n{}\n", layout.title(), layout.subtitle());
+                if layout == AppTileLayout::AutoGrid {
+                    let (cols, rows) = auto_grid_dimensions(plan.assignments.len());
+                    md.push_str(&format!(
+                        "\n{} {cols}×{rows}\n",
+                        i18n::text("Selected Grid:")
+                    ));
+                }
+                md.push_str(&format!("\n#### {}\n", i18n::text("Planned Slot Assignments")));
+                for assignment in &plan.assignments {
+                    let base_title = if assignment.window_title.trim().is_empty() {
+                        plan.app_name.as_str()
+                    } else {
+                        assignment.window_title.as_str()
+                    };
+                    let win_title = if plan.bundle_id.is_empty() {
+                        windows
+                            .iter()
+                            .find(|w| w.id == assignment.window_id)
+                            .filter(|w| !w.app_name.trim().is_empty())
+                            .map(|w| format!("{} — {base_title}", w.app_name.trim()))
+                            .unwrap_or_else(|| base_title.to_owned())
+                    } else {
+                        base_title.to_owned()
+                    };
+                    let wrap_tag = if assignment.wrapped {
+                        format!(" [{}]", i18n::text("Wrapped"))
+                    } else {
+                        String::new()
+                    };
+                    let gather_tag = if assignment.desktop_id.is_some() {
+                        format!(" [{}]", i18n::text("Gather"))
+                    } else {
+                        String::new()
+                    };
+                    md.push_str(&format!(
+                        "- **{} {}**: {} ({}){wrap_tag}{gather_tag}\n",
+                        i18n::text("Slot"),
+                        assignment.slot_index + 1,
+                        win_title,
+                        assignment.slot_label
+                    ));
+                }
+                let mut warning_parts = Vec::new();
+                if plan.wrapped_count > 0 {
+                    warning_parts.push(format!(
+                        "{}: {}",
+                        i18n::text("Wrapped"),
+                        plan.wrapped_count
+                    ));
+                }
+                if plan.skipped_fullscreen > 0 {
+                    warning_parts.push(format!(
+                        "{}: {}",
+                        i18n::text("Fullscreen Skipped"),
+                        plan.skipped_fullscreen
+                    ));
+                }
+                if plan.skipped_unpositionable > 0 {
+                    warning_parts.push(format!(
+                        "{}: {}",
+                        i18n::text("Unpositionable Skipped"),
+                        plan.skipped_unpositionable
+                    ));
+                }
+                if !warning_parts.is_empty() {
+                    md.push_str(&format!("\n> {}\n", warning_parts.join(" · ")));
+                }
 
-                    let mut meta = vec![
-                        json!({"title": i18n::text("Application"), "text": plan.app_name}),
-                        json!({"title": i18n::text("Windows"), "text": format!("{}", plan.assignments.len())}),
-                        json!({"title": i18n::text("Display"), "text": display_detail}),
-                        json!({"title": i18n::text("Scope"), "text": scope_label}),
-                        json!({"title": i18n::text("Gaps"), "text": gaps_text}),
-                    ];
-                    if plan.wrapped_count > 0 {
-                        meta.push(json!({
-                            "title": i18n::text("Wrapped"),
-                            "text": format!("{}", plan.wrapped_count),
-                        }));
-                    }
-                    if plan.skipped_fullscreen > 0 {
-                        meta.push(json!({
-                            "title": i18n::text("Fullscreen Skipped"),
-                            "text": format!("{}", plan.skipped_fullscreen),
-                        }));
-                    }
-                    if plan.skipped_unpositionable > 0 {
-                        meta.push(json!({
-                            "title": i18n::text("Unpositionable Skipped"),
-                            "text": format!("{}", plan.skipped_unpositionable),
-                        }));
-                    }
-                    (md, meta, plan.assignments.len())
+                let mut meta = vec![
+                    json!({"title": i18n::text("Application"), "text": plan.app_name}),
+                    json!({"title": i18n::text("Windows"), "text": format!("{}", plan.assignments.len())}),
+                    json!({"title": i18n::text("Display"), "text": display_detail}),
+                    json!({"title": i18n::text("Scope"), "text": scope_label}),
+                    json!({"title": i18n::text("Gaps"), "text": gaps_text}),
+                ];
+                if plan.wrapped_count > 0 {
+                    meta.push(json!({
+                        "title": i18n::text("Wrapped"),
+                        "text": format!("{}", plan.wrapped_count),
+                    }));
                 }
-                Some(Err(err)) => {
-                    let md = format!("### {}\n\n{}\n\n> {}", layout.title(), layout.subtitle(), err);
-                    let meta = vec![
-                        json!({"title": i18n::text("Application"), "text": if target_app_name.is_empty() { i18n::text("None") } else { target_app_name.clone() }}),
-                        json!({"title": i18n::text("Display"), "text": display_detail}),
-                        json!({"title": i18n::text("Scope"), "text": scope_label}),
-                        json!({"title": i18n::text("Gaps"), "text": gaps_text}),
-                    ];
-                    (md, meta, 0)
+                if plan.skipped_fullscreen > 0 {
+                    meta.push(json!({
+                        "title": i18n::text("Fullscreen Skipped"),
+                        "text": format!("{}", plan.skipped_fullscreen),
+                    }));
                 }
-                None => {
-                    let md = format!(
-                        "### {}\n\n{}\n\n> {}",
-                        layout.title(),
-                        layout.subtitle(),
-                        i18n::text("No tileable application windows available")
-                    );
-                    let meta = vec![
-                        json!({"title": i18n::text("Display"), "text": display_detail}),
-                        json!({"title": i18n::text("Scope"), "text": scope_label}),
-                        json!({"title": i18n::text("Gaps"), "text": gaps_text}),
-                    ];
-                    (md, meta, 0)
+                if plan.skipped_unpositionable > 0 {
+                    meta.push(json!({
+                        "title": i18n::text("Unpositionable Skipped"),
+                        "text": format!("{}", plan.skipped_unpositionable),
+                    }));
                 }
-            };
-
-            if is_custom {
-                metadata.push(json!({
-                    "title": i18n::text("Type"),
-                    "text": i18n::text("Custom Grid"),
-                }));
+                (md, meta, plan.assignments.len())
             }
-
-            let mut actions = vec![json!({
-                "id": "apply",
-                "title": i18n::text("Apply Layout"),
-            })];
-            actions.extend(secondary_actions.iter().cloned());
-
-            let icon_path = match layout.grid_dimensions() {
-                Some((cols, rows)) if cols >= 3 || rows >= 3 => grid_3x3_icon.as_deref(),
-                _ => grid_2x2_icon.as_deref(),
-            };
-
-            let mut item = json!({
-                "id": layout.id(),
-                "layoutId": layout.id(),
-                "layout": layout,
-                "isCustomGrid": is_custom,
-                "title": layout.title(),
-                "subtitle": layout.subtitle(),
-                "accessories": [{"text": layout_badge_label(layout, badge_count)}],
-                "keywords": layout.keywords(),
-                "actions": actions,
-                "detail": {
-                    "markdown": detail_md,
-                    "metadata": metadata,
-                },
-            });
-            if let Some(path) = icon_path {
-                item["icon_path"] = json!(path);
+            Some(Err(err)) => {
+                let md = format!("### {}\n\n{}\n\n> {}", layout.title(), layout.subtitle(), err);
+                let meta = vec![
+                    json!({"title": i18n::text("Application"), "text": if target_app_name.is_empty() { i18n::text("None") } else { target_app_name.clone() }}),
+                    json!({"title": i18n::text("Display"), "text": display_detail}),
+                    json!({"title": i18n::text("Scope"), "text": scope_label}),
+                    json!({"title": i18n::text("Gaps"), "text": gaps_text}),
+                ];
+                (md, meta, 0)
             }
-            item
-        })
-        .collect();
+            None => {
+                let md = format!(
+                    "### {}\n\n{}\n\n> {}",
+                    layout.title(),
+                    layout.subtitle(),
+                    i18n::text("No tileable application windows available")
+                );
+                let meta = vec![
+                    json!({"title": i18n::text("Display"), "text": display_detail}),
+                    json!({"title": i18n::text("Scope"), "text": scope_label}),
+                    json!({"title": i18n::text("Gaps"), "text": gaps_text}),
+                ];
+                (md, meta, 0)
+            }
+        };
+
+        if is_custom {
+            metadata.push(json!({
+                "title": i18n::text("Type"),
+                "text": i18n::text("Custom Grid"),
+            }));
+        }
+
+        let mut actions = vec![json!({
+            "id": "apply",
+            "title": i18n::text("Apply Layout"),
+        })];
+        actions.extend(secondary_actions.iter().cloned());
+
+        let icon_path = match layout.grid_dimensions() {
+            Some((cols, rows)) if cols >= 3 || rows >= 3 => grid_3x3_icon.as_deref(),
+            _ => grid_2x2_icon.as_deref(),
+        };
+
+        let mut item = json!({
+            "id": layout.id(),
+            "layoutId": layout.id(),
+            "layout": layout,
+            "isCustomGrid": is_custom,
+            "title": layout.title(),
+            "subtitle": layout.subtitle(),
+            "accessories": [{"text": layout_badge_label(layout, badge_count)}],
+            "keywords": layout.keywords(),
+            "actions": actions,
+            "detail": {
+                "markdown": detail_md,
+                "metadata": metadata,
+            },
+        });
+        if let Some(path) = icon_path {
+            item["icon_path"] = json!(path);
+        }
+        item
+    }));
 
     json!({
         "kind": "list",
@@ -2530,6 +3059,8 @@ pub fn tile_app_windows_view(
         "targetAppName": target_app_name,
         "targetAppBundleId": target_bundle_id,
         "undoBatchCount": undo_batch_count,
+        "pinnedTileCount": pinned_tile_count,
+        "hasCustomSelection": custom_selected_ids.is_some(),
         "items": items,
         "empty": i18n::text("No matching tiling layouts. Type a grid such as 4x2, 5x2, or 3x4."),
         "actions": secondary_actions,
@@ -3493,6 +4024,8 @@ mod tests {
             TileScope::ActiveDisplay,
             WindowGaps { outer: 8, inner: 4 },
             1,
+            2,
+            None,
             "",
         );
         assert_eq!(view["kind"], "list");
@@ -3505,28 +4038,34 @@ mod tests {
         assert!(subtitle.contains("Active Display"));
 
         let items = view["items"].as_array().unwrap();
-        assert_eq!(items.len(), AppTileLayout::BUILTIN_ALL.len());
-        let first_detail = items[0]["detail"]["markdown"].as_str().unwrap();
+        // Top row is "Select Windows (2/3 selected)…" followed by all built-in layouts
+        assert_eq!(items.len(), AppTileLayout::BUILTIN_ALL.len() + 1);
+        assert_eq!(items[0]["id"], "select-windows");
+        assert!(items[0]["title"].as_str().unwrap().contains("2/3"));
+        let first_layout = &items[1];
+        let first_detail = first_layout["detail"]["markdown"].as_str().unwrap();
         assert!(first_detail.contains("Slot 1"));
         assert!(first_detail.contains("Docs"));
         assert!(first_detail.contains("Slot 2"));
         assert!(first_detail.contains("API"));
         assert!(first_detail.contains("Fullscreen Skipped: 1"));
 
-        let first_actions: Vec<&str> = items[0]["actions"]
+        let first_actions: Vec<&str> = first_layout["actions"]
             .as_array()
             .unwrap()
             .iter()
             .filter_map(|a| a["id"].as_str())
             .collect();
         assert_eq!(first_actions[0], "apply");
+        assert!(first_actions.contains(&"select-windows"));
         assert!(first_actions.contains(&"toggle-scope"));
+        assert!(first_actions.contains(&"unlock-tiles"));
         assert!(first_actions.contains(&"restore-batch"));
         assert!(first_actions.contains(&"configure-gaps"));
         assert!(first_actions.iter().any(|id| id.starts_with("switch-app:")));
         assert!(first_actions.contains(&"switch-display:space:2"));
 
-        // When undo_batch_count == 0, Restore Last Tiled Windows is hidden
+        // When undo_batch_count == 0 and pinned_tile_count == 0, Restore & Unlock are hidden
         let no_undo = tile_app_windows_view(
             &windows,
             &desktops,
@@ -3535,6 +4074,8 @@ mod tests {
             TileScope::AllDisplays,
             WindowGaps::default(),
             0,
+            0,
+            None,
             "6x2",
         );
         assert!(no_undo["subtitle"].as_str().unwrap().contains("All Displays"));
@@ -3548,6 +4089,7 @@ mod tests {
             .filter_map(|a| a["id"].as_str())
             .collect();
         assert!(!no_undo_actions.contains(&"restore-batch"));
+        assert!(!no_undo_actions.contains(&"unlock-tiles"));
 
         // Builtin dimensions like "4x2" promote Eighths to index 0 without duplication
         let eighths_query = tile_app_windows_view(
@@ -3558,6 +4100,8 @@ mod tests {
             TileScope::ActiveDisplay,
             WindowGaps::default(),
             0,
+            0,
+            None,
             "4x2",
         );
         let eighths_items = eighths_query["items"].as_array().unwrap();
@@ -3569,6 +4113,87 @@ mod tests {
                 .count(),
             1
         );
+
+        // Custom selected window IDs lock layout previews to exact user-chosen order across apps
+        let custom_ids = vec!["3:1".to_owned(), "2:2".to_owned()];
+        let selected_view = tile_app_windows_view(
+            &windows,
+            &desktops,
+            None,
+            None,
+            TileScope::ActiveDisplay,
+            WindowGaps::default(),
+            0,
+            0,
+            Some(&custom_ids),
+            "",
+        );
+        assert_eq!(selected_view["hasCustomSelection"], true);
+        assert!(selected_view["subtitle"]
+            .as_str()
+            .unwrap()
+            .contains("Selected Windows"));
+        let selected_layout_md = selected_view["items"][1]["detail"]["markdown"]
+            .as_str()
+            .unwrap();
+        assert!(selected_layout_md.contains("Terminal — zsh"));
+        assert!(selected_layout_md.contains("Safari — API"));
+    }
+
+    #[test]
+    fn select_tile_windows_view_displays_priority_badges_and_controls() {
+        let desktops = vec![
+            sample_desktop("space:1", 0.0, 1440.0, 875.0),
+            sample_desktop("space:2", 1440.0, 1920.0, 1055.0),
+        ];
+        let windows = vec![
+            sample_window("1:1", "XCast", "dev.xcast.desktop", "XCast", "space:1", true, false),
+            sample_window("2:1", "Safari", "com.apple.Safari", "Docs", "space:1", false, false),
+            sample_window("2:2", "Safari", "com.apple.Safari", "API", "space:1", false, false),
+            sample_window("3:1", "Terminal", "com.apple.Terminal", "zsh", "space:2", false, false),
+        ];
+        let selected = vec!["2:2".to_owned(), "3:1".to_owned()];
+        let view = select_tile_windows_view(&windows, &desktops, None, None, &selected, true, "");
+        assert_eq!(view["xcastSelectTileWindows"], true);
+        assert_eq!(view["selectedCount"], 2);
+        let items = view["items"].as_array().unwrap();
+        // Selected rows appear first in priority order (#1 then #2), then unselected, then Done row
+        assert!(items[0]["title"]
+            .as_str()
+            .unwrap()
+            .starts_with("[✓] #1 · Safari — API"));
+        assert!(items[1]["title"]
+            .as_str()
+            .unwrap()
+            .starts_with("[✓] #2 · Terminal — zsh"));
+        assert!(items[2]["title"]
+            .as_str()
+            .unwrap()
+            .starts_with("[ ] Safari — Docs"));
+        assert_eq!(items[3]["id"], "done");
+
+        let first_actions: Vec<&str> = items[0]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert_eq!(first_actions[0], "toggle");
+        assert!(first_actions.contains(&"done"));
+        assert!(first_actions.contains(&"move-down"));
+        assert!(!first_actions.contains(&"move-up"));
+        assert!(first_actions.contains(&"select-all"));
+        assert!(first_actions.contains(&"select-none"));
+        assert!(first_actions.contains(&"toggle-all-apps"));
+
+        let second_actions: Vec<&str> = items[1]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(second_actions.contains(&"move-up"));
+        assert!(!second_actions.contains(&"move-down"));
     }
 
     #[test]
@@ -3695,7 +4320,7 @@ mod tests {
             sample_window("1:1", "XCast", "dev.xcast.desktop", "XCast", "space:1", false, false),
         ];
 
-        let view = window_switcher_view(&windows, &desktops);
+        let view = window_switcher_view(&windows, &desktops, &[]);
         assert_eq!(view["xcastWindowSwitcher"], true);
         let safari_actions = view["items"][0]["actions"].as_array().unwrap();
         let safari_ids: Vec<&str> = safari_actions
@@ -3703,6 +4328,8 @@ mod tests {
             .filter_map(|a| a["id"].as_str())
             .collect();
         assert!(safari_ids.contains(&"position-grid"));
+        assert!(safari_ids.contains(&"toggle-tile-select"));
+        assert!(!safari_ids.contains(&"tile-selected"));
         assert!(safari_ids.contains(&"tile-app"));
         let tile_action = safari_actions
             .iter()
@@ -3710,7 +4337,18 @@ mod tests {
             .unwrap();
         assert_eq!(tile_action["title"], "Tile All \"Safari\" Windows…");
 
-        // XCast self window should not offer Tile All "XCast" Windows…
+        // Marked window shows "✓ Tile" badge and exposes "Tile Selected Windows (1)…"
+        let marked_view = window_switcher_view(&windows, &desktops, &["2:1".to_owned()]);
+        assert_eq!(marked_view["items"][0]["accessories"][0]["text"], "✓ Tile");
+        let marked_actions: Vec<&str> = marked_view["items"][0]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(marked_actions.contains(&"tile-selected"));
+
+        // XCast self window should not offer Tile All "XCast" Windows… or Toggle Tile Selection
         let xcast_ids: Vec<&str> = view["items"][1]["actions"]
             .as_array()
             .unwrap()
@@ -3718,5 +4356,6 @@ mod tests {
             .filter_map(|a| a["id"].as_str())
             .collect();
         assert!(!xcast_ids.contains(&"tile-app"));
+        assert!(!xcast_ids.contains(&"toggle-tile-select"));
     }
 }
