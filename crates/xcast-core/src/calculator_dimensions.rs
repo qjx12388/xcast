@@ -18,7 +18,16 @@ fn factor(s: &str) -> Option<Number> {
     else { crate::calculator_money::number(s) }
 }
 fn unit(text: &str) -> Option<Unit> {
-    let normalized = text.trim().to_lowercase().replace('²', "2").replace('³', "3")
+    let raw = text.trim();
+    // Preserve SI prefix case distinctions (`mW` milliwatt vs `MW` megawatt, `mWh` vs `MWh`).
+    match raw {
+        "mW" => return Some(Unit { dims: [2, 1, -3], factor: factor("0.001")?, label: "mW".into() }),
+        "MW" => return Some(Unit { dims: [2, 1, -3], factor: factor("1000000")?, label: "MW".into() }),
+        "mWh" => return Some(Unit { dims: [2, 1, -2], factor: factor("3.6")?, label: "mWh".into() }),
+        "MWh" => return Some(Unit { dims: [2, 1, -2], factor: factor("3600000000")?, label: "MWh".into() }),
+        _ => {}
+    }
+    let normalized = raw.to_lowercase().replace('²', "2").replace('³', "3")
         .replace('^', "").replace(" per ", "/").replace(" / ", "/");
     let normalized = normalized.split_once('/').map_or_else(|| normalized.clone(), |(a, b)| format!("{}/{}", a.trim(), b.trim()));
     let (dims, ratio, label) = match normalized.as_str() {
@@ -36,8 +45,23 @@ fn unit(text: &str) -> Option<Unit> {
         "acre" | "acres" | "ac" => ([2,0,0], "4046.8564224", "ac"),
         "hectare" | "hectares" | "ha" => ([2,0,0], "10000", "ha"),
         "m3" | "cubic meter" | "cubic meters" => ([3,0,0], "1", "m³"),
-        "l" | "liter" | "liters" => ([3,0,0], "0.001", "L"),
-        "ml" | "milliliter" | "milliliters" => ([3,0,0], "0.000001", "mL"),
+        "l" | "liter" | "liters" | "litre" | "litres" => ([3,0,0], "0.001", "L"),
+        "ml" | "milliliter" | "milliliters" | "millilitre" | "millilitres" => ([3,0,0], "0.000001", "mL"),
+        "us-gal" | "us-gallon" | "us-gallons" => ([3,0,0], "0.003785411784", "us-gal"),
+        "imp-gal" | "imperial-gallon" | "imperial-gallons" => ([3,0,0], "0.00454609", "imp-gal"),
+        "l/s" | "l/sec" | "l/second" | "liter/s" | "liters/s" | "liter/second" | "liters/second" => ([3,0,-1], "0.001", "L/s"),
+        "l/min" | "l/m" | "lpm" | "liter/min" | "liters/min" | "liter/minute" | "liters/minute" => ([3,0,-1], "0.001/60", "L/min"),
+        "l/h" | "l/hr" | "l/hour" | "lph" | "liter/h" | "liters/h" | "liter/hour" | "liters/hour" => ([3,0,-1], "0.001/3600", "L/h"),
+        "ml/s" | "ml/sec" | "ml/second" | "milliliter/second" | "milliliters/second" => ([3,0,-1], "0.000001", "mL/s"),
+        "ml/min" | "ml/minute" | "milliliter/minute" | "milliliters/minute" => ([3,0,-1], "0.000001/60", "mL/min"),
+        "ml/h" | "ml/hr" | "ml/hour" | "milliliter/hour" | "milliliters/hour" => ([3,0,-1], "0.000001/3600", "mL/h"),
+        "m3/s" | "cubic meter/second" | "cubic meters/second" => ([3,0,-1], "1", "m³/s"),
+        "m3/min" | "cubic meter/minute" | "cubic meters/minute" => ([3,0,-1], "1/60", "m³/min"),
+        "m3/h" | "m3/hour" | "cubic meter/hour" | "cubic meters/hour" => ([3,0,-1], "1/3600", "m³/h"),
+        "gal/s" | "us-gal/s" | "gallon/second" | "gallons/second" => ([3,0,-1], "0.003785411784", "gal/s"),
+        "gal/min" | "gpm" | "us-gal/min" | "gallon/min" | "gallons/min" | "gallon/minute" | "gallons/minute" => ([3,0,-1], "0.003785411784/60", "gal/min"),
+        "gal/h" | "gph" | "us-gal/h" | "gallon/hour" | "gallons/hour" => ([3,0,-1], "0.003785411784/3600", "gal/h"),
+        "imp-gal/min" | "imperial-gallon/minute" => ([3,0,-1], "0.00454609/60", "imp-gal/min"),
         "kg/m3" => ([-3,1,0], "1", "kg/m³"),
         "g/cm3" => ([-3,1,0], "1000", "g/cm³"),
         "lb/ft3" => ([-3,1,0], "0.45359237/0.028316846592", "lb/ft³"),
@@ -45,9 +69,18 @@ fn unit(text: &str) -> Option<Unit> {
         "ft/s2" => ([1,0,-2], "0.3048", "ft/s²"),
         "n" | "newton" | "newtons" => ([1,1,-2], "1", "N"),
         "j" | "joule" | "joules" => ([2,1,-2], "1", "J"),
-        "kwh" => ([2,1,-2], "3600000", "kWh"),
+        "kj" | "kilojoule" | "kilojoules" => ([2,1,-2], "1000", "kJ"),
+        "mj" | "megajoule" | "megajoules" => ([2,1,-2], "1000000", "MJ"),
+        "wh" | "watt-hour" | "watt-hours" => ([2,1,-2], "3600", "Wh"),
+        "kwh" | "kilowatt-hour" | "kilowatt-hours" => ([2,1,-2], "3600000", "kWh"),
+        "gwh" | "gigawatt-hour" | "gigawatt-hours" => ([2,1,-2], "3600000000000", "GWh"),
         "cal" | "calorie" | "calories" => ([2,1,-2], "4.184", "cal"),
+        "kcal" | "kilocalorie" | "kilocalories" => ([2,1,-2], "4184", "kcal"),
+        "mw" | "milliwatt" | "milliwatts" => ([2,1,-3], "0.001", "mW"),
         "w" | "watt" | "watts" | "j/s" => ([2,1,-3], "1", if normalized == "j/s" { "J/s" } else { "W" }),
+        "kw" | "kilowatt" | "kilowatts" => ([2,1,-3], "1000", "kW"),
+        "megawatt" | "megawatts" => ([2,1,-3], "1000000", "MW"),
+        "gw" | "gigawatt" | "gigawatts" => ([2,1,-3], "1000000000", "GW"),
         "horsepower" | "hp" => ([2,1,-3], "745.69987158227022", "hp"),
         "pa" | "n/m2" => ([-1,1,-2], "1", if normalized == "pa" { "Pa" } else { "N/m²" }),
         "kpa" => ([-1,1,-2], "1000", "kPa"),
@@ -60,13 +93,72 @@ fn unit(text: &str) -> Option<Unit> {
             let (dims, label) = match kind {
                 0 => ([1,0,0], match normalized.as_str() { "m" | "meter" | "meters" => "m", "km" | "kilometer" | "kilometers" => "km", "cm" | "centimeter" | "centimeters" => "cm", "ft" | "foot" | "feet" => "ft", "mi" | "mile" | "miles" => "mi", _ => return None }),
                 1 => ([0,1,0], match normalized.as_str() { "kg" | "kilogram" | "kilograms" => "kg", "g" | "gram" | "grams" => "g", _ => return None }),
-                4 => ([0,0,1], match normalized.as_str() { "s" | "sec" | "second" | "seconds" => "s", "h" | "hour" | "hours" => "hour", _ => return None }),
+                4 => ([0,0,1], match normalized.as_str() { "s" | "sec" | "secs" | "second" | "seconds" => "s", "min" | "mins" | "minute" | "minutes" => "min", "h" | "hr" | "hrs" | "hour" | "hours" => "hour", "d" | "day" | "days" => "day", _ => return None }),
                 _ => return None,
             };
             return Some(Unit { dims, factor: value, label: label.into() });
         }
     };
     Some(Unit { dims, factor: factor(ratio)?, label: label.into() })
+}
+
+fn compound_duration_quantity(text: &str) -> Option<Quantity> {
+    let mut rest = text.trim();
+    if rest.is_empty() || rest.starts_with(['+', '-']) {
+        return None;
+    }
+    let mut total_secs = Number::zero();
+    let mut terms = 0usize;
+    let mut seen_labels: Vec<&'static str> = Vec::new();
+    while !rest.is_empty() {
+        let mut num_end = 0usize;
+        for (i, c) in rest.char_indices() {
+            if c.is_ascii_digit() || c == '.' {
+                num_end = i + c.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if num_end == 0 {
+            return None;
+        }
+        let val = factor(&rest[..num_end])?;
+        rest = rest[num_end..].trim_start();
+        let unit_end = rest
+            .char_indices()
+            .take_while(|(_, c)| c.is_ascii_alphabetic())
+            .map(|(i, c)| i + c.len_utf8())
+            .last()
+            .unwrap_or(0);
+        if unit_end == 0 {
+            return None;
+        }
+        let raw_unit = &rest[..unit_end];
+        let (secs_factor, canonical) = match raw_unit.to_ascii_lowercase().as_str() {
+            "d" | "day" | "days" => ("86400", "day"),
+            "h" | "hr" | "hrs" | "hour" | "hours" => ("3600", "hour"),
+            "min" | "mins" | "minute" | "minutes" => ("60", "min"),
+            "s" | "sec" | "secs" | "second" | "seconds" => ("1", "s"),
+            _ => return None,
+        };
+        if seen_labels.contains(&canonical) {
+            return None;
+        }
+        seen_labels.push(canonical);
+        total_secs += val * factor(secs_factor)?;
+        terms += 1;
+        if terms > 4 {
+            return None;
+        }
+        rest = rest[unit_end..].trim_start();
+    }
+    if terms < 2 {
+        return None;
+    }
+    Some(Quantity {
+        value: crate::calculator_money::decimal_value(total_secs)?,
+        unit: Unit { dims: [0, 0, 1], factor: factor("1")?, label: "s".into() },
+    })
 }
 
 fn quantity(text: &str) -> Option<Quantity> {
@@ -93,9 +185,15 @@ fn quantity(text: &str) -> Option<Quantity> {
         if c.is_ascii_digit() || c == '.' || (i == 0 && matches!(c, '+' | '-')) || ((c == '+' || c == '-') && s[..i].ends_with(['e', 'E'])) || matches!(c, 'e' | 'E') { end = i + c.len_utf8(); }
         else { break; }
     }
-    let raw = &s[..end];
-    let value = if let Some(n) = raw.strip_prefix('-') { -factor(n)? } else { factor(raw.strip_prefix('+').unwrap_or(raw))? };
-    Some(Quantity { value: crate::calculator_money::decimal_value(value)?, unit: unit(&s[end..])? })
+    if end > 0 {
+        let raw = &s[..end];
+        if let Some(value) = if let Some(n) = raw.strip_prefix('-') { factor(n).map(|v| -v) } else { factor(raw.strip_prefix('+').unwrap_or(raw)) } {
+            if let Some(u) = unit(&s[end..]) {
+                return Some(Quantity { value: crate::calculator_money::decimal_value(value)?, unit: u });
+            }
+        }
+    }
+    compound_duration_quantity(s)
 }
 
 fn specialized(u: &Unit) -> bool {
@@ -104,8 +202,14 @@ fn specialized(u: &Unit) -> bool {
 
 pub(crate) fn specialized_quantity(input: &str) -> Option<(Number, String)> {
     let q = quantity(input)?;
-    matches!(q.unit.label.as_str(), "m/s" | "km/h" | "ft/s" | "mph" | "m²" | "cm²" | "mm²" | "ft²" | "in²" | "km²" | "ac" | "ha" | "N" | "W")
-        .then_some((q.value, q.unit.label))
+    matches!(
+        q.unit.label.as_str(),
+        "m/s" | "km/h" | "ft/s" | "mph" | "m²" | "cm²" | "mm²" | "ft²" | "in²" | "km²"
+            | "ac" | "ha" | "N" | "W" | "mW" | "kW" | "MW" | "GW"
+            | "L/s" | "L/min" | "L/h" | "mL/s" | "mL/min" | "mL/h"
+            | "m³/s" | "m³/min" | "m³/h" | "gal/s" | "gal/min" | "gal/h" | "imp-gal/min"
+    )
+    .then_some((q.value, q.unit.label))
 }
 
 pub(crate) fn specialized_unit(input: &str) -> Option<String> {
@@ -158,7 +262,10 @@ fn chain_leaf(text: &str) -> Option<Chain> {
     })?;
     let mut factors = Vec::new();
     match q.unit.label.as_str() {
-        "m/s" | "km/h" | "km/hour" | "ft/s" => {
+        "m/s" | "km/h" | "km/hour" | "ft/s"
+        | "L/s" | "L/min" | "L/h"
+        | "mL/s" | "mL/min" | "mL/h"
+        | "m³/s" | "m³/min" | "m³/h" => {
             let (a,b) = q.unit.label.split_once('/')?;
             for (name,power) in [(a,1),(if b == "h" { "hour" } else { b },-1)] {
                 let u = unit(name)?;
@@ -329,6 +436,10 @@ fn chain_calculate(text: &str) -> Option<Option<String>> {
     // Derived outputs use native display units, including watt-hours for power × time.
     let has = |name: &str| q.factors.iter().any(|f| f.label == name);
     let derived = match dims {
+        [2,1,-2] if has("GW") => Some(("GWh",factor("3600000000000")?)),
+        [2,1,-2] if has("MW") => Some(("MWh",factor("3600000000")?)),
+        [2,1,-2] if has("kW") => Some(("kWh",factor("3600000")?)),
+        [2,1,-2] if has("mW") => Some(("mWh",factor("3.6")?)),
         [2,1,-2] if has("W") => Some(("Wh",factor("3600")?)),
         [2,1,-2] if has("N") => Some(("J",factor("1")?)),
         [1,1,-2] => Some(("N",factor("1")?)),
@@ -567,9 +678,169 @@ pub(crate) fn calculate(input: &str) -> Option<String> {
     calculate_complete(input).or_else(|| trailing_meter_power(input)).or_else(|| calculate_complete(input.trim_end().strip_suffix('+')?))
 }
 
+fn parse_feet_inches_quote(text: &str) -> Option<Number> {
+    let s = text.trim();
+    if s.is_empty() || !s.chars().any(|c| matches!(c, '\'' | '"' | '′' | '″' | '’' | '”')) {
+        return None;
+    }
+    let (negative, body) = if let Some(rest) = s.strip_prefix('-') {
+        (true, rest.trim_start())
+    } else if let Some(rest) = s.strip_prefix('+') {
+        (false, rest.trim_start())
+    } else {
+        (false, s)
+    };
+    let ft_factor = factor("0.3048")?;
+    let in_factor = factor("0.0254")?;
+
+    // Check for feet prime (`'`, `′`, `’`), optionally followed by inches (`10"` or `10`).
+    if let Some((ft_raw, rest)) = body.split_once(['\'', '′', '’']) {
+        let ft_raw = ft_raw.trim();
+        if ft_raw.is_empty() || ft_raw.starts_with(['+', '-']) {
+            return None;
+        }
+        let feet = factor(ft_raw)?;
+        let rest = rest.trim();
+        let inches = if rest.is_empty() {
+            Number::zero()
+        } else {
+            let in_raw = rest
+                .strip_suffix(['"', '″', '”'])
+                .unwrap_or(rest)
+                .trim();
+            if in_raw.is_empty() || in_raw.starts_with(['+', '-']) {
+                return None;
+            }
+            factor(in_raw)?
+        };
+        let meters = feet * ft_factor + inches * in_factor;
+        let signed = if negative { -meters } else { meters };
+        return crate::calculator_money::decimal_value(signed);
+    }
+
+    // Inches-only quote (`35"`, `12.5″`).
+    let in_raw = body.strip_suffix(['"', '″', '”'])?.trim();
+    if in_raw.is_empty() || in_raw.starts_with(['+', '-']) {
+        return None;
+    }
+    let inches = factor(in_raw)?;
+    let meters = inches * in_factor;
+    let signed = if negative { -meters } else { meters };
+    crate::calculator_money::decimal_value(signed)
+}
+
+fn parse_feet_inches_expr(expression: &str) -> Option<Number> {
+    if let Some(m) = parse_feet_inches_quote(expression) {
+        return Some(m);
+    }
+    if !expression.chars().any(|c| matches!(c, '\'' | '"' | '′' | '″' | '’' | '”')) {
+        return None;
+    }
+    for (i, c) in expression.char_indices() {
+        if i == 0 {
+            continue;
+        }
+        match c {
+            '+' | '-' => {
+                // Reject unspaced `5'-2"` (malformed negative inches) while keeping `5' - 2"` and `5'10"-2"`.
+                if expression[..i].ends_with(['\'', '′', '’']) {
+                    continue;
+                }
+                let lhs = parse_feet_inches_quote(&expression[..i])
+                    .or_else(|| {
+                        let q = quantity(&expression[..i])?;
+                        (q.unit.dims == [1, 0, 0]).then(|| q.value * q.unit.factor)
+                    });
+                let rhs = parse_feet_inches_quote(&expression[i + 1..])
+                    .or_else(|| {
+                        let q = quantity(&expression[i + 1..])?;
+                        (q.unit.dims == [1, 0, 0]).then(|| q.value * q.unit.factor)
+                    });
+                if let (Some(a), Some(b)) = (lhs, rhs) {
+                    return crate::calculator_money::decimal_value(if c == '+' { a + b } else { a - b });
+                }
+            }
+            '*' | '/' => {
+                if let (Some(a), Some(scalar)) = (
+                    parse_feet_inches_quote(&expression[..i]),
+                    factor(expression[i + 1..].trim()),
+                ) {
+                    if c == '/' && scalar.is_zero() {
+                        return None;
+                    }
+                    return crate::calculator_money::decimal_value(if c == '*' { a * scalar } else { a / scalar });
+                }
+                if c == '*' {
+                    if let (Some(scalar), Some(b)) = (
+                        factor(expression[..i].trim()),
+                        parse_feet_inches_quote(&expression[i + 1..]),
+                    ) {
+                        return crate::calculator_money::decimal_value(scalar * b);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn evaluate_feet_inches_quote(expression: &str, target: Option<&str>) -> Option<String> {
+    let meters = parse_feet_inches_expr(expression)?;
+    let target_name = target.map(str::trim).unwrap_or("cm");
+    let (kind, target_factor, offset) = crate::conversion::exact_unit(target_name)?;
+    if kind != 0 || !offset.is_zero() {
+        return None;
+    }
+    let value = crate::calculator_money::decimal_value(meters / target_factor)?;
+    let singular = value.abs() == factor("1")?;
+    let label = match target_name.to_ascii_lowercase().as_str() {
+        "ft" | "foot" | "feet" => if singular { "foot" } else { "feet" },
+        "in" | "inch" | "inches" => if singular { "inch" } else { "inches" },
+        "mm" | "millimeter" | "millimeters" => "mm",
+        "cm" | "centimeter" | "centimeters" => "cm",
+        "m" | "meter" | "meters" => "m",
+        "km" | "kilometer" | "kilometers" => "km",
+        "yd" | "yard" | "yards" => "yd",
+        "mi" | "mile" | "miles" => "mi",
+        _ => target_name,
+    };
+    Some(format!(
+        "{} {label}",
+        crate::calculator_money::format_specialized_unit(&value)?
+    ))
+}
+
+fn flow_rate_time_unit(rate_label: &str) -> Option<Unit> {
+    match rate_label {
+        "L/s" | "mL/s" | "m³/s" | "gal/s" => unit("s"),
+        "L/min" | "mL/min" | "m³/min" | "gal/min" | "imp-gal/min" => unit("min"),
+        "L/h" | "mL/h" | "m³/h" | "gal/h" => unit("h"),
+        _ => None,
+    }
+}
+
+fn flow_rate_volume_unit(rate_label: &str) -> Option<Unit> {
+    match rate_label {
+        "L/s" | "L/min" | "L/h" => unit("l"),
+        "mL/s" | "mL/min" | "mL/h" => unit("ml"),
+        "m³/s" | "m³/min" | "m³/h" => unit("m3"),
+        "gal/s" | "gal/min" | "gal/h" => Some(Unit {
+            dims: [3, 0, 0],
+            factor: factor("0.003785411784")?,
+            label: "gal".into(),
+        }),
+        "imp-gal/min" => unit("imp-gal"),
+        _ => None,
+    }
+}
+
 fn calculate_complete(input: &str) -> Option<String> {
     if input.len() > 512 { return None; }
     let (expression, target) = input.rsplit_once(" to ").or_else(|| input.rsplit_once(" in ")).map_or((input, None), |(a,b)| (a, Some(b)));
+    if parse_feet_inches_expr(expression).is_some() {
+        return evaluate_feet_inches_quote(expression, target);
+    }
     if let Some(result) = speed_power(expression, target) { return Some(result); }
     if let Some((value, q, grouped)) = scalar_division(expression) {
         if q.value.is_zero() { return None; }
@@ -631,6 +902,23 @@ fn calculate_complete(input: &str) -> Option<String> {
                         ([1,0,-1], "km", "hour") => Unit { label: "km/hour".into(), ..unit("km/h")? },
                         ([1,0,-1], "km", "s") if operation == b'/' => Unit { dims, factor: factor("1000")?, label: "km/s".into() },
                         ([1,1,0], "kg", "m") if operation == b'*' => Unit { dims, factor: factor("1")?, label: "kg·m".into() },
+                        ([2,1,-2], "GW", _) | ([2,1,-2], _, "GW") if operation == b'*' => unit("GWh")?,
+                        ([2,1,-2], "MW", _) | ([2,1,-2], _, "MW") if operation == b'*' => unit("MWh")?,
+                        ([2,1,-2], "kW", _) | ([2,1,-2], _, "kW") if operation == b'*' => unit("kWh")?,
+                        ([2,1,-2], "mW", _) | ([2,1,-2], _, "mW") if operation == b'*' => unit("mWh")?,
+                        ([0,0,1], _, rate) if operation == b'/' && flow_rate_time_unit(rate).is_some() => flow_rate_time_unit(rate)?,
+                        ([3,0,0], rate, _) if operation == b'*' && flow_rate_volume_unit(rate).is_some() => flow_rate_volume_unit(rate)?,
+                        ([3,0,0], _, rate) if operation == b'*' && flow_rate_volume_unit(rate).is_some() => flow_rate_volume_unit(rate)?,
+                        ([3,0,-1], "L", "s") if operation == b'/' => unit("l/s")?,
+                        ([3,0,-1], "L", "min") if operation == b'/' => unit("l/min")?,
+                        ([3,0,-1], "L", "hour") if operation == b'/' => unit("l/h")?,
+                        ([3,0,-1], "mL", "s") if operation == b'/' => unit("ml/s")?,
+                        ([3,0,-1], "mL", "min") if operation == b'/' => unit("ml/min")?,
+                        ([3,0,-1], "mL", "hour") if operation == b'/' => unit("ml/h")?,
+                        ([3,0,-1], "m³", "s") if operation == b'/' => unit("m3/s")?,
+                        ([3,0,-1], "m³", "min") if operation == b'/' => unit("m3/min")?,
+                        ([3,0,-1], "m³", "hour") if operation == b'/' => unit("m3/h")?,
+                        ([3,0,-1], "us-gal", "min") if operation == b'/' => unit("gal/min")?,
                         _ => return chain_calculate(expression).flatten(),
                     }
                 };
@@ -660,6 +948,8 @@ fn calculate_complete(input: &str) -> Option<String> {
     } else { crate::calculator_money::format_number(&value)? };
     let label = if expression.trim_start().starts_with('(') && result.unit.label == "ft" {
         if value.abs() == factor("1")? { "foot" } else { "feet" }
+    } else if result.unit.label == "hour" {
+        if value.abs() == factor("1")? { "hour" } else { "hours" }
     } else { &result.unit.label };
     Some(format!("{formatted} {label}"))
 }
@@ -681,6 +971,7 @@ fn claims_complete(input: &str) -> bool {
             .filter(|(_, c)| c.is_whitespace())
             .any(|(i, _)| unit(&text[..i]).is_some_and(|u| specialized(&u)))
     });
+    if parse_feet_inches_expr(expression).is_some() { return true; }
     if speed_power(expression, target).is_some() || scalar_division(expression).is_some() { return true; }
     if target_claimed || (expression.trim_start().starts_with('(') && quantity(expression).is_some()) || quantity(expression).is_some_and(|q| specialized(&q.unit)) || (quantity(expression).is_none() && power_parts(expression).is_some()) || chain_calculate(expression).is_some() { return true; }
     binary(expression).is_some_and(|(a, b, operation)| {
@@ -1195,5 +1486,71 @@ mod tests {
             ("10 m * 2 m", "20 m²"), ("1 m / 1 m", "1"),
         ] { assert_eq!(calculate(input).as_deref(), Some(expected), "{input}"); }
         for input in ["1 kg to m/s", "1 m + 1 s", "1 m / 0 s", "1 m² to m", "1 m/s garbage to km/h"] { assert_eq!(calculate(input), None, "{input}"); }
+    }
+
+    #[test]
+    fn v2_15_power_flow_rate_and_feet_inches_quotes() {
+        for (input, expected) in [
+            // Power units (`mW`, `W`, `kW`, `MW`, `GW`) and compound RHS durations
+            ("500 mW to W", "0.5 W"),
+            ("2 kW to W", "2,000 W"),
+            ("1.5 MW to kW", "1,500 kW"),
+            ("2 GW to MW", "2,000 MW"),
+            ("2 kW + 500 W", "2.5 kW"),
+            ("2 kW * 3 h 30 min", "7 kWh"),
+            ("2 kW * 3h 30min", "7 kWh"),
+            ("2 kW * 3 h 30 min to Wh", "7,000 Wh"),
+            ("2 kW * 3 h 30 min to J", "25,200,000 J"),
+            ("100 W * 2 h 30 min", "250 Wh"),
+            ("2 MW * 1 h 30 min", "3 MWh"),
+            ("500 mW * 2 h", "1,000 mWh"),
+            ("1 GW * 2 h", "2 GWh"),
+            // Flow rates (`l/min`, `l/s`, `ml/s`, `gal/min`, etc.) and rate division/multiplication
+            ("60 l/min to l/s", "1 L/s"),
+            ("1 l/s to ml/s", "1,000 mL/s"),
+            ("10 l/min to l/h", "600 L/h"),
+            ("150 l / 10 l/min", "15 min"),
+            ("150 l / 10 l/min to s", "900 s"),
+            ("60 l / 2 l/h", "30 hours"),
+            ("10 l/min * 15 min", "150 L"),
+            ("15 min * 10 l/min", "150 L"),
+            ("10 l/min * 1 h 30 min", "900 L"),
+            ("250 ml/s * 4 s", "1,000 mL"),
+            ("10 gal/min * 15 min", "150 gal"),
+            ("150 l / 15 min", "10 L/min"),
+            ("10 l/min + 1 l/s", "70 L/min"),
+            // Feet / inches quotes (`5'10"`, `35"`)
+            ("5'10\"", "177.8 cm"),
+            ("5'10\" to cm", "177.8 cm"),
+            ("5'10\" to m", "1.778 m"),
+            ("5'10\" to in", "70 inches"),
+            ("5'10\" to ft", "5.8333333333 feet"),
+            ("5' 10\" in cm", "177.8 cm"),
+            ("5′10″ to cm", "177.8 cm"),
+            ("35\"", "88.9 cm"),
+            ("35\" to cm", "88.9 cm"),
+            ("35\" to m", "0.889 m"),
+            ("35\" to in", "35 inches"),
+            ("12\" to ft", "1 foot"),
+            ("1\" to in", "1 inch"),
+            ("6' to cm", "182.88 cm"),
+            ("5'10\" + 2\" to in", "72 inches"),
+            ("35\" * 2 to cm", "177.8 cm"),
+        ] {
+            for query in [input.to_owned(), format!("= {input}")] {
+                let actual = crate::search::calculator_entry(&query).map(|e| e.title);
+                assert_eq!(actual.as_deref(), Some(expected), "{query}");
+            }
+        }
+        // Invalid flow rates / feet-inches quotes must return None.
+        for bad in [
+            "150 l / 0 l/min",
+            "5'-2\" to cm",
+            "5'10\" to kg",
+            "35\" to unknown",
+            "1 gal to l",
+        ] {
+            assert_eq!(crate::search::calculator_entry(bad), None, "{bad}");
+        }
     }
 }

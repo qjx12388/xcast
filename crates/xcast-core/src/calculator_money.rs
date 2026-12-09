@@ -292,6 +292,9 @@ mod tests {
         assert!(calculate(&format!("${}1{} split 1", "(".repeat(33), ")".repeat(33))).is_none());
         assert_eq!(calculate("$1,200.5e-1 split 1").as_deref(), Some("$120.05"));
         assert_eq!(calculate("1EUR split 2").as_deref(), Some("€0.50"));
+        assert_eq!(calculate("USD1,728").as_deref(), Some("$1,728.00"));
+        assert_eq!(calculate("EUR1,250.50 * 2").as_deref(), Some("€2,501.00"));
+        assert_eq!(crate::calculator_entry("USD1,728").unwrap().title, "$1,728.00");
     }
 
     #[test]

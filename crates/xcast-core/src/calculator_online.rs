@@ -1,7 +1,8 @@
 use crate::{default_db_path, focus::write_json_atomic};
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context as _, Result};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     io::Read,
     path::{Path, PathBuf},
 };
@@ -19,6 +20,15 @@ pub struct OnlineCalculatorSettings {
     pub enabled: bool,
     pub metric: bool,
     pub flight_api_url: Option<String>,
+    /// Opt-in BYO stock quote gate (disabled by default; requires both `enabled` and `enable_stock_quotes`).
+    #[serde(default)]
+    pub enable_stock_quotes: bool,
+    /// User-supplied HTTPS stock quote endpoint (SSRF-pinned, no redirects, no cloud proxy).
+    #[serde(default)]
+    pub stock_api_url: Option<String>,
+    /// Optional user-supplied API key sent via HTTPS auth headers (never logged or placed in URLs).
+    #[serde(default)]
+    pub stock_api_key: Option<String>,
 }
 
 impl Default for OnlineCalculatorSettings {
@@ -27,6 +37,9 @@ impl Default for OnlineCalculatorSettings {
             enabled: false,
             metric: true,
             flight_api_url: None,
+            enable_stock_quotes: false,
+            stock_api_url: None,
+            stock_api_key: None,
         }
     }
 }
@@ -58,8 +71,21 @@ impl OnlineCalculatorSettings {
                 "Flight API URL must use https://"
             );
         }
+        if let Some(url) = self.stock_api_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            ensure!(
+                url.starts_with("https://"),
+                "Stock API URL must use https://"
+            );
+        }
         write_json_atomic(path, self)
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StockCalcOp {
+    Quote,
+    MultiplyShares { shares: String },
+    DivideBudget { amount: String, currency: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +93,11 @@ pub enum OnlineCalcQuery {
     Weather { location: String, forecast: bool },
     Distance { origin: String, destination: String },
     Flight { code: String },
+    Stock {
+        symbol: String,
+        op: StockCalcOp,
+        target_currency: Option<String>,
+    },
 }
 
 pub fn parse_weather_query(raw: &str) -> Option<(String, bool)> {
@@ -145,12 +176,187 @@ pub fn parse_flight_query(raw: &str) -> Option<String> {
     None
 }
 
+fn is_iso_currency_code(raw: &str) -> bool {
+    raw.len() == 3 && raw.bytes().all(|b| b.is_ascii_alphabetic())
+}
+
+fn parse_dollar_ticker(token: &str) -> Option<String> {
+    let rest = token.trim().strip_prefix('$')?;
+    if rest.is_empty() || rest.len() > 10 {
+        return None;
+    }
+    let bytes = rest.as_bytes();
+    // Ticker must start with an ASCII letter so currency values like `$100` never match.
+    if !bytes[0].is_ascii_alphabetic() {
+        return None;
+    }
+    let mut dot_or_dash = false;
+    for (idx, &b) in bytes.iter().enumerate() {
+        if b.is_ascii_alphanumeric() {
+            continue;
+        }
+        if matches!(b, b'.' | b'-') && !dot_or_dash && idx > 0 && idx + 1 < bytes.len() {
+            dot_or_dash = true;
+            continue;
+        }
+        return None;
+    }
+    Some(rest.to_ascii_uppercase())
+}
+
+fn parse_positive_decimal_token(raw: &str) -> Option<String> {
+    let compact: String = raw.trim().chars().filter(|&c| c != ',').collect();
+    if compact.is_empty() || compact.len() > 24 || compact.starts_with(['+', '-']) {
+        return None;
+    }
+    let val: f64 = compact.parse().ok()?;
+    if !val.is_finite() || val <= 0.0 {
+        return None;
+    }
+    Some(compact)
+}
+
+fn parse_budget_lhs(lhs: &str) -> Option<(String, Option<String>)> {
+    let s = lhs.trim();
+    if let Some(rest) = s.strip_prefix('$') {
+        return Some((parse_positive_decimal_token(rest)?, Some("USD".into())));
+    }
+    if let Some(rest) = s.strip_prefix('€') {
+        return Some((parse_positive_decimal_token(rest)?, Some("EUR".into())));
+    }
+    if let Some(rest) = s.strip_prefix('£') {
+        return Some((parse_positive_decimal_token(rest)?, Some("GBP".into())));
+    }
+    if let Some(rest) = s.strip_prefix('¥') {
+        return Some((parse_positive_decimal_token(rest)?, Some("JPY".into())));
+    }
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    match parts.as_slice() {
+        [num] => Some((parse_positive_decimal_token(num)?, None)),
+        [num, ccy] if is_iso_currency_code(ccy) => Some((
+            parse_positive_decimal_token(num)?,
+            Some(ccy.to_ascii_uppercase()),
+        )),
+        [ccy, num] if is_iso_currency_code(ccy) => Some((
+            parse_positive_decimal_token(num)?,
+            Some(ccy.to_ascii_uppercase()),
+        )),
+        _ => None,
+    }
+}
+
+/// Parses ONLY explicit stock queries (`stock <query>`, `$<TICKER>`) and composable
+/// stock math expressions (`25 $AAPL`, `25 * $AAPL`, `$AAPL in EUR`, `1000 USD / $MSFT`).
+/// Bare tickers like `AAPL` or `MSFT` are always rejected.
+pub fn parse_stock_query(raw: &str) -> Option<(String, StockCalcOp, Option<String>)> {
+    let trimmed = raw.trim();
+    let body = trimmed.strip_prefix('=').unwrap_or(trimmed).trim();
+    if body.is_empty() || body.len() > 96 || body.contains(['\n', '\r']) {
+        return None;
+    }
+
+    // Extract optional trailing ` in <CCY>` or ` to <CCY>` currency target.
+    let lower_body = body.to_ascii_lowercase();
+    let (expr, target_currency) = [" in ", " to "]
+        .into_iter()
+        .find_map(|sep| {
+            let pos = lower_body.rfind(sep)?;
+            let lhs = body[..pos].trim();
+            let rhs = body[pos + sep.len()..].trim();
+            (is_iso_currency_code(rhs) && !lhs.is_empty())
+                .then(|| (lhs, Some(rhs.to_ascii_uppercase())))
+        })
+        .unwrap_or((body, None));
+
+    // Form 1: explicit `stock <query>` (never bare `stock` or `stocks`).
+    let lower_expr = expr.to_ascii_lowercase();
+    if let Some(rest) = lower_expr
+        .strip_prefix("stock ")
+        .map(|_| expr["stock ".len()..].trim())
+    {
+        if rest.is_empty()
+            || rest.len() > 48
+            || !rest
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '-' | '&' | '$'))
+        {
+            return None;
+        }
+        let symbol = if let Some(sym) = parse_dollar_ticker(rest) {
+            sym
+        } else if !rest.contains(char::is_whitespace) && rest.len() <= 10 {
+            rest.to_ascii_uppercase()
+        } else {
+            rest.to_owned()
+        };
+        return Some((symbol, StockCalcOp::Quote, target_currency));
+    }
+
+    // Form 2: budget division `<amount> [CCY] / $<TICKER>` (e.g. `1000 USD / $MSFT`, `$500 / $AAPL`).
+    if let Some((lhs, rhs)) = expr.split_once('/') {
+        if !rhs.contains('/') {
+            if let Some(symbol) = parse_dollar_ticker(rhs) {
+                let (amount, currency) = parse_budget_lhs(lhs)?;
+                return Some((
+                    symbol,
+                    StockCalcOp::DivideBudget { amount, currency },
+                    target_currency,
+                ));
+            }
+        }
+        return None;
+    }
+
+    // Form 3: explicit `$<TICKER>` standalone quote.
+    if let Some(symbol) = parse_dollar_ticker(expr) {
+        return Some((symbol, StockCalcOp::Quote, target_currency));
+    }
+
+    // Form 4: share multiplication `25 * $AAPL` or `$AAPL * 25`.
+    if let Some((lhs, rhs)) = expr.split_once('*') {
+        if rhs.contains('*') {
+            return None;
+        }
+        if let Some(symbol) = parse_dollar_ticker(rhs) {
+            let shares = parse_positive_decimal_token(lhs)?;
+            return Some((symbol, StockCalcOp::MultiplyShares { shares }, target_currency));
+        }
+        if let Some(symbol) = parse_dollar_ticker(lhs) {
+            let shares = parse_positive_decimal_token(rhs)?;
+            return Some((symbol, StockCalcOp::MultiplyShares { shares }, target_currency));
+        }
+        return None;
+    }
+
+    // Form 5: implicit multiplication `25 $AAPL` or `$AAPL 25` (exactly two whitespace tokens).
+    let tokens: Vec<&str> = expr.split_whitespace().collect();
+    if tokens.len() == 2 {
+        if let Some(symbol) = parse_dollar_ticker(tokens[1]) {
+            let shares = parse_positive_decimal_token(tokens[0])?;
+            return Some((symbol, StockCalcOp::MultiplyShares { shares }, target_currency));
+        }
+        if let Some(symbol) = parse_dollar_ticker(tokens[0]) {
+            let shares = parse_positive_decimal_token(tokens[1])?;
+            return Some((symbol, StockCalcOp::MultiplyShares { shares }, target_currency));
+        }
+    }
+
+    None
+}
+
 pub fn parse_online_query(raw: &str) -> Option<OnlineCalcQuery> {
     if let Some((location, forecast)) = parse_weather_query(raw) {
         return Some(OnlineCalcQuery::Weather { location, forecast });
     }
     if let Some((origin, destination)) = parse_distance_query(raw) {
         return Some(OnlineCalcQuery::Distance { origin, destination });
+    }
+    if let Some((symbol, op, target_currency)) = parse_stock_query(raw) {
+        return Some(OnlineCalcQuery::Stock {
+            symbol,
+            op,
+            target_currency,
+        });
     }
     parse_flight_query(raw).map(|code| OnlineCalcQuery::Flight { code })
 }
@@ -268,6 +474,271 @@ pub fn format_distance_result(
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct StockQuote {
+    pub symbol: String,
+    pub name: Option<String>,
+    pub price: f64,
+    pub currency: String,
+    pub change_percent: Option<f64>,
+    pub fx_rates: HashMap<String, f64>,
+}
+
+fn json_to_f64(v: &serde_json::Value) -> Option<f64> {
+    if let Some(n) = v.as_f64() {
+        return n.is_finite().then_some(n);
+    }
+    let s = v.as_str()?.trim().trim_end_matches('%').trim();
+    let n: f64 = s.parse().ok()?;
+    n.is_finite().then_some(n)
+}
+
+/// Decodes a BYO stock quote JSON payload into a validated [`StockQuote`].
+///
+/// Accepts clean generic payloads (`{ "symbol", "price", "currency", "change_percent", "fx_rates" }`)
+/// as well as Finnhub (`{ "c", "dp" }`) and Alpha Vantage (`{ "Global Quote": { "05. price", ... } }`)
+/// shapes without scraping HTML or depending on any hosted proxy.
+pub fn decode_stock_quote_json(
+    fallback_symbol: &str,
+    json: &serde_json::Value,
+) -> Result<StockQuote> {
+    let price = json_to_f64(&json["price"])
+        .or_else(|| json_to_f64(&json["c"]))
+        .or_else(|| json_to_f64(&json["regularMarketPrice"]))
+        .or_else(|| json_to_f64(&json["quote"]["price"]))
+        .or_else(|| json_to_f64(&json["data"]["price"]))
+        .or_else(|| json_to_f64(&json["Global Quote"]["05. price"]))
+        .context("Stock quote response missing numeric price")?;
+    ensure!(
+        price.is_finite() && price > 0.0,
+        "Stock quote price must be positive and finite"
+    );
+
+    let symbol_raw = json["symbol"]
+        .as_str()
+        .or_else(|| json["ticker"].as_str())
+        .or_else(|| json["quote"]["symbol"].as_str())
+        .or_else(|| json["Global Quote"]["01. symbol"].as_str())
+        .unwrap_or(fallback_symbol)
+        .trim();
+    let symbol: String = symbol_raw
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(24)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    ensure!(!symbol.is_empty(), "Stock quote symbol is empty");
+
+    let name = json["name"]
+        .as_str()
+        .or_else(|| json["companyName"].as_str())
+        .or_else(|| json["shortName"].as_str())
+        .map(|s| {
+            s.trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(80)
+                .collect::<String>()
+        })
+        .filter(|s| !s.is_empty());
+
+    let currency = json["currency"]
+        .as_str()
+        .or_else(|| json["quote"]["currency"].as_str())
+        .map(str::trim)
+        .filter(|c| is_iso_currency_code(c))
+        .map(str::to_ascii_uppercase)
+        .unwrap_or_else(|| "USD".to_owned());
+
+    let change_percent = json_to_f64(&json["change_percent"])
+        .or_else(|| json_to_f64(&json["changePercent"]))
+        .or_else(|| json_to_f64(&json["dp"]))
+        .or_else(|| json_to_f64(&json["quote"]["change_percent"]))
+        .or_else(|| json_to_f64(&json["Global Quote"]["10. change percent"]));
+
+    let mut fx_rates = HashMap::new();
+    if let Some(obj) = json["fx_rates"]
+        .as_object()
+        .or_else(|| json["rates"].as_object())
+    {
+        for (k, v) in obj.iter().take(64) {
+            if is_iso_currency_code(k) {
+                if let Some(rate) = json_to_f64(v).filter(|&r| r > 0.0) {
+                    fx_rates.insert(k.to_ascii_uppercase(), rate);
+                }
+            }
+        }
+    }
+
+    Ok(StockQuote {
+        symbol,
+        name,
+        price,
+        currency,
+        change_percent,
+        fx_rates,
+    })
+}
+
+fn format_stock_money(amount: f64, currency: &str) -> String {
+    let places = if currency == "JPY" { 0 } else { 2 };
+    let sign = if amount < 0.0 { "-" } else { "" };
+    let abs = amount.abs();
+    let formatted = format!("{abs:.places$}");
+    let (whole, frac) = formatted.split_once('.').unwrap_or((&formatted, ""));
+    let mut grouped = String::with_capacity(whole.len() + whole.len() / 3);
+    for (idx, ch) in whole.chars().rev().enumerate() {
+        if idx > 0 && idx % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(ch);
+    }
+    let whole_grouped: String = grouped.chars().rev().collect();
+    let num = if frac.is_empty() {
+        whole_grouped
+    } else {
+        format!("{whole_grouped}.{frac}")
+    };
+    match currency {
+        "USD" => format!("{sign}${num}"),
+        "EUR" => format!("{sign}€{num}"),
+        "GBP" => format!("{sign}£{num}"),
+        "JPY" => format!("{sign}¥{num}"),
+        _ => format!("{sign}{num} {currency}"),
+    }
+}
+
+fn format_shares_trim(shares: f64) -> String {
+    let s = format!("{shares:.4}");
+    let trimmed = s.trim_end_matches('0').trim_end_matches('.');
+    if trimmed.is_empty() || trimmed == "-0" {
+        "0".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Evaluates and formats a stock quote or composable stock math expression cleanly offline.
+pub fn format_stock_result(
+    quote: &StockQuote,
+    op: &StockCalcOp,
+    target_currency: Option<&str>,
+    fx_rate: Option<f64>,
+    fetched_at: i64,
+) -> Result<OnlineCalcResult> {
+    ensure!(
+        quote.price.is_finite() && quote.price > 0.0,
+        "Stock price must be finite and positive"
+    );
+    let unit_price_str = format_stock_money(quote.price, &quote.currency);
+    let change_suffix = quote
+        .change_percent
+        .filter(|c| c.is_finite())
+        .map(|c| format!(" ({c:+.2}%)"))
+        .unwrap_or_default();
+    let name_prefix = quote
+        .name
+        .as_deref()
+        .map(|n| format!("{n} · "))
+        .unwrap_or_default();
+
+    let resolve_rate = |target: &str| -> Result<f64> {
+        if target.eq_ignore_ascii_case(&quote.currency) {
+            return Ok(1.0);
+        }
+        let target_upper = target.to_ascii_uppercase();
+        let rate = fx_rate
+            .or_else(|| quote.fx_rates.get(&target_upper).copied())
+            .filter(|r| r.is_finite() && *r > 0.0)
+            .with_context(|| {
+                format!(
+                    "Exchange rate {} → {} not provided by configured stock endpoint",
+                    quote.currency, target_upper
+                )
+            })?;
+        Ok(rate)
+    };
+
+    match op {
+        StockCalcOp::Quote => {
+            let display_ccy = target_currency
+                .map(str::to_ascii_uppercase)
+                .unwrap_or_else(|| quote.currency.clone());
+            let rate = resolve_rate(&display_ccy)?;
+            let converted = quote.price * rate;
+            ensure!(converted.is_finite(), "Converted stock price overflowed");
+            let price_str = format_stock_money(converted, &display_ccy);
+            let fx_note = if display_ccy != quote.currency {
+                format!(" ({unit_price_str} {})", quote.currency)
+            } else {
+                String::new()
+            };
+            Ok(OnlineCalcResult {
+                title: format!("{}: {price_str}{change_suffix}", quote.symbol),
+                subtitle: format!("{name_prefix}Stock quote{fx_note} · User-configured stock endpoint"),
+                copy_value: price_str,
+                source: "Configured stock endpoint".into(),
+                fetched_at,
+            })
+        }
+        StockCalcOp::MultiplyShares { shares } => {
+            let qty: f64 = shares.parse().context("Invalid share count")?;
+            ensure!(qty.is_finite() && qty > 0.0, "Share count must be positive");
+            let display_ccy = target_currency
+                .map(str::to_ascii_uppercase)
+                .unwrap_or_else(|| quote.currency.clone());
+            let rate = resolve_rate(&display_ccy)?;
+            let total = qty * quote.price * rate;
+            ensure!(total.is_finite(), "Stock value calculation overflowed");
+            let total_str = format_stock_money(total, &display_ccy);
+            Ok(OnlineCalcResult {
+                title: format!("{shares} × {} = {total_str}", quote.symbol),
+                subtitle: format!(
+                    "{name_prefix}{} @ {unit_price_str}{change_suffix} · User-configured stock endpoint",
+                    quote.symbol
+                ),
+                copy_value: total_str,
+                source: "Configured stock endpoint".into(),
+                fetched_at,
+            })
+        }
+        StockCalcOp::DivideBudget { amount, currency } => {
+            let budget: f64 = amount.parse().context("Invalid budget amount")?;
+            ensure!(budget.is_finite() && budget > 0.0, "Budget amount must be positive");
+            let budget_ccy = currency
+                .as_deref()
+                .map(str::to_ascii_uppercase)
+                .unwrap_or_else(|| quote.currency.clone());
+            let budget_in_quote_ccy = if budget_ccy == quote.currency {
+                budget
+            } else {
+                // `fx_rate` / `fx_rates[budget_ccy]` maps 1 unit of quote.currency -> budget_ccy.
+                let rate = resolve_rate(&budget_ccy)?;
+                budget / rate
+            };
+            let shares = budget_in_quote_ccy / quote.price;
+            ensure!(shares.is_finite() && shares > 0.0, "Share division overflowed");
+            let shares_str = format_shares_trim(shares);
+            let label = if (shares - 1.0).abs() < 1e-9 {
+                "share"
+            } else {
+                "shares"
+            };
+            let budget_str = format_stock_money(budget, &budget_ccy);
+            Ok(OnlineCalcResult {
+                title: format!("{budget_str} / {} = {shares_str} {label}", quote.symbol),
+                subtitle: format!(
+                    "{name_prefix}{} @ {unit_price_str}{change_suffix} · User-configured stock endpoint",
+                    quote.symbol
+                ),
+                copy_value: format!("{shares_str} {label}"),
+                source: "Configured stock endpoint".into(),
+                fetched_at,
+            })
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OnlineCalcResult {
     pub title: String,
@@ -291,6 +762,14 @@ mod network {
     static CACHE: OnceLock<Mutex<HashMap<String, OnlineCalcResult>>> = OnceLock::new();
 
     fn get_pinned_json(raw_url: &str, query_pairs: &[(&str, &str)]) -> Result<Value> {
+        get_pinned_json_with_api_key(raw_url, query_pairs, None)
+    }
+
+    fn get_pinned_json_with_api_key(
+        raw_url: &str,
+        query_pairs: &[(&str, &str)],
+        api_key: Option<&str>,
+    ) -> Result<Value> {
         let mut parsed = reqwest::Url::parse(raw_url)?;
         if !query_pairs.is_empty() {
             parsed.query_pairs_mut().extend_pairs(query_pairs.iter().copied());
@@ -304,11 +783,16 @@ mod network {
             .connect_timeout(Duration::from_secs(4))
             .timeout(Duration::from_secs(5))
             .build()?;
-        let mut resp = client
-            .get(url)
-            .header(reqwest::header::USER_AGENT, concat!("XCast/", env!("CARGO_PKG_VERSION"), " (opt-in-calculator)"))
-            .send()?
-            .error_for_status()?;
+        let mut req = client.get(url).header(
+            reqwest::header::USER_AGENT,
+            concat!("XCast/", env!("CARGO_PKG_VERSION"), " (opt-in-calculator)"),
+        );
+        if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
+            req = req
+                .header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"))
+                .header("X-Api-Key", key);
+        }
+        let mut resp = req.send()?.error_for_status()?;
         if resp
             .content_length()
             .is_some_and(|len| len > MAX_HTTP_BYTES)
@@ -357,8 +841,28 @@ mod network {
         let Some(query) = parse_online_query(raw) else {
             return Ok(None);
         };
+        if matches!(query, OnlineCalcQuery::Stock { .. }) && !settings.enable_stock_quotes {
+            return Ok(None);
+        }
         let now = crate::focus::unix_now();
-        let cache_key = format!("{}|{}|{}", raw.trim().to_ascii_lowercase(), settings.metric, settings.flight_api_url.as_deref().unwrap_or(""));
+        let key_digest = settings
+            .stock_api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+            .map(|k| {
+                use sha2::{Digest, Sha256};
+                format!("{:x}", Sha256::digest(k.as_bytes()))
+            })
+            .unwrap_or_default();
+        let cache_key = format!(
+            "{}|{}|{}|{}|{}",
+            raw.trim().to_ascii_lowercase(),
+            settings.metric,
+            settings.flight_api_url.as_deref().unwrap_or(""),
+            settings.stock_api_url.as_deref().unwrap_or(""),
+            key_digest
+        );
         let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
         if let Ok(guard) = cache.lock() {
             if let Some(hit) = guard.get(&cache_key) {
@@ -441,6 +945,41 @@ mod network {
                     fetched_at: now,
                 }
             }
+            OnlineCalcQuery::Stock {
+                symbol,
+                op,
+                target_currency,
+            } => {
+                let Some(endpoint) = settings
+                    .stock_api_url
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty())
+                else {
+                    return Ok(Some(OnlineCalcResult {
+                        title: format!("Stock {symbol}: configure HTTPS stock quote endpoint"),
+                        subtitle: "Open Online Calculator Settings to supply a stock_api_url endpoint".into(),
+                        copy_value: symbol,
+                        source: "Stock quotes".into(),
+                        fetched_at: now,
+                    }));
+                };
+                let requested_ccy = target_currency.as_deref().or(match &op {
+                    StockCalcOp::DivideBudget { currency, .. } => currency.as_deref(),
+                    _ => None,
+                });
+                let mut params = vec![("symbol", symbol.as_str())];
+                if let Some(ccy) = requested_ccy {
+                    params.push(("currency", ccy));
+                }
+                let json = get_pinned_json_with_api_key(
+                    endpoint,
+                    &params,
+                    settings.stock_api_key.as_deref(),
+                )?;
+                let quote = decode_stock_quote_json(&symbol, &json)?;
+                format_stock_result(&quote, &op, target_currency.as_deref(), None, now)?
+            }
         };
 
         if let Ok(mut guard) = cache.lock() {
@@ -513,8 +1052,246 @@ mod tests {
     #[test]
     fn disabled_opt_in_gate_never_hits_network() {
         let settings = OnlineCalculatorSettings::default();
+        assert!(!settings.enable_stock_quotes);
         assert_eq!(evaluate_online_query(&settings, "= weather in Paris").unwrap(), None);
         assert_eq!(evaluate_online_query(&settings, "= distance from Paris to Lyon").unwrap(), None);
         assert_eq!(evaluate_online_query(&settings, "= flight AF123").unwrap(), None);
+        assert_eq!(evaluate_online_query(&settings, "$AAPL").unwrap(), None);
+        assert_eq!(evaluate_online_query(&settings, "stock AAPL").unwrap(), None);
+
+        // Even when general online calculator is enabled, stock quotes stay off until opted in.
+        let general_only = OnlineCalculatorSettings {
+            enabled: true,
+            ..Default::default()
+        };
+        assert_eq!(evaluate_online_query(&general_only, "$AAPL").unwrap(), None);
+        assert_eq!(evaluate_online_query(&general_only, "25 $AAPL").unwrap(), None);
+
+        // When opted in without a stock_api_url, returns a configuration hint without hitting network.
+        let stock_no_url = OnlineCalculatorSettings {
+            enabled: true,
+            enable_stock_quotes: true,
+            ..Default::default()
+        };
+        let hint = evaluate_online_query(&stock_no_url, "$AAPL").unwrap().unwrap();
+        assert!(hint.title.contains("configure HTTPS stock quote endpoint"));
+    }
+
+    #[test]
+    fn stock_query_parsing_requires_explicit_prefix_and_supports_math() {
+        assert_eq!(
+            parse_online_query("stock AAPL"),
+            Some(OnlineCalcQuery::Stock {
+                symbol: "AAPL".into(),
+                op: StockCalcOp::Quote,
+                target_currency: None,
+            })
+        );
+        assert_eq!(
+            parse_online_query("= stock Apple Inc"),
+            Some(OnlineCalcQuery::Stock {
+                symbol: "Apple Inc".into(),
+                op: StockCalcOp::Quote,
+                target_currency: None,
+            })
+        );
+        assert_eq!(
+            parse_online_query("$AAPL"),
+            Some(OnlineCalcQuery::Stock {
+                symbol: "AAPL".into(),
+                op: StockCalcOp::Quote,
+                target_currency: None,
+            })
+        );
+        assert_eq!(
+            parse_online_query("$BRK.B"),
+            Some(OnlineCalcQuery::Stock {
+                symbol: "BRK.B".into(),
+                op: StockCalcOp::Quote,
+                target_currency: None,
+            })
+        );
+        assert_eq!(
+            parse_online_query("25 $AAPL"),
+            Some(OnlineCalcQuery::Stock {
+                symbol: "AAPL".into(),
+                op: StockCalcOp::MultiplyShares { shares: "25".into() },
+                target_currency: None,
+            })
+        );
+        assert_eq!(
+            parse_online_query("= 2.5 * $NVDA in EUR"),
+            Some(OnlineCalcQuery::Stock {
+                symbol: "NVDA".into(),
+                op: StockCalcOp::MultiplyShares { shares: "2.5".into() },
+                target_currency: Some("EUR".into()),
+            })
+        );
+        assert_eq!(
+            parse_online_query("$AAPL in EUR"),
+            Some(OnlineCalcQuery::Stock {
+                symbol: "AAPL".into(),
+                op: StockCalcOp::Quote,
+                target_currency: Some("EUR".into()),
+            })
+        );
+        assert_eq!(
+            parse_online_query("1000 USD / $MSFT"),
+            Some(OnlineCalcQuery::Stock {
+                symbol: "MSFT".into(),
+                op: StockCalcOp::DivideBudget {
+                    amount: "1000".into(),
+                    currency: Some("USD".into()),
+                },
+                target_currency: None,
+            })
+        );
+        assert_eq!(
+            parse_online_query("$1,000 / $MSFT"),
+            Some(OnlineCalcQuery::Stock {
+                symbol: "MSFT".into(),
+                op: StockCalcOp::DivideBudget {
+                    amount: "1000".into(),
+                    currency: Some("USD".into()),
+                },
+                target_currency: None,
+            })
+        );
+
+        // Bare tickers, currency amounts, and unrelated words MUST be rejected.
+        for bad in [
+            "AAPL",
+            "= AAPL",
+            "MSFT",
+            "NVDA",
+            "Stocks",
+            "stock",
+            "$100",
+            "$100 + $20",
+            "$ 100",
+            "$ AAPL",
+            "-5 $AAPL",
+            "0 $AAPL",
+            "0 USD / $MSFT",
+            "1000 USD / MSFT",
+        ] {
+            assert_eq!(parse_stock_query(bad), None, "should reject {bad:?}");
+        }
+    }
+
+    #[test]
+    fn stock_quote_decoding_math_composability_and_settings_validation() -> Result<()> {
+        // Generic BYO payload with fx_rates
+        let generic = serde_json::json!({
+            "symbol": "AAPL",
+            "name": "Apple Inc.",
+            "price": 200.0,
+            "currency": "USD",
+            "change_percent": 1.5,
+            "fx_rates": { "EUR": 0.90 }
+        });
+        let quote = decode_stock_quote_json("AAPL", &generic)?;
+        assert_eq!(quote.symbol, "AAPL");
+        assert_eq!(quote.price, 200.0);
+        assert_eq!(quote.currency, "USD");
+        assert_eq!(quote.change_percent, Some(1.5));
+
+        let q_res = format_stock_result(&quote, &StockCalcOp::Quote, None, None, 100)?;
+        assert_eq!(q_res.title, "AAPL: $200.00 (+1.50%)");
+        assert_eq!(q_res.copy_value, "$200.00");
+
+        let eur_res = format_stock_result(&quote, &StockCalcOp::Quote, Some("EUR"), None, 100)?;
+        assert_eq!(eur_res.title, "AAPL: €180.00 (+1.50%)");
+        assert_eq!(eur_res.copy_value, "€180.00");
+
+        let mult_res = format_stock_result(
+            &quote,
+            &StockCalcOp::MultiplyShares { shares: "25".into() },
+            None,
+            None,
+            100,
+        )?;
+        assert_eq!(mult_res.title, "25 × AAPL = $5,000.00");
+        assert_eq!(mult_res.copy_value, "$5,000.00");
+
+        let mult_eur = format_stock_result(
+            &quote,
+            &StockCalcOp::MultiplyShares { shares: "25".into() },
+            Some("EUR"),
+            None,
+            100,
+        )?;
+        assert_eq!(mult_eur.title, "25 × AAPL = €4,500.00");
+
+        // Division: `1000 USD / $MSFT` @ $400 -> 2.5 shares
+        let msft = decode_stock_quote_json(
+            "MSFT",
+            &serde_json::json!({ "c": 400.0, "dp": -0.75 }),
+        )?;
+        assert_eq!(msft.symbol, "MSFT");
+        assert_eq!(msft.price, 400.0);
+        assert_eq!(msft.change_percent, Some(-0.75));
+        let div_res = format_stock_result(
+            &msft,
+            &StockCalcOp::DivideBudget {
+                amount: "1000".into(),
+                currency: Some("USD".into()),
+            },
+            None,
+            None,
+            100,
+        )?;
+        assert_eq!(div_res.title, "$1,000.00 / MSFT = 2.5 shares");
+        assert_eq!(div_res.copy_value, "2.5 shares");
+
+        // Alpha Vantage nested payload
+        let av = decode_stock_quote_json(
+            "GOOG",
+            &serde_json::json!({
+                "Global Quote": {
+                    "01. symbol": "GOOG",
+                    "05. price": "175.25",
+                    "10. change percent": "2.10%"
+                }
+            }),
+        )?;
+        assert_eq!(av.symbol, "GOOG");
+        assert_eq!(av.price, 175.25);
+        assert_eq!(av.change_percent, Some(2.1));
+
+        // Invalid quote payloads rejected
+        assert!(decode_stock_quote_json("AAPL", &serde_json::json!({ "price": 0.0 })).is_err());
+        assert!(decode_stock_quote_json("AAPL", &serde_json::json!({ "price": -5.0 })).is_err());
+        assert!(decode_stock_quote_json("AAPL", &serde_json::json!({})).is_err());
+
+        // Missing FX rate for target currency errors cleanly
+        assert!(format_stock_result(&msft, &StockCalcOp::Quote, Some("JPY"), None, 100).is_err());
+
+        // Settings backward-compat deserialization & HTTPS enforcement
+        let legacy: OnlineCalculatorSettings =
+            serde_json::from_str(r#"{"enabled":true,"metric":false}"#)?;
+        assert!(!legacy.enable_stock_quotes);
+        assert_eq!(legacy.stock_api_url, None);
+        assert_eq!(legacy.stock_api_key, None);
+
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("online-calculator.json");
+        let insecure = OnlineCalculatorSettings {
+            enabled: true,
+            enable_stock_quotes: true,
+            stock_api_url: Some("http://example.com/quote".into()),
+            ..Default::default()
+        };
+        assert!(insecure.save_to(&path).is_err());
+        let secure = OnlineCalculatorSettings {
+            enabled: true,
+            enable_stock_quotes: true,
+            stock_api_url: Some("https://quotes.example.com/v1/quote".into()),
+            stock_api_key: Some("test-key-placeholder".into()),
+            ..Default::default()
+        };
+        secure.save_to(&path)?;
+        assert_eq!(OnlineCalculatorSettings::load_from(&path)?, secure);
+        Ok(())
     }
 }

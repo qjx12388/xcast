@@ -18,7 +18,23 @@ pub(crate) fn normalize_commas(input: &str) -> Option<String> {
             if escaped { escaped = false; } else if ch == '\\' { escaped = true; } else if ch == '"' { quoted = false; }
             continue;
         }
-        if ch == '"' { quoted = true; output.push(ch); word.clear(); continue; }
+        if ch == '"' {
+            // Treat `"` immediately following a digit (and not followed by alphanumeric text)
+            // as an inch unit quote (`35"`, `5'10" to cm`) rather than a string literal delimiter.
+            let is_inch_quote = output.as_bytes().last().is_some_and(u8::is_ascii_digit)
+                && !chars
+                    .peek()
+                    .is_some_and(|(_, next)| next.is_alphanumeric() || *next == '"');
+            if is_inch_quote {
+                output.push(ch);
+                word.clear();
+                continue;
+            }
+            quoted = true;
+            output.push(ch);
+            word.clear();
+            continue;
+        }
         if ch.is_ascii_alphabetic() || ch == '_' || ((ch.is_ascii_digit() || ch == ':') && !word.is_empty()) {
             if word_spaced { word.clear(); word_spaced = false; }
             if word.is_empty() { word_start = output.len(); }

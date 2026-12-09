@@ -13,6 +13,15 @@ pub(crate) fn calculate_at(
     now_local: DateTime<Tz>,
     local_tz: Tz,
 ) -> Option<String> {
+    calculate_at_with_locale(expression, now_local, local_tz, false)
+}
+
+pub(crate) fn calculate_at_with_locale(
+    expression: &str,
+    now_local: DateTime<Tz>,
+    local_tz: Tz,
+    day_first: bool,
+) -> Option<String> {
     let trimmed = expression.trim();
     if trimmed.is_empty() || trimmed.len() > 256 {
         return None;
@@ -27,16 +36,16 @@ pub(crate) fn calculate_at(
     if let Some(res) = eval_time_in_place(&lower, now_local) {
         return Some(res);
     }
-    if let Some(res) = eval_time_conversion(&lower, today, local_tz) {
+    if let Some(res) = eval_time_conversion(&lower, today, local_tz, day_first) {
         return Some(res);
     }
-    if let Some(res) = eval_calendar_property(&lower, today) {
+    if let Some(res) = eval_calendar_property(&lower, today, day_first) {
         return Some(res);
     }
-    if let Some(res) = eval_date_difference(&lower, today) {
+    if let Some(res) = eval_date_difference(&lower, now_local, local_tz, today, day_first) {
         return Some(res);
     }
-    if let Some(res) = eval_relative_datetime(&lower, now_local, today) {
+    if let Some(res) = eval_relative_datetime(&lower, now_local, today, day_first) {
         return Some(res);
     }
     None
@@ -109,7 +118,12 @@ fn eval_time_in_place(lower: &str, now_local: DateTime<Tz>) -> Option<String> {
     None
 }
 
-fn eval_time_conversion(lower: &str, today: NaiveDate, local_tz: Tz) -> Option<String> {
+fn eval_time_conversion(
+    lower: &str,
+    today: NaiveDate,
+    local_tz: Tz,
+    day_first: bool,
+) -> Option<String> {
     let (lhs_raw, rhs_raw) = lower
         .rsplit_once(" to ")
         .or_else(|| lower.rsplit_once(" in "))?;
@@ -121,7 +135,9 @@ fn eval_time_conversion(lower: &str, today: NaiveDate, local_tz: Tz) -> Option<S
         return None;
     }
 
-    let date = if let Some(d) = parse_iso_date(tokens[0]) {
+    let date = if let Some(d) =
+        parse_iso_date(tokens[0]).or_else(|| parse_numeric_date(tokens[0], day_first))
+    {
         tokens.remove(0);
         d
     } else if tokens.first().is_some_and(|t| *t == "today") {
@@ -179,7 +195,7 @@ fn eval_time_conversion(lower: &str, today: NaiveDate, local_tz: Tz) -> Option<S
     Some(format_datetime(src_dt.with_timezone(&dst_tz)))
 }
 
-fn eval_calendar_property(lower: &str, today: NaiveDate) -> Option<String> {
+fn eval_calendar_property(lower: &str, today: NaiveDate, day_first: bool) -> Option<String> {
     if let Some(rest) = lower
         .strip_prefix("day of week ")
         .or_else(|| lower.strip_prefix("weekday of "))
@@ -187,7 +203,7 @@ fn eval_calendar_property(lower: &str, today: NaiveDate) -> Option<String> {
         .or_else(|| lower.strip_prefix("what day of the week is "))
     {
         let target = rest.trim().trim_end_matches('?').trim();
-        let date = parse_date_expr(target, today)?;
+        let date = parse_date_expr_with_locale(target, today, day_first)?;
         return Some(format!(
             "{} ({})",
             weekday_full(date.weekday()),
@@ -205,7 +221,7 @@ fn eval_calendar_property(lower: &str, today: NaiveDate) -> Option<String> {
     {
         let target = rest.trim().strip_prefix("of ").unwrap_or(rest).trim();
         let target = target.strip_prefix("for ").unwrap_or(target).trim();
-        let date = parse_date_expr(target, today)?;
+        let date = parse_date_expr_with_locale(target, today, day_first)?;
         let iso = date.iso_week();
         return Some(format!("Week {} ({})", iso.week(), iso.year()));
     }
@@ -254,7 +270,7 @@ fn eval_calendar_property(lower: &str, today: NaiveDate) -> Option<String> {
         let target = rest.trim().strip_prefix("of ").unwrap_or(rest).trim();
         let target = target.strip_prefix("for ").unwrap_or(target).trim();
         let target = target.trim_end_matches('?').trim();
-        let date = parse_date_expr(target, today)?;
+        let date = parse_date_expr_with_locale(target, today, day_first)?;
         return Some(format!("Day {} ({})", date.ordinal(), format_date(date)));
     }
 
@@ -265,7 +281,7 @@ fn eval_calendar_property(lower: &str, today: NaiveDate) -> Option<String> {
         let target = rest.trim().strip_prefix("of ").unwrap_or(rest).trim();
         let target = target.strip_prefix("for ").unwrap_or(target).trim();
         let target = target.trim_end_matches('?').trim();
-        let date = parse_date_expr(target, today)?;
+        let date = parse_date_expr_with_locale(target, today, day_first)?;
         return Some(format!("Q{} {}", (date.month0() / 3) + 1, date.year()));
     }
 
@@ -276,11 +292,69 @@ fn eval_calendar_property(lower: &str, today: NaiveDate) -> Option<String> {
     None
 }
 
-fn eval_date_difference(lower: &str, today: NaiveDate) -> Option<String> {
+#[derive(Clone, Copy)]
+enum CountdownKind {
+    Hours,
+    Minutes,
+    Seconds,
+    Human,
+}
+
+fn eval_date_difference(
+    lower: &str,
+    now_local: DateTime<Tz>,
+    local_tz: Tz,
+    today: NaiveDate,
+    day_first: bool,
+) -> Option<String> {
     if let Some((left, right)) = lower.split_once(" - ") {
-        let d1 = parse_date_expr(left.trim(), today)?;
-        let d2 = parse_date_expr(right.trim(), today)?;
-        return Some(format_day_count((d1 - d2).num_days()));
+        if let (Some(d1), Some(d2)) = (
+            parse_date_expr_with_locale(left.trim(), today, day_first),
+            parse_date_expr_with_locale(right.trim(), today, day_first),
+        ) {
+            return Some(format_day_count((d1 - d2).num_days()));
+        }
+    }
+
+    // Exact DST-aware elapsed countdowns (`hours/minutes/seconds/time/countdown until|since|between`).
+    for (prefix, kind) in [
+        ("hours ", CountdownKind::Hours),
+        ("hour ", CountdownKind::Hours),
+        ("minutes ", CountdownKind::Minutes),
+        ("minute ", CountdownKind::Minutes),
+        ("mins ", CountdownKind::Minutes),
+        ("min ", CountdownKind::Minutes),
+        ("seconds ", CountdownKind::Seconds),
+        ("second ", CountdownKind::Seconds),
+        ("secs ", CountdownKind::Seconds),
+        ("sec ", CountdownKind::Seconds),
+        ("time ", CountdownKind::Human),
+        ("countdown ", CountdownKind::Human),
+    ] {
+        let Some(rest) = lower.strip_prefix(prefix) else {
+            continue;
+        };
+        if let Some(target_raw) = rest
+            .strip_prefix("until ")
+            .or_else(|| rest.strip_prefix("till "))
+            .or_else(|| rest.strip_prefix("to "))
+        {
+            let target = parse_datetime_expr(target_raw.trim(), now_local, local_tz, day_first)?;
+            let secs = target.signed_duration_since(now_local).num_seconds();
+            return Some(format_elapsed_countdown(secs, kind));
+        }
+        if let Some(past_raw) = rest.strip_prefix("since ") {
+            let past = parse_datetime_expr(past_raw.trim(), now_local, local_tz, day_first)?;
+            let secs = now_local.signed_duration_since(past).num_seconds();
+            return Some(format_elapsed_countdown(secs, kind));
+        }
+        if let Some(between_raw) = rest.strip_prefix("between ") {
+            let (a_raw, b_raw) = between_raw.split_once(" and ")?;
+            let dt1 = parse_datetime_expr(a_raw.trim(), now_local, local_tz, day_first)?;
+            let dt2 = parse_datetime_expr(b_raw.trim(), now_local, local_tz, day_first)?;
+            let secs = dt2.signed_duration_since(dt1).num_seconds();
+            return Some(format_elapsed_countdown(secs, kind));
+        }
     }
 
     for (unit_prefix, is_weeks, is_workdays) in [
@@ -301,21 +375,165 @@ fn eval_date_difference(lower: &str, today: NaiveDate) -> Option<String> {
             .or_else(|| rest.strip_prefix("till "))
             .or_else(|| rest.strip_prefix("to "))
         {
-            let target = parse_date_expr(target_raw.trim(), today)?;
+            let target = parse_date_expr_with_locale(target_raw.trim(), today, day_first)?;
             return format_diff_unit(today, target, is_weeks, is_workdays);
         }
         if let Some(past_raw) = rest.strip_prefix("since ") {
-            let past = parse_date_expr(past_raw.trim(), today)?;
+            let past = parse_date_expr_with_locale(past_raw.trim(), today, day_first)?;
             return format_diff_unit(past, today, is_weeks, is_workdays);
         }
         if let Some(between_raw) = rest.strip_prefix("between ") {
             let (a_raw, b_raw) = between_raw.split_once(" and ")?;
-            let d1 = parse_date_expr(a_raw.trim(), today)?;
-            let d2 = parse_date_expr(b_raw.trim(), today)?;
+            let d1 = parse_date_expr_with_locale(a_raw.trim(), today, day_first)?;
+            let d2 = parse_date_expr_with_locale(b_raw.trim(), today, day_first)?;
             return format_diff_unit(d1, d2, is_weeks, is_workdays);
         }
     }
     None
+}
+
+fn format_trimmed_decimal(val: f64) -> String {
+    let s = format!("{val:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+fn format_elapsed_countdown(total_secs: i64, kind: CountdownKind) -> String {
+    match kind {
+        CountdownKind::Seconds => {
+            if total_secs.abs() == 1 {
+                format!("{total_secs} second")
+            } else {
+                format!("{total_secs} seconds")
+            }
+        }
+        CountdownKind::Minutes => {
+            if total_secs % 60 == 0 {
+                let mins = total_secs / 60;
+                if mins.abs() == 1 {
+                    format!("{mins} minute")
+                } else {
+                    format!("{mins} minutes")
+                }
+            } else {
+                let mins = (total_secs as f64) / 60.0;
+                format!("{} minutes", format_trimmed_decimal(mins))
+            }
+        }
+        CountdownKind::Hours => {
+            if total_secs % 3600 == 0 {
+                let hrs = total_secs / 3600;
+                if hrs.abs() == 1 {
+                    format!("{hrs} hour")
+                } else {
+                    format!("{hrs} hours")
+                }
+            } else {
+                let hrs = (total_secs as f64) / 3600.0;
+                format!("{} hours", format_trimmed_decimal(hrs))
+            }
+        }
+        CountdownKind::Human => {
+            if total_secs == 0 {
+                return "0 seconds".to_owned();
+            }
+            let sign = if total_secs < 0 { "-" } else { "" };
+            let abs = total_secs.unsigned_abs();
+            let days = abs / 86_400;
+            let hours = (abs % 86_400) / 3600;
+            let mins = (abs % 3600) / 60;
+            let secs = abs % 60;
+            let mut parts = Vec::new();
+            if days > 0 {
+                parts.push(if days == 1 { "1 day".into() } else { format!("{days} days") });
+            }
+            if hours > 0 {
+                parts.push(if hours == 1 { "1 hour".into() } else { format!("{hours} hours") });
+            }
+            if mins > 0 {
+                parts.push(if mins == 1 { "1 minute".into() } else { format!("{mins} minutes") });
+            }
+            if secs > 0 {
+                parts.push(if secs == 1 { "1 second".into() } else { format!("{secs} seconds") });
+            }
+            format!("{sign}{}", parts.join(" "))
+        }
+    }
+}
+
+fn parse_datetime_expr(
+    raw: &str,
+    now_local: DateTime<Tz>,
+    local_tz: Tz,
+    day_first: bool,
+) -> Option<DateTime<Tz>> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if s == "now" {
+        return Some(now_local);
+    }
+    let today = now_local.date_naive();
+
+    // Pure date expression -> local midnight at start of that date.
+    if let Some(date) = parse_date_expr_with_locale(s, today, day_first) {
+        let naive = date.and_hms_opt(0, 0, 0)?;
+        return local_tz.from_local_datetime(&naive).earliest();
+    }
+
+    let tokens: Vec<&str> = s.split_whitespace().collect();
+    if tokens.is_empty() {
+        return None;
+    }
+
+    // Check `<date_prefix> <time> [tz]` for 1-, 2-, or 3-token dates.
+    for split_at in (1..=3.min(tokens.len().saturating_sub(1))).rev() {
+        let date_str = tokens[..split_at].join(" ");
+        let Some(date) = parse_date_expr_with_locale(&date_str, today, day_first) else {
+            continue;
+        };
+        let tail = &tokens[split_at..];
+        let (time, used) = if let Some(t) = parse_time_token(tail[0], false) {
+            (t, 1)
+        } else if tail.len() >= 2 && matches!(tail[1], "am" | "pm") {
+            let combined = format!("{}{}", tail[0], tail[1]);
+            let Some(t) = parse_time_token(&combined, false) else {
+                continue;
+            };
+            (t, 2)
+        } else {
+            continue;
+        };
+        let tz = if tail.len() == used {
+            local_tz
+        } else {
+            resolve_tz(&tail[used..].join(" "))?
+        };
+        let naive = date.and_time(time);
+        return tz.from_local_datetime(&naive).earliest();
+    }
+
+    // Standalone time `[today|next midnight] <time> [tz]`, e.g., `5pm`, `midnight`, `14:30 UTC`.
+    let (time, used) = if let Some(t) = parse_time_token(tokens[0], false) {
+        (t, 1)
+    } else if tokens.len() >= 2 && matches!(tokens[1], "am" | "pm") {
+        let combined = format!("{}{}", tokens[0], tokens[1]);
+        (parse_time_token(&combined, false)?, 2)
+    } else {
+        return None;
+    };
+    let tz = if tokens.len() == used {
+        local_tz
+    } else {
+        resolve_tz(&tokens[used..].join(" "))?
+    };
+    let tz_now = now_local.with_timezone(&tz);
+    let mut date = tz_now.date_naive();
+    if tokens[0] == "midnight" && tz_now.time() > NaiveTime::from_hms_opt(0, 0, 0)? {
+        date = date.checked_add_days(Days::new(1))?;
+    }
+    let naive = date.and_time(time);
+    tz.from_local_datetime(&naive).earliest()
 }
 
 fn format_diff_unit(
@@ -361,6 +579,7 @@ fn eval_relative_datetime(
     lower: &str,
     now_local: DateTime<Tz>,
     today: NaiveDate,
+    day_first: bool,
 ) -> Option<String> {
     // Pattern: `next <weekday>` or `(last|previous) <weekday>`
     if let Some(rest) = lower.strip_prefix("next ") {
@@ -407,7 +626,7 @@ fn eval_relative_datetime(
                 let base_date = if base_is_now {
                     None
                 } else {
-                    Some(parse_date_expr(rhs.trim(), today)?)
+                    Some(parse_date_expr_with_locale(rhs.trim(), today, day_first)?)
                 };
                 return apply_unit_delta(base_date, now_local, today, amount * sign, unit);
             }
@@ -421,7 +640,7 @@ fn eval_relative_datetime(
         let (base_date, is_now) = if lhs_trim == "now" {
             (None, true)
         } else {
-            (Some(parse_date_expr(lhs_trim, today)?), false)
+            (Some(parse_date_expr_with_locale(lhs_trim, today, day_first)?), false)
         };
         let (amount, unit) = parse_amount_and_unit(rhs.trim())?;
         return apply_unit_delta(
@@ -638,7 +857,50 @@ fn parse_iso_date(raw: &str) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(year, month, day)
 }
 
-fn parse_date_expr(raw: &str, today: NaiveDate) -> Option<NaiveDate> {
+/// Parses numeric `dd/mm/yyyy`, `mm/dd/yyyy`, `dd.mm.yyyy`, or `dd-mm-yyyy` dates.
+/// Unambiguous dates where one component exceeds 12 always resolve automatically;
+/// ambiguous slash/dash dates honor `day_first`, while dot dates default day-first.
+pub(crate) fn parse_numeric_date(raw: &str, day_first: bool) -> Option<NaiveDate> {
+    let s = raw.trim();
+    let sep = ['/', '.', '-']
+        .into_iter()
+        .find(|&ch| s.matches(ch).count() == 2)?;
+    let parts: Vec<&str> = s.split(sep).collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    if !(1..=2).contains(&parts[0].len())
+        || !(1..=2).contains(&parts[1].len())
+        || parts[2].len() != 4
+        || !parts
+            .iter()
+            .all(|p| p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    let first: u32 = parts[0].parse().ok()?;
+    let second: u32 = parts[1].parse().ok()?;
+    let year: i32 = parts[2].parse().ok()?;
+    if first == 0 || second == 0 {
+        return None;
+    }
+    let (month, day) = if first > 12 && second <= 12 {
+        (second, first)
+    } else if second > 12 && first <= 12 {
+        (first, second)
+    } else if first <= 12 && second <= 12 {
+        if day_first || sep == '.' {
+            (second, first)
+        } else {
+            (first, second)
+        }
+    } else {
+        return None;
+    };
+    NaiveDate::from_ymd_opt(year, month, day)
+}
+
+fn parse_date_expr_with_locale(raw: &str, today: NaiveDate, day_first: bool) -> Option<NaiveDate> {
     let s = raw.trim();
     match s {
         "today" | "now" => return Some(today),
@@ -661,6 +923,9 @@ fn parse_date_expr(raw: &str, today: NaiveDate) -> Option<NaiveDate> {
         return Some(d);
     }
     if let Some(d) = parse_iso_date(s) {
+        return Some(d);
+    }
+    if let Some(d) = parse_numeric_date(s, day_first) {
         return Some(d);
     }
     // `<Month> <D>[, <YYYY>]` or `<D> <Month> [<YYYY>]`
@@ -1165,6 +1430,115 @@ mod tests {
         assert_eq!(
             calculate_at("quarter of 2026-04-15", now, tz).as_deref(),
             Some("Q2 2026")
+        );
+    }
+
+    #[test]
+    fn numeric_locale_day_first_and_unambiguous_dates() {
+        let now = sample_now(); // Wed, Dec 2, 2026
+        let tz = Tz::America__Los_Angeles;
+
+        // Unambiguous day > 12 resolves automatically regardless of `day_first`.
+        assert_eq!(
+            calculate_at("days until 25/12/2026", now, tz).as_deref(),
+            Some("23 days")
+        );
+        assert_eq!(
+            calculate_at("day of week 25/12/2026", now, tz).as_deref(),
+            Some("Friday (Fri, Dec 25, 2026)")
+        );
+        assert_eq!(
+            calculate_at("25/12/2026 - 01/12/2026", now, tz).as_deref(),
+            Some("347 days") // US default parses 01/12/2026 as Jan 12, 2026
+        );
+        assert_eq!(
+            calculate_at_with_locale("25/12/2026 - 01/12/2026", now, tz, true).as_deref(),
+            Some("24 days") // day-first parses 01/12/2026 as Dec 1, 2026
+        );
+        // Ambiguous numeric date honors explicit `day_first` parameter.
+        assert_eq!(
+            calculate_at_with_locale("day of week 03/04/2026", now, tz, false).as_deref(),
+            Some("Wednesday (Wed, Mar 4, 2026)")
+        );
+        assert_eq!(
+            calculate_at_with_locale("day of week 03/04/2026", now, tz, true).as_deref(),
+            Some("Friday (Fri, Apr 3, 2026)")
+        );
+        // European dot format `dd.mm.yyyy` resolves day-first.
+        assert_eq!(
+            calculate_at("day of week 03.04.2026", now, tz).as_deref(),
+            Some("Friday (Fri, Apr 3, 2026)")
+        );
+        assert_eq!(
+            calculate_at_with_locale("15/01/2026 + 10 days", now, tz, true).as_deref(),
+            Some("Sun, Jan 25, 2026")
+        );
+        // Invalid calendar dates and non-4-digit year fractions rejected.
+        assert_eq!(parse_numeric_date("31/02/2026", true), None);
+        assert_eq!(parse_numeric_date("13/13/2026", true), None);
+        assert_eq!(parse_numeric_date("10/2/5", true), None);
+        // Arithmetic division must not be hijacked.
+        assert_eq!(calculator_entry("10/2/5").unwrap().target, "1");
+    }
+
+    #[test]
+    fn dst_crossing_countdowns_measure_real_elapsed_time() {
+        let ny = Tz::America__New_York;
+
+        // Spring forward in America/New_York: 2026-03-08 02:00 EST -> 03:00 EDT (23-hour day).
+        let before_spring = ny.with_ymd_and_hms(2026, 3, 7, 12, 0, 0).single().unwrap();
+        assert_eq!(
+            calculate_at("hours until 2026-03-08 12:00", before_spring, ny).as_deref(),
+            Some("23 hours")
+        );
+        assert_eq!(
+            calculate_at("time until 2026-03-08 12:00", before_spring, ny).as_deref(),
+            Some("23 hours")
+        );
+        assert_eq!(
+            calculate_at("countdown to 2026-03-08 14:30", before_spring, ny).as_deref(),
+            Some("1 day 1 hour 30 minutes")
+        );
+        assert_eq!(
+            calculate_at("minutes until 2026-03-08 12:00", before_spring, ny).as_deref(),
+            Some("1380 minutes")
+        );
+        // Midnight to midnight spanning spring-forward day is 23 hours, not 24 hours.
+        let spring_day_start = ny.with_ymd_and_hms(2026, 3, 8, 0, 0, 0).single().unwrap();
+        assert_eq!(
+            calculate_at("hours until 2026-03-09", spring_day_start, ny).as_deref(),
+            Some("23 hours")
+        );
+        // Non-existent wall-clock time during spring-forward gap returns None.
+        assert_eq!(
+            calculate_at("hours until 2026-03-08 02:30", before_spring, ny),
+            None
+        );
+
+        // Fall back in America/New_York: 2026-11-01 02:00 EDT -> 01:00 EST (25-hour day).
+        let before_fall = ny.with_ymd_and_hms(2026, 10, 31, 12, 0, 0).single().unwrap();
+        assert_eq!(
+            calculate_at("hours until 2026-11-01 12:00", before_fall, ny).as_deref(),
+            Some("25 hours")
+        );
+        assert_eq!(
+            calculate_at("time until 2026-11-01 12:00", before_fall, ny).as_deref(),
+            Some("1 day 1 hour")
+        );
+        assert_eq!(
+            calculate_at(
+                "hours between 2026-10-31 12:00 and 2026-11-01 12:00",
+                before_fall,
+                ny
+            )
+            .as_deref(),
+            Some("25 hours")
+        );
+        // Day-first locale date combined with DST countdown.
+        assert_eq!(
+            calculate_at_with_locale("hours until 08/03/2026 12:00", before_spring, ny, true)
+                .as_deref(),
+            Some("23 hours")
         );
     }
 }
