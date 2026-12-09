@@ -173,6 +173,380 @@ pub fn restore_window(undo: &std::sync::Mutex<WindowUndoHistory>) -> Result<Stri
     Ok("Restored previous window bounds".to_owned())
 }
 
+pub fn resolve_active_non_xcast_window<'a>(
+    windows: &'a [WindowInfo],
+    desktops: &[DesktopInfo],
+) -> Option<&'a WindowInfo> {
+    let active_desktops = usable_active_desktops(desktops);
+    let has_space_ids = desktops.iter().any(|d| d.id.starts_with("space:"));
+    let is_on_active_desktop = |window: &&WindowInfo| -> bool {
+        if window.desktop_id.is_empty() || active_desktops.is_empty() {
+            return true;
+        }
+        if let Some(desktop) = desktops.iter().find(|d| d.id == window.desktop_id) {
+            return desktop.active && desktop.desktop_type != "fullscreen";
+        }
+        if window.desktop_id.starts_with("space:") && has_space_ids {
+            return active_desktops.iter().any(|d| d.id == window.desktop_id);
+        }
+        true
+    };
+
+    windows
+        .iter()
+        .find(|w| w.active && !is_xcast_self_window(w) && is_on_active_desktop(w))
+        .or_else(|| windows.iter().find(|w| w.active && !is_xcast_self_window(w)))
+        .or_else(|| {
+            windows.iter().find(|w| {
+                !is_xcast_self_window(w)
+                    && !w.fullscreen
+                    && w.positionable
+                    && is_on_active_desktop(w)
+            })
+        })
+        .or_else(|| windows.iter().find(|w| !is_xcast_self_window(w)))
+}
+
+pub fn resolve_default_tile_target(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    target_app: Option<&AppMatch>,
+    target_desktop_id: Option<&str>,
+) -> Result<(AppMatch, Option<String>)> {
+    let explicit_desktop = target_desktop_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned);
+    let active_desktops = usable_active_desktops(desktops);
+
+    match target_app {
+        None | Some(AppMatch::ActiveApp) => {
+            let source = resolve_active_non_xcast_window(windows, desktops)
+                .context("No active application window available to tile")?;
+            let resolved_desktop = explicit_desktop.or_else(|| {
+                (!active_desktops.is_empty())
+                    .then(|| active_desktops[resolve_desktop_index(source, &active_desktops)].id.clone())
+            });
+            Ok((AppMatch::from_window(source), resolved_desktop))
+        }
+        Some(explicit_app) => {
+            let resolved_desktop = explicit_desktop.or_else(|| {
+                if active_desktops.is_empty() {
+                    return None;
+                }
+                if windows.iter().any(|w| w.active && !is_xcast_self_window(w)) {
+                    return None;
+                }
+                windows
+                    .iter()
+                    .find(|w| {
+                        !is_xcast_self_window(w)
+                            && explicit_app.matches(w)
+                            && !w.fullscreen
+                            && w.positionable
+                    })
+                    .or_else(|| {
+                        windows
+                            .iter()
+                            .find(|w| !is_xcast_self_window(w) && explicit_app.matches(w))
+                    })
+                    .map(|w| active_desktops[resolve_desktop_index(w, &active_desktops)].id.clone())
+            });
+            Ok((explicit_app.clone(), resolved_desktop))
+        }
+    }
+}
+
+fn build_bounds_payload(window_id: &str, rect: WindowRect, resizable: bool) -> serde_json::Value {
+    if resizable {
+        json!({
+            "id": window_id,
+            "bounds": rect.to_json_bounds(),
+        })
+    } else {
+        json!({
+            "id": window_id,
+            "bounds": {
+                "position": { "x": rect.x, "y": rect.y },
+            },
+        })
+    }
+}
+
+fn build_tile_assignment_payload(
+    assignment: &AppTileAssignment,
+    current_desktop_id: Option<&str>,
+) -> serde_json::Value {
+    let mut payload = build_bounds_payload(
+        &assignment.window_id,
+        assignment.target,
+        assignment.resizable,
+    );
+    let effective_current = current_desktop_id
+        .filter(|id| !id.is_empty())
+        .or_else(|| {
+            (!assignment.previous.desktop_id.is_empty())
+                .then_some(assignment.previous.desktop_id.as_str())
+        });
+    if let Some(target_desktop_id) = assignment.desktop_id.as_deref().filter(|id| !id.is_empty()) {
+        if effective_current != Some(target_desktop_id) {
+            payload["desktopId"] = json!(target_desktop_id);
+        }
+    }
+    payload
+}
+
+fn build_grid_cell_set_payload(window: &WindowInfo, target: &PresetTarget) -> serde_json::Value {
+    let mut payload = build_bounds_payload(&window.id, target.rect, window.resizable);
+    if let Some(target_desktop_id) = target.desktop_id.as_deref().filter(|id| !id.is_empty()) {
+        if window.desktop_id != target_desktop_id {
+            payload["desktopId"] = json!(target_desktop_id);
+        }
+    }
+    payload
+}
+
+fn format_tile_summary(plan: &AppTilePlan, moved: usize, failed: usize) -> String {
+    let noun = if moved == 1 { "window" } else { "windows" };
+    let mut summary = format!(
+        "Tiled {moved} {noun} of {} ({})",
+        plan.app_name,
+        plan.layout.title()
+    );
+    let mut notes = Vec::new();
+    if plan.wrapped_count > 0 {
+        notes.push(format!("{} wrapped", plan.wrapped_count));
+    }
+    if plan.skipped_fullscreen > 0 {
+        notes.push(format!("{} fullscreen skipped", plan.skipped_fullscreen));
+    }
+    if plan.skipped_unpositionable > 0 {
+        notes.push(format!(
+            "{} unpositionable skipped",
+            plan.skipped_unpositionable
+        ));
+    }
+    if failed > 0 {
+        notes.push(format!("{failed} failed"));
+    }
+    if !notes.is_empty() {
+        summary.push_str(" · ");
+        summary.push_str(&notes.join(", "));
+    }
+    summary
+}
+
+pub fn tile_app_windows(
+    target_app: Option<&AppMatch>,
+    target_desktop_id: Option<&str>,
+    scope: TileScope,
+    layout: AppTileLayout,
+    gaps: WindowGaps,
+    undo: &std::sync::Mutex<WindowUndoHistory>,
+) -> Result<String> {
+    let (windows, desktops) = list_windows_and_desktops()?;
+    let (effective_app, effective_desktop_id) =
+        resolve_default_tile_target(&windows, &desktops, target_app, target_desktop_id)?;
+    let plan = plan_app_window_tiling(
+        &windows,
+        &desktops,
+        &effective_app,
+        effective_desktop_id.as_deref(),
+        scope,
+        layout,
+        gaps,
+    )?;
+
+    let mut moved = 0usize;
+    let mut failed = 0usize;
+    let mut first_error = None;
+    let mut moved_undo = Vec::with_capacity(plan.assignments.len());
+
+    for assignment in &plan.assignments {
+        let current_desktop_id = windows
+            .iter()
+            .find(|w| w.id == assignment.window_id)
+            .map(|w| w.desktop_id.as_str());
+        let payload = build_tile_assignment_payload(assignment, current_desktop_id);
+        match crate::extension::window_management_request("set", &payload) {
+            Ok(_) => {
+                moved += 1;
+                moved_undo.push((assignment.window_id.clone(), assignment.previous.clone()));
+            }
+            Err(error) => {
+                failed += 1;
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
+            }
+        }
+    }
+
+    if moved == 0 {
+        if let Some(error) = first_error {
+            return Err(error);
+        }
+        anyhow::bail!("No windows could be tiled");
+    }
+
+    if let Ok(mut guard) = undo.lock() {
+        let batch_label = format!("{} · {}", plan.app_name, plan.layout.title());
+        guard.record_batch(batch_label, moved_undo);
+    }
+
+    Ok(format_tile_summary(&plan, moved, failed))
+}
+
+pub fn apply_grid_cell_to_window(
+    window_id: Option<&str>,
+    cell: GridCellSpec,
+    label: &str,
+    target_desktop_id: Option<&str>,
+    gaps: WindowGaps,
+    undo: &std::sync::Mutex<WindowUndoHistory>,
+) -> Result<String> {
+    let (windows, desktops) = list_windows_and_desktops()?;
+    let target_window = match window_id.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => windows
+            .iter()
+            .find(|window| window.id == id)
+            .context("Selected window is no longer available")?,
+        None => resolve_active_non_xcast_window(&windows, &desktops)
+            .context("No active application window available to position")?,
+    };
+    let target = compute_grid_cell_target(target_window, &desktops, gaps, cell, target_desktop_id)?;
+    let previous = UndoSnapshot {
+        desktop_id: target_window.desktop_id.clone(),
+        bounds: match target_window.bounds {
+            Some(rect) => SavedBounds::Rect(rect),
+            None => SavedBounds::Fullscreen,
+        },
+    };
+    let payload = build_grid_cell_set_payload(target_window, &target);
+    crate::extension::window_management_request("set", &payload)?;
+    if let Ok(mut guard) = undo.lock() {
+        guard.record(&target_window.id, previous);
+    }
+    let clean_label = label.trim();
+    let slot_text = if clean_label.is_empty() {
+        format!(
+            "{}×{} cell {},{}",
+            cell.cols,
+            cell.rows,
+            cell.row + 1,
+            cell.col + 1
+        )
+    } else {
+        clean_label.to_owned()
+    };
+    if target_window.app_name.trim().is_empty() {
+        Ok(slot_text)
+    } else {
+        Ok(format!("{} · {slot_text}", target_window.app_name.trim()))
+    }
+}
+
+fn should_restore_batch_desktop(
+    snapshot_desktop_id: &str,
+    current_desktop_id: Option<&str>,
+    desktops: &[DesktopInfo],
+) -> bool {
+    should_restore_desktop(snapshot_desktop_id, current_desktop_id, desktops)
+        && desktops.iter().any(|desktop| {
+            desktop.id == snapshot_desktop_id
+                && desktop.active
+                && desktop.desktop_type != "fullscreen"
+        })
+}
+
+fn build_batch_restore_payload(
+    window_id: &str,
+    snapshot: &UndoSnapshot,
+    live_window: Option<&WindowInfo>,
+    desktops: Option<&[DesktopInfo]>,
+) -> serde_json::Value {
+    let resizable = live_window.is_none_or(|window| window.resizable);
+    let mut payload = match snapshot.bounds {
+        SavedBounds::Rect(rect) => build_bounds_payload(window_id, rect, resizable),
+        SavedBounds::Fullscreen => json!({
+            "id": window_id,
+            "bounds": snapshot.bounds.to_json_bounds(),
+        }),
+    };
+    if let Some(desktops) = desktops {
+        let current_desktop_id = live_window.map(|window| window.desktop_id.as_str());
+        if should_restore_batch_desktop(&snapshot.desktop_id, current_desktop_id, desktops) {
+            payload["desktopId"] = json!(snapshot.desktop_id);
+        }
+    }
+    payload
+}
+
+pub fn restore_last_tiled_batch(undo: &std::sync::Mutex<WindowUndoHistory>) -> Result<String> {
+    let live = list_windows_and_desktops().ok();
+    let batch = {
+        let mut guard = undo
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Window undo history lock poisoned"))?;
+        guard
+            .pop_batch()
+            .context("No tiled window batch to restore")?
+    };
+
+    let mut restored = 0usize;
+    let mut missing = 0usize;
+    let mut failed = 0usize;
+    let mut first_error = None;
+
+    for (window_id, snapshot) in &batch.entries {
+        let (live_window, desktops) = match live.as_ref() {
+            Some((windows, desktops)) => {
+                let Some(found) = windows.iter().find(|window| window.id == *window_id) else {
+                    missing += 1;
+                    continue;
+                };
+                (Some(found), Some(desktops.as_slice()))
+            }
+            None => (None, None),
+        };
+        let payload = build_batch_restore_payload(window_id, snapshot, live_window, desktops);
+        match crate::extension::window_management_request("set", &payload) {
+            Ok(_) => restored += 1,
+            Err(error) => {
+                failed += 1;
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
+            }
+        }
+    }
+
+    if restored == 0 {
+        if let Some(error) = first_error {
+            if let Ok(mut guard) = undo.lock() {
+                guard.record_batch(batch.label, batch.entries);
+            }
+            return Err(error);
+        }
+        anyhow::bail!("No windows from \"{}\" are still open", batch.label);
+    }
+
+    let noun = if restored == 1 { "window" } else { "windows" };
+    let mut summary = format!("Restored {restored} {noun} ({})", batch.label);
+    let mut notes = Vec::new();
+    if missing > 0 {
+        notes.push(format!("{missing} closed"));
+    }
+    if failed > 0 {
+        notes.push(format!("{failed} failed"));
+    }
+    if !notes.is_empty() {
+        summary.push_str(" · ");
+        summary.push_str(&notes.join(", "));
+    }
+    Ok(summary)
+}
+
 pub fn focus_window(window_id: &str) -> Result<()> {
     crate::extension::window_management_request("focus", &json!({ "id": window_id }))?;
     Ok(())
@@ -617,5 +991,274 @@ mod tests {
         let nudge_payload = build_set_payload(WindowPreset::MoveRight, &win, &nudge_target);
         assert_eq!(nudge_payload["bounds"]["position"]["x"], 180.0);
         assert!(nudge_payload["bounds"].get("size").is_none());
+    }
+
+    #[test]
+    fn resolve_active_non_xcast_window_skips_xcast_and_prefers_active_user_space() {
+        let displays = vec![
+            desktop("space:1", 0.0, 25.0, 1440.0, 875.0),
+            DesktopInfo {
+                id: "space:inactive".to_owned(),
+                screen_id: "space:1".to_owned(),
+                active: false,
+                desktop_type: "user".to_owned(),
+                frame: WindowRect {
+                    x: 0.0,
+                    y: 25.0,
+                    width: 1440.0,
+                    height: 875.0,
+                },
+            },
+            desktop("space:2", 1440.0, 0.0, 1920.0, 1080.0),
+        ];
+
+        let mut xcast_win = window(
+            "1:1",
+            "XCast",
+            "dev.xcast.desktop",
+            "XCast",
+            "space:2",
+            WindowRect {
+                x: 1600.0,
+                y: 200.0,
+                width: 750.0,
+                height: 520.0,
+            },
+        );
+        xcast_win.active = true;
+
+        let mut inactive_notes = window(
+            "2:1",
+            "Notes",
+            "com.apple.Notes",
+            "Off-Space",
+            "space:inactive",
+            WindowRect {
+                x: 50.0,
+                y: 50.0,
+                width: 600.0,
+                height: 400.0,
+            },
+        );
+        inactive_notes.active = false;
+
+        let safari_win = window(
+            "3:1",
+            "Safari",
+            "com.apple.Safari",
+            "Docs",
+            "space:1",
+            WindowRect {
+                x: 100.0,
+                y: 100.0,
+                width: 900.0,
+                height: 700.0,
+            },
+        );
+
+        let only_xcast = vec![xcast_win.clone()];
+        assert!(resolve_active_non_xcast_window(&only_xcast, &displays).is_none());
+        assert!(resolve_default_tile_target(&only_xcast, &displays, None, None).is_err());
+
+        // When XCast is active on space:2, fallback picks Safari on active space:1 (skipping XCast & inactive space)
+        let windows = vec![xcast_win.clone(), inactive_notes.clone(), safari_win.clone()];
+        let picked = resolve_active_non_xcast_window(&windows, &displays).unwrap();
+        assert_eq!(picked.id, "3:1");
+
+        let (app_match, resolved_desktop) =
+            resolve_default_tile_target(&windows, &displays, None, None).unwrap();
+        assert_eq!(
+            app_match,
+            AppMatch::BundleOrName {
+                bundle_id: "com.apple.Safari".to_owned(),
+                app_name: "Safari".to_owned(),
+            }
+        );
+        // Must resolve Safari's display (space:1), NOT XCast's display (space:2)
+        assert_eq!(resolved_desktop.as_deref(), Some("space:1"));
+
+        // When a non-XCast window IS active, it wins even if another window comes first
+        let mut active_terminal = window(
+            "4:1",
+            "Terminal",
+            "com.apple.Terminal",
+            "zsh",
+            "space:2",
+            WindowRect {
+                x: 1500.0,
+                y: 100.0,
+                width: 800.0,
+                height: 600.0,
+            },
+        );
+        active_terminal.active = true;
+        let windows_with_active = vec![xcast_win, safari_win, active_terminal];
+        let picked_active =
+            resolve_active_non_xcast_window(&windows_with_active, &displays).unwrap();
+        assert_eq!(picked_active.id, "4:1");
+    }
+
+    #[test]
+    fn tile_and_grid_payloads_honor_resizable_and_only_send_changed_desktop_id() {
+        let target_rect = WindowRect {
+            x: 10.0,
+            y: 35.0,
+            width: 700.0,
+            height: 800.0,
+        };
+        let same_space_assignment = AppTileAssignment {
+            window_id: "10:1".to_owned(),
+            window_title: "Editor".to_owned(),
+            slot_index: 0,
+            slot_label: "Left Half".to_owned(),
+            desktop_id: Some("space:1".to_owned()),
+            previous: UndoSnapshot {
+                desktop_id: "space:1".to_owned(),
+                bounds: SavedBounds::Rect(target_rect),
+            },
+            target: target_rect,
+            resizable: true,
+            wrapped: false,
+        };
+        let same_payload = build_tile_assignment_payload(&same_space_assignment, Some("space:1"));
+        assert_eq!(same_payload["id"], "10:1");
+        assert_eq!(same_payload["bounds"]["size"]["width"], 700.0);
+        assert!(same_payload.get("desktopId").is_none());
+
+        let mut cross_display = same_space_assignment;
+        cross_display.desktop_id = Some("space:2".to_owned());
+        cross_display.resizable = false;
+        let cross_payload = build_tile_assignment_payload(&cross_display, Some("space:1"));
+        assert_eq!(cross_payload["desktopId"], "space:2");
+        assert_eq!(cross_payload["bounds"]["position"]["x"], 10.0);
+        assert!(cross_payload["bounds"].get("size").is_none());
+
+        let mut win = window(
+            "12:3",
+            "Notes",
+            "com.apple.Notes",
+            "Todo",
+            "space:1",
+            target_rect,
+        );
+        let unchanged_target = PresetTarget {
+            desktop_id: Some("space:1".to_owned()),
+            rect: target_rect,
+        };
+        let unchanged_grid_payload = build_grid_cell_set_payload(&win, &unchanged_target);
+        assert!(unchanged_grid_payload.get("desktopId").is_none());
+        assert_eq!(unchanged_grid_payload["bounds"]["size"]["height"], 800.0);
+
+        win.resizable = false;
+        let moved_target = PresetTarget {
+            desktop_id: Some("space:2".to_owned()),
+            rect: target_rect,
+        };
+        let moved_grid_payload = build_grid_cell_set_payload(&win, &moved_target);
+        assert_eq!(moved_grid_payload["desktopId"], "space:2");
+        assert!(moved_grid_payload["bounds"].get("size").is_none());
+    }
+
+    #[test]
+    fn batch_restore_payload_skips_inactive_or_missing_spaces_and_respects_resizable() {
+        let desktops = vec![
+            desktop("space:1", 0.0, 25.0, 1440.0, 875.0),
+            desktop("space:2", 1440.0, 0.0, 1920.0, 1080.0),
+            DesktopInfo {
+                id: "space:inactive".to_owned(),
+                screen_id: "space:1".to_owned(),
+                active: false,
+                desktop_type: "user".to_owned(),
+                frame: WindowRect {
+                    x: 0.0,
+                    y: 25.0,
+                    width: 1440.0,
+                    height: 875.0,
+                },
+            },
+            DesktopInfo {
+                id: "space:fs".to_owned(),
+                screen_id: "space:1".to_owned(),
+                active: true,
+                desktop_type: "fullscreen".to_owned(),
+                frame: WindowRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1440.0,
+                    height: 900.0,
+                },
+            },
+        ];
+        let rect = WindowRect {
+            x: 100.0,
+            y: 120.0,
+            width: 800.0,
+            height: 600.0,
+        };
+        let mut live_win = window("5:1", "Safari", "com.apple.Safari", "Home", "space:1", rect);
+
+        // Restoring to another active display emits desktopId
+        let active_snap = UndoSnapshot {
+            desktop_id: "space:2".to_owned(),
+            bounds: SavedBounds::Rect(rect),
+        };
+        let active_payload =
+            build_batch_restore_payload("5:1", &active_snap, Some(&live_win), Some(&desktops));
+        assert_eq!(active_payload["desktopId"], "space:2");
+        assert_eq!(active_payload["bounds"]["size"]["width"], 800.0);
+
+        // Inactive Space must NOT emit desktopId
+        let inactive_snap = UndoSnapshot {
+            desktop_id: "space:inactive".to_owned(),
+            bounds: SavedBounds::Rect(rect),
+        };
+        let inactive_payload =
+            build_batch_restore_payload("5:1", &inactive_snap, Some(&live_win), Some(&desktops));
+        assert!(inactive_payload.get("desktopId").is_none());
+
+        // Fullscreen Space must NOT emit desktopId
+        let fs_snap = UndoSnapshot {
+            desktop_id: "space:fs".to_owned(),
+            bounds: SavedBounds::Rect(rect),
+        };
+        let fs_payload =
+            build_batch_restore_payload("5:1", &fs_snap, Some(&live_win), Some(&desktops));
+        assert!(fs_payload.get("desktopId").is_none());
+
+        // Fixed-size window restores position only
+        live_win.resizable = false;
+        let fixed_payload =
+            build_batch_restore_payload("5:1", &active_snap, Some(&live_win), Some(&desktops));
+        assert_eq!(fixed_payload["bounds"]["position"]["x"], 100.0);
+        assert!(fixed_payload["bounds"].get("size").is_none());
+    }
+
+    #[test]
+    fn format_tile_summary_reports_counts_and_notes() {
+        let plan = AppTilePlan {
+            app_name: "Terminal".to_owned(),
+            bundle_id: "com.apple.Terminal".to_owned(),
+            target_desktop_id: "space:1".to_owned(),
+            target_screen_id: "screen:1".to_owned(),
+            layout: AppTileLayout::Quarters,
+            scope: TileScope::ActiveDisplay,
+            assignments: Vec::new(),
+            skipped_fullscreen: 1,
+            skipped_unpositionable: 0,
+            wrapped_count: 2,
+        };
+        assert_eq!(
+            format_tile_summary(&plan, 6, 0),
+            "Tiled 6 windows of Terminal (Quarters (2×2)) · 2 wrapped, 1 fullscreen skipped"
+        );
+        let clean_plan = AppTilePlan {
+            skipped_fullscreen: 0,
+            wrapped_count: 0,
+            ..plan
+        };
+        assert_eq!(
+            format_tile_summary(&clean_plan, 1, 1),
+            "Tiled 1 window of Terminal (Quarters (2×2)) · 1 failed"
+        );
     }
 }

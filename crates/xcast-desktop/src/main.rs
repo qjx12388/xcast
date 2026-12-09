@@ -2229,7 +2229,7 @@ fn visible_entry_range(total: usize, selected: usize, limit: usize) -> std::ops:
     start..(start + limit)
 }
 
-fn resolve_quicklink_icon(source: Option<&str>) -> Option<String> {
+pub(crate) fn resolve_quicklink_icon(source: Option<&str>) -> Option<String> {
     let source = source?;
     if !source.ends_with("-16")
         || !source
@@ -2876,6 +2876,160 @@ fn host_detail_swatch_banner(
     Some((rgba_val, badge))
 }
 
+const TILE_AND_POSITION_COMMAND_SPECS: &[(&str, &str, &str)] = &[
+    (
+        "xcast:tile-app-windows",
+        "Tile App Windows",
+        "Arrange all windows of an application into a display grid",
+    ),
+    (
+        "xcast:position-window",
+        "Position Window on Display",
+        "Move and resize a window into any display grid slot",
+    ),
+    (
+        "xcast:tile-app-auto",
+        "Tile App Windows: Auto Grid",
+        "Automatically tile all windows of the active app",
+    ),
+    (
+        "xcast:tile-app-halves",
+        "Tile App Windows: Halves",
+        "Tile active app windows into 2 side-by-side columns",
+    ),
+    (
+        "xcast:tile-app-quarters",
+        "Tile App Windows: Quarters",
+        "Tile active app windows into a 2×2 grid",
+    ),
+    (
+        "xcast:tile-app-thirds",
+        "Tile App Windows: Thirds",
+        "Tile active app windows into 3 columns",
+    ),
+    (
+        "xcast:tile-app-sixths",
+        "Tile App Windows: Sixths",
+        "Tile active app windows into a 3×2 grid",
+    ),
+    (
+        "xcast:tile-app-eighths",
+        "Tile App Windows: Eighths",
+        "Tile active app windows into a 4×2 grid",
+    ),
+    (
+        "xcast:tile-app-tenths",
+        "Tile App Windows: Tenths",
+        "Tile active app windows into a 5×2 grid",
+    ),
+    (
+        "xcast:win-restore-batch",
+        "Window: Restore Tiled Windows",
+        "Undo the last multi-window tiling operation",
+    ),
+];
+
+fn quick_tile_app_layout_for_command(id: &str) -> Option<window_workflows::AppTileLayout> {
+    match id {
+        "xcast:tile-app-auto" => Some(window_workflows::AppTileLayout::AutoGrid),
+        "xcast:tile-app-halves" => Some(window_workflows::AppTileLayout::HalvesHorizontal),
+        "xcast:tile-app-quarters" => Some(window_workflows::AppTileLayout::Quarters),
+        "xcast:tile-app-thirds" => Some(window_workflows::AppTileLayout::ThirdsHorizontal),
+        "xcast:tile-app-sixths" => Some(window_workflows::AppTileLayout::Sixths),
+        "xcast:tile-app-eighths" => Some(window_workflows::AppTileLayout::Eighths),
+        "xcast:tile-app-tenths" => Some(window_workflows::AppTileLayout::Tenths),
+        _ => None,
+    }
+}
+
+fn builtin_command_inline_args(id: &str) -> Option<(Vec<Argument>, Vec<bool>)> {
+    match id {
+        "xcast:tile-app-windows" => Some((
+            vec![Argument {
+                name: "Layout".to_owned(),
+                placeholder: i18n::text("quarters, 4x2, auto…"),
+                default: Some(String::new()),
+                options: Vec::new(),
+            }],
+            vec![false],
+        )),
+        "xcast:position-window" => Some((
+            vec![Argument {
+                name: "Grid Slot".to_owned(),
+                placeholder: i18n::text("quarters 1, 4x2 2,3…"),
+                default: Some(String::new()),
+                options: Vec::new(),
+            }],
+            vec![false],
+        )),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TileAppCommandDispatch {
+    OpenPicker { initial_query: String },
+    ExecuteLayout(window_workflows::AppTileLayout),
+}
+
+fn resolve_tile_app_command_arg(arg: &str) -> TileAppCommandDispatch {
+    let trimmed = arg.trim();
+    if trimmed.is_empty() {
+        return TileAppCommandDispatch::OpenPicker {
+            initial_query: String::new(),
+        };
+    }
+    if let Some(layout) = window_workflows::AppTileLayout::parse(trimmed) {
+        TileAppCommandDispatch::ExecuteLayout(layout)
+    } else {
+        TileAppCommandDispatch::OpenPicker {
+            initial_query: trimmed.to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PositionWindowCommandDispatch {
+    OpenPicker { initial_query: String },
+    ExecuteSlot {
+        layout: window_workflows::AppTileLayout,
+        cell: window_workflows::GridCellSpec,
+        label: String,
+    },
+}
+
+fn resolve_position_window_command_arg(arg: &str) -> PositionWindowCommandDispatch {
+    let trimmed = arg.trim();
+    if trimmed.is_empty() {
+        return PositionWindowCommandDispatch::OpenPicker {
+            initial_query: String::new(),
+        };
+    }
+    if let Some((layout, cell, label)) = window_workflows::parse_grid_position(trimmed) {
+        PositionWindowCommandDispatch::ExecuteSlot {
+            layout,
+            cell,
+            label,
+        }
+    } else {
+        PositionWindowCommandDispatch::OpenPicker {
+            initial_query: trimmed.to_owned(),
+        }
+    }
+}
+
+fn sanitize_picker_target_desktop_id(
+    requested: Option<&str>,
+    desktops: &[window_workflows::DesktopInfo],
+) -> Option<String> {
+    let requested = requested.map(str::trim).filter(|id| !id.is_empty())?;
+    let active_desktops = window_workflows::usable_active_desktops(desktops);
+    active_desktops
+        .iter()
+        .find(|desktop| desktop.id == requested)
+        .map(|desktop| desktop.id.clone())
+}
+
 fn builtin_command_icon_symbol(id: &str) -> &'static str {
     if system_settings::find(id).is_some()
         || id.starts_with("xcast:settings-")
@@ -2894,7 +3048,18 @@ fn builtin_command_icon_symbol(id: &str) -> &'static str {
         | "xcast:launcher-shortcut"
         | "xcast:automatic-updates" => "cog-16",
         "xcast:window-switcher" | "xcast:menu-items" => "app-window-list-16",
-        "xcast:window-layouts" | "xcast:win-gaps" => "app-window-grid-2x2-16",
+        "xcast:window-layouts"
+        | "xcast:win-gaps"
+        | "xcast:tile-app-windows"
+        | "xcast:tile-app-auto"
+        | "xcast:tile-app-halves"
+        | "xcast:tile-app-quarters" => "app-window-grid-2x2-16",
+        "xcast:position-window"
+        | "xcast:tile-app-thirds"
+        | "xcast:tile-app-sixths"
+        | "xcast:tile-app-eighths"
+        | "xcast:tile-app-tenths" => "app-window-grid-3x3-16",
+        "xcast:win-restore-batch" => "undo-16",
         _ if id.starts_with("xcast:win-")
             && (id.contains("quarter")
                 || id.contains("third")
@@ -3093,6 +3258,16 @@ mod action_tests {
             "xcast:window-switcher",
             "xcast:win-gaps",
             "xcast:win-restore",
+            "xcast:win-restore-batch",
+            "xcast:tile-app-windows",
+            "xcast:tile-app-auto",
+            "xcast:tile-app-halves",
+            "xcast:tile-app-quarters",
+            "xcast:tile-app-thirds",
+            "xcast:tile-app-sixths",
+            "xcast:tile-app-eighths",
+            "xcast:tile-app-tenths",
+            "xcast:position-window",
             "xcast:ai-chat",
             "xcast:quick-ai",
             "xcast:ai-library",
@@ -3197,6 +3372,211 @@ mod action_tests {
             super::builtin_command_icon_symbol("xcast:import-macos-text-replacements"),
             "snippets-16"
         );
+        assert_eq!(
+            super::builtin_command_icon_symbol("xcast:tile-app-windows"),
+            "app-window-grid-2x2-16"
+        );
+        assert_eq!(
+            super::builtin_command_icon_symbol("xcast:position-window"),
+            "app-window-grid-3x3-16"
+        );
+        assert_eq!(
+            super::builtin_command_icon_symbol("xcast:win-restore-batch"),
+            "undo-16"
+        );
+    }
+
+    #[test]
+    fn tile_and_position_command_registration_and_inline_arg_dispatch() {
+        let mut seen = std::collections::HashSet::new();
+        for (id, title, subtitle) in super::TILE_AND_POSITION_COMMAND_SPECS {
+            assert!(seen.insert(*id), "duplicate command id {id}");
+            assert!(!title.trim().is_empty());
+            assert!(!subtitle.trim().is_empty());
+        }
+        assert_eq!(super::TILE_AND_POSITION_COMMAND_SPECS.len(), 10);
+
+        assert_eq!(
+            super::quick_tile_app_layout_for_command("xcast:tile-app-auto"),
+            Some(super::window_workflows::AppTileLayout::AutoGrid)
+        );
+        assert_eq!(
+            super::quick_tile_app_layout_for_command("xcast:tile-app-halves"),
+            Some(super::window_workflows::AppTileLayout::HalvesHorizontal)
+        );
+        assert_eq!(
+            super::quick_tile_app_layout_for_command("xcast:tile-app-quarters"),
+            Some(super::window_workflows::AppTileLayout::Quarters)
+        );
+        assert_eq!(
+            super::quick_tile_app_layout_for_command("xcast:tile-app-thirds"),
+            Some(super::window_workflows::AppTileLayout::ThirdsHorizontal)
+        );
+        assert_eq!(
+            super::quick_tile_app_layout_for_command("xcast:tile-app-sixths"),
+            Some(super::window_workflows::AppTileLayout::Sixths)
+        );
+        assert_eq!(
+            super::quick_tile_app_layout_for_command("xcast:tile-app-eighths"),
+            Some(super::window_workflows::AppTileLayout::Eighths)
+        );
+        assert_eq!(
+            super::quick_tile_app_layout_for_command("xcast:tile-app-tenths"),
+            Some(super::window_workflows::AppTileLayout::Tenths)
+        );
+        assert_eq!(super::quick_tile_app_layout_for_command("xcast:tile-app-windows"), None);
+
+        // Inline argument declarations are optional (empty default allows instant Return to open picker)
+        let (tile_fields, tile_masks) =
+            super::builtin_command_inline_args("xcast:tile-app-windows").unwrap();
+        assert_eq!(tile_fields.len(), 1);
+        assert_eq!(tile_masks, vec![false]);
+        assert_eq!(tile_fields[0].resolved_value("").unwrap(), "");
+
+        let (pos_fields, pos_masks) =
+            super::builtin_command_inline_args("xcast:position-window").unwrap();
+        assert_eq!(pos_fields.len(), 1);
+        assert_eq!(pos_masks, vec![false]);
+        assert_eq!(pos_fields[0].resolved_value("").unwrap(), "");
+        assert!(super::builtin_command_inline_args("xcast:tile-app-quarters").is_none());
+
+        // Tile App Windows inline arg dispatch
+        assert_eq!(
+            super::resolve_tile_app_command_arg(""),
+            super::TileAppCommandDispatch::OpenPicker {
+                initial_query: String::new()
+            }
+        );
+        assert_eq!(
+            super::resolve_tile_app_command_arg("quarters"),
+            super::TileAppCommandDispatch::ExecuteLayout(
+                super::window_workflows::AppTileLayout::Quarters
+            )
+        );
+        assert_eq!(
+            super::resolve_tile_app_command_arg("4x2"),
+            super::TileAppCommandDispatch::ExecuteLayout(
+                super::window_workflows::AppTileLayout::Eighths
+            )
+        );
+        assert_eq!(
+            super::resolve_tile_app_command_arg("6x2"),
+            super::TileAppCommandDispatch::ExecuteLayout(
+                super::window_workflows::AppTileLayout::CustomGrid { cols: 6, rows: 2 }
+            )
+        );
+        assert_eq!(
+            super::resolve_tile_app_command_arg("auto"),
+            super::TileAppCommandDispatch::ExecuteLayout(
+                super::window_workflows::AppTileLayout::AutoGrid
+            )
+        );
+        assert_eq!(
+            super::resolve_tile_app_command_arg("vert"),
+            super::TileAppCommandDispatch::OpenPicker {
+                initial_query: "vert".to_owned()
+            }
+        );
+
+        // Position Window on Display inline arg dispatch
+        assert_eq!(
+            super::resolve_position_window_command_arg("  "),
+            super::PositionWindowCommandDispatch::OpenPicker {
+                initial_query: String::new()
+            }
+        );
+        match super::resolve_position_window_command_arg("4x2 2,3") {
+            super::PositionWindowCommandDispatch::ExecuteSlot { layout, cell, .. } => {
+                assert_eq!(layout, super::window_workflows::AppTileLayout::Eighths);
+                assert_eq!((cell.cols, cell.rows, cell.row, cell.col), (4, 2, 1, 2));
+            }
+            other => panic!("expected ExecuteSlot, got {other:?}"),
+        }
+        match super::resolve_position_window_command_arg("tenths 10") {
+            super::PositionWindowCommandDispatch::ExecuteSlot { layout, cell, .. } => {
+                assert_eq!(layout, super::window_workflows::AppTileLayout::Tenths);
+                assert_eq!((cell.cols, cell.rows, cell.row, cell.col), (5, 2, 1, 4));
+            }
+            other => panic!("expected ExecuteSlot, got {other:?}"),
+        }
+        assert_eq!(
+            super::resolve_position_window_command_arg("eighths"),
+            super::PositionWindowCommandDispatch::OpenPicker {
+                initial_query: "eighths".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn picker_target_desktop_id_sanitization_drops_inactive_fullscreen_and_disconnected_spaces() {
+        let frame = super::window_workflows::WindowRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1440.0,
+            height: 875.0,
+        };
+        let desktops = vec![
+            super::window_workflows::DesktopInfo {
+                id: "space:1".to_owned(),
+                screen_id: "screen:1".to_owned(),
+                active: true,
+                desktop_type: "user".to_owned(),
+                frame,
+            },
+            super::window_workflows::DesktopInfo {
+                id: "space:2".to_owned(),
+                screen_id: "screen:1".to_owned(),
+                active: false,
+                desktop_type: "user".to_owned(),
+                frame,
+            },
+            super::window_workflows::DesktopInfo {
+                id: "space:3".to_owned(),
+                screen_id: "screen:1".to_owned(),
+                active: true,
+                desktop_type: "fullscreen".to_owned(),
+                frame,
+            },
+            super::window_workflows::DesktopInfo {
+                id: "space:4".to_owned(),
+                screen_id: "screen:2".to_owned(),
+                active: true,
+                desktop_type: "user".to_owned(),
+                frame: super::window_workflows::WindowRect {
+                    x: 1440.0,
+                    y: 0.0,
+                    width: 1920.0,
+                    height: 1080.0,
+                },
+            },
+        ];
+
+        assert_eq!(
+            super::sanitize_picker_target_desktop_id(Some("space:1"), &desktops).as_deref(),
+            Some("space:1")
+        );
+        assert_eq!(
+            super::sanitize_picker_target_desktop_id(Some("  space:4 "), &desktops).as_deref(),
+            Some("space:4")
+        );
+        // Inactive Space, fullscreen Space, disconnected/unknown Space, empty, None all drop to None
+        assert_eq!(
+            super::sanitize_picker_target_desktop_id(Some("space:2"), &desktops),
+            None
+        );
+        assert_eq!(
+            super::sanitize_picker_target_desktop_id(Some("space:3"), &desktops),
+            None
+        );
+        assert_eq!(
+            super::sanitize_picker_target_desktop_id(Some("space:99"), &desktops),
+            None
+        );
+        assert_eq!(
+            super::sanitize_picker_target_desktop_id(Some("   "), &desktops),
+            None
+        );
+        assert_eq!(super::sanitize_picker_target_desktop_id(None, &desktops), None);
     }
 
     #[test]
@@ -5679,6 +6059,29 @@ struct InlineArgsSession {
     pending_focus: Option<Option<usize>>,
 }
 
+struct TileAppPickerState {
+    windows: Vec<window_workflows::WindowInfo>,
+    desktops: Vec<window_workflows::DesktopInfo>,
+    selected_app: Option<window_workflows::AppMatch>,
+    target_desktop_id: Option<String>,
+    scope: window_workflows::TileScope,
+    return_to_switcher: bool,
+}
+
+struct PositionWindowPickerState {
+    windows: Vec<window_workflows::WindowInfo>,
+    desktops: Vec<window_workflows::DesktopInfo>,
+    selected_window_id: Option<String>,
+    target_desktop_id: Option<String>,
+    return_to_switcher: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WindowGapsReturn {
+    TileAppPicker,
+    PositionWindowPicker,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ClipboardFileAvailability {
     Available,
@@ -6127,6 +6530,9 @@ struct Launcher {
     window_undo: Arc<Mutex<window_workflows::WindowUndoHistory>>,
     window_cycle: Arc<Mutex<window_workflows::WindowCycleState>>,
     window_gaps: window_workflows::WindowGaps,
+    tile_app_picker: Option<TileAppPickerState>,
+    position_window_picker: Option<PositionWindowPickerState>,
+    window_gaps_return_mode: Option<WindowGapsReturn>,
     notes_window: Option<gpui::WindowHandle<notes_window::NotesWindow>>,
     notes_revision: Arc<std::sync::atomic::AtomicU64>,
     notes_seen_revision: u64,
@@ -12283,6 +12689,7 @@ impl Launcher {
                         .collect();
                     (script.fields, masks)
                 }),
+            EntryKind::Command => builtin_command_inline_args(&entry.id),
             _ => None,
         };
         let Some((fields, masks)) = extracted else {
@@ -12371,6 +12778,27 @@ impl Launcher {
                 self.inline_args = None;
                 self.pending_main_input_focus = true;
                 self.start_script(script, values, cx)?;
+                Ok(true)
+            }
+            EntryKind::Command
+                if matches!(
+                    entry.id.as_str(),
+                    "xcast:tile-app-windows" | "xcast:position-window"
+                ) =>
+            {
+                let arg = values.first().map(String::as_str).unwrap_or("");
+                self.inline_args = None;
+                self.pending_main_input_focus = true;
+                if self.store.record_launcher_use(&entry.id).is_ok() {
+                    if let Ok(usage) = self.store.launcher_usage() {
+                        self.launcher_usage = usage;
+                    }
+                }
+                if entry.id == "xcast:tile-app-windows" {
+                    self.run_tile_app_command_with_arg(arg, cx);
+                } else {
+                    self.run_position_window_command_with_arg(arg, cx);
+                }
                 Ok(true)
             }
             _ => Ok(false),
@@ -12595,6 +13023,9 @@ impl Launcher {
         self.emoji_menu = None;
         self.clipboard_confirm_clear = false;
         self.clipboard_confirm_clear_unpinned = false;
+        self.tile_app_picker = None;
+        self.position_window_picker = None;
+        self.window_gaps_return_mode = None;
         if let Some(handle) = self.dictation_stream.take() {
             handle.cancel();
         }
@@ -12692,6 +13123,28 @@ impl Launcher {
             self.open_backup_import_form(cx);
         } else if matches!(self.host_form, Some(HostForm::CaptureWindowLayout)) {
             self.open_window_layouts_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::WindowGaps))
+            && self.window_gaps_return_mode.is_some()
+        {
+            match self.window_gaps_return_mode.take() {
+                Some(WindowGapsReturn::TileAppPicker) => {
+                    self.restore_tile_app_picker_mode("", cx);
+                }
+                Some(WindowGapsReturn::PositionWindowPicker) => {
+                    self.restore_position_window_picker_mode("", cx);
+                }
+                None => self.return_to_search(cx),
+            }
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastTileAppWindows"] == true)
+            && self.tile_app_picker.as_ref().is_some_and(|p| p.return_to_switcher)
+        {
+            self.tile_app_picker = None;
+            self.open_window_switcher(cx);
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastPositionWindow"] == true)
+            && self.position_window_picker.as_ref().is_some_and(|p| p.return_to_switcher)
+        {
+            self.position_window_picker = None;
+            self.open_window_switcher(cx);
         } else if matches!(self.host_form, Some(HostForm::FocusStart(true))) {
             self.open_focus_status_view(cx);
         } else if matches!(self.host_form, Some(HostForm::AiCommandEditor(_))) {
@@ -13903,54 +14356,7 @@ impl Launcher {
                 .background_executor()
                 .spawn(async {
                     let (windows, desktops) = window_workflows::list_windows_and_desktops()?;
-                    let active_desktops = window_workflows::usable_active_desktops(&desktops);
-                    let items = windows
-                        .into_iter()
-                        .map(|window| {
-                            let title = if window.title.is_empty() {
-                                window.app_name.clone()
-                            } else {
-                                window.title.clone()
-                            };
-                            let display_num = active_desktops
-                                .iter()
-                                .position(|d| d.id == window.desktop_id)
-                                .map(|idx| idx + 1)
-                                .unwrap_or(1);
-                            let bounds_label = match window.bounds {
-                                Some(rect) => format!("{}×{}", rect.width.round() as i64, rect.height.round() as i64),
-                                None => i18n::text("Fullscreen"),
-                            };
-                            let display_text = i18n::text(&format!("Display {display_num} · {bounds_label}"));
-                            let subtitle = if window.app_name.is_empty() {
-                                display_text
-                            } else {
-                                format!("{} · {display_text}", window.app_name)
-                            };
-                            let icon_path = (!window.app_path.is_empty())
-                                .then(|| resolve_file_icon(&window.app_path))
-                                .flatten()
-                                .or_else(|| resolve_quicklink_icon(Some("app-window-16")));
-                            serde_json::json!({
-                                "id": window.id,
-                                "windowId": window.id,
-                                "title": title,
-                                "subtitle": subtitle,
-                                "keywords": [window.app_name, window.bundle_id, window.title],
-                                "icon_path": icon_path,
-                                "actions": [
-                                    {"id": "focus", "title": i18n::text("Switch to Window")},
-                                    {"id": "tile:xcast:win-left-half", "title": i18n::text("Window: Left Half")},
-                                    {"id": "tile:xcast:win-right-half", "title": i18n::text("Window: Right Half")},
-                                    {"id": "tile:xcast:win-maximize", "title": i18n::text("Window: Maximize")},
-                                    {"id": "tile:xcast:win-center", "title": i18n::text("Window: Center")},
-                                    {"id": "tile:xcast:win-next-display", "title": i18n::text("Window: Next Display")},
-                                    {"id": "refresh", "title": i18n::text("Refresh Window List")},
-                                ],
-                            })
-                        })
-                        .collect::<Vec<_>>();
-                    Ok::<_, anyhow::Error>(items)
+                    Ok::<_, anyhow::Error>(p1_views::window_switcher_view(&windows, &desktops))
                 })
                 .await;
             let _ = this.update(cx, |launcher, cx| {
@@ -13960,16 +14366,9 @@ impl Launcher {
                     return;
                 }
                 match result {
-                    Ok(items) => {
+                    Ok(mut view) => {
                         launcher.status = None;
-                        let query = launcher.extension_query.clone();
-                        let mut view = serde_json::json!({
-                            "kind": "list",
-                            "xcastWindowSwitcher": true,
-                            "items": items,
-                            "empty": i18n::text("No open windows found"),
-                            "actions": [{"id":"refresh", "title":i18n::text("Refresh Window List")}],
-                        });
+                        let query = launcher.input.read(cx).text().to_owned();
                         if !query.is_empty() {
                             crate::saas_ui::filter(&mut view, &query);
                         }
@@ -13991,6 +14390,358 @@ impl Launcher {
             });
         })
         .detach();
+    }
+
+    fn undo_batch_count(&self) -> usize {
+        self.window_undo
+            .lock()
+            .map(|guard| guard.batch_count())
+            .unwrap_or(0)
+    }
+
+    fn restore_tile_app_picker_mode(&mut self, query: &str, cx: &mut Context<Self>) {
+        let Some(state) = self.tile_app_picker.as_ref() else {
+            self.open_tile_app_windows_view(
+                None,
+                None,
+                window_workflows::TileScope::ActiveDisplay,
+                query,
+                false,
+                cx,
+            );
+            return;
+        };
+        let view = p1_views::tile_app_windows_view(
+            &state.windows,
+            &state.desktops,
+            state.selected_app.as_ref(),
+            state.target_desktop_id.as_deref(),
+            state.scope,
+            self.window_gaps,
+            self.undo_batch_count(),
+            query,
+        );
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Tile App Windows"),
+                view,
+            },
+            query,
+            "Filter layouts or type custom grid (e.g. 4x2, 5x2, 3x4)",
+            cx,
+        );
+    }
+
+    fn rebuild_tile_app_windows_view(&mut self, query: &str, reset_selection: bool) {
+        let Some(state) = self.tile_app_picker.as_ref() else {
+            return;
+        };
+        let next_view = p1_views::tile_app_windows_view(
+            &state.windows,
+            &state.desktops,
+            state.selected_app.as_ref(),
+            state.target_desktop_id.as_deref(),
+            state.scope,
+            self.window_gaps,
+            self.undo_batch_count(),
+            query,
+        );
+        let count = next_view["items"].as_array().map_or(0, Vec::len);
+        self.selected = if reset_selection {
+            0
+        } else {
+            self.selected.min(count.saturating_sub(1))
+        };
+        self.action_selection = 0;
+        self.results_scroll.scroll_to_item(self.selected);
+        if let Mode::ExtensionView { view, .. } = &mut self.mode {
+            *view = next_view;
+        }
+    }
+
+    fn open_tile_app_windows_view(
+        &mut self,
+        selected_app: Option<window_workflows::AppMatch>,
+        target_desktop_id: Option<String>,
+        scope: window_workflows::TileScope,
+        initial_query: &str,
+        return_to_switcher: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let expected = self.script_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let query_owned = initial_query.to_owned();
+        let empty_view = serde_json::json!({
+            "kind": "list",
+            "xcastTileAppWindows": true,
+            "isShowingDetail": true,
+            "items": [],
+            "empty": i18n::text("Loading open windows…"),
+            "actions": [{"id": "refresh", "title": i18n::text("Refresh Windows")}],
+        });
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Tile App Windows"),
+                view: empty_view,
+            },
+            &query_owned,
+            "Filter layouts or type custom grid (e.g. 4x2, 5x2, 3x4)",
+            cx,
+        );
+        self.status = Some(i18n::text("Loading open windows…"));
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async { window_workflows::list_windows_and_desktops() })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if launcher.script_generation.load(Ordering::Relaxed) != expected
+                    || !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastTileAppWindows"] == true)
+                {
+                    return;
+                }
+                match result {
+                    Ok((windows, desktops)) => {
+                        launcher.status = None;
+                        let target_desktop_id = sanitize_picker_target_desktop_id(
+                            target_desktop_id.as_deref(),
+                            &desktops,
+                        );
+                        launcher.tile_app_picker = Some(TileAppPickerState {
+                            windows,
+                            desktops,
+                            selected_app,
+                            target_desktop_id,
+                            scope,
+                            return_to_switcher,
+                        });
+                        let current_query = launcher.input.read(cx).text().to_owned();
+                        launcher.rebuild_tile_app_windows_view(&current_query, true);
+                    }
+                    Err(error) => {
+                        launcher.handle_window_error(error, cx);
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            view["empty"] = i18n::text("Unable to inspect open windows").into();
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn restore_position_window_picker_mode(&mut self, query: &str, cx: &mut Context<Self>) {
+        let Some(state) = self.position_window_picker.as_ref() else {
+            self.open_position_window_view(None, None, query, false, cx);
+            return;
+        };
+        let view = p1_views::position_window_view(
+            &state.windows,
+            &state.desktops,
+            state.selected_window_id.as_deref(),
+            state.target_desktop_id.as_deref(),
+            self.window_gaps,
+            query,
+        );
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Position Window on Display"),
+                view,
+            },
+            query,
+            "Type grid slot (e.g. quarters 1, eighths 3, tenths 10, 4x2 2,3)",
+            cx,
+        );
+    }
+
+    fn rebuild_position_window_view(&mut self, query: &str, reset_selection: bool) {
+        let Some(state) = self.position_window_picker.as_ref() else {
+            return;
+        };
+        let next_view = p1_views::position_window_view(
+            &state.windows,
+            &state.desktops,
+            state.selected_window_id.as_deref(),
+            state.target_desktop_id.as_deref(),
+            self.window_gaps,
+            query,
+        );
+        let count = next_view["items"].as_array().map_or(0, Vec::len);
+        self.selected = if reset_selection {
+            0
+        } else {
+            self.selected.min(count.saturating_sub(1))
+        };
+        self.action_selection = 0;
+        self.results_scroll.scroll_to_item(self.selected);
+        if let Mode::ExtensionView { view, .. } = &mut self.mode {
+            *view = next_view;
+        }
+    }
+
+    fn open_position_window_view(
+        &mut self,
+        selected_window_id: Option<String>,
+        target_desktop_id: Option<String>,
+        initial_query: &str,
+        return_to_switcher: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let expected = self.script_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let query_owned = initial_query.to_owned();
+        let empty_view = serde_json::json!({
+            "kind": "list",
+            "xcastPositionWindow": true,
+            "isShowingDetail": true,
+            "items": [],
+            "empty": i18n::text("Loading open windows…"),
+            "actions": [{"id": "refresh", "title": i18n::text("Refresh Windows")}],
+        });
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Position Window on Display"),
+                view: empty_view,
+            },
+            &query_owned,
+            "Type grid slot (e.g. quarters 1, eighths 3, tenths 10, 4x2 2,3)",
+            cx,
+        );
+        self.status = Some(i18n::text("Loading open windows…"));
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async { window_workflows::list_windows_and_desktops() })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if launcher.script_generation.load(Ordering::Relaxed) != expected
+                    || !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastPositionWindow"] == true)
+                {
+                    return;
+                }
+                match result {
+                    Ok((windows, desktops)) => {
+                        launcher.status = None;
+                        let target_desktop_id = sanitize_picker_target_desktop_id(
+                            target_desktop_id.as_deref(),
+                            &desktops,
+                        );
+                        launcher.position_window_picker = Some(PositionWindowPickerState {
+                            windows,
+                            desktops,
+                            selected_window_id,
+                            target_desktop_id,
+                            return_to_switcher,
+                        });
+                        let current_query = launcher.input.read(cx).text().to_owned();
+                        launcher.rebuild_position_window_view(&current_query, true);
+                    }
+                    Err(error) => {
+                        launcher.handle_window_error(error, cx);
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            view["empty"] = i18n::text("Unable to inspect open windows").into();
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn run_tile_app_windows(
+        &mut self,
+        target_app: Option<window_workflows::AppMatch>,
+        target_desktop_id: Option<String>,
+        scope: window_workflows::TileScope,
+        layout: window_workflows::AppTileLayout,
+        cx: &mut Context<Self>,
+    ) {
+        let undo = self.window_undo.clone();
+        let gaps = self.window_gaps;
+        self.apply_window_action(
+            true,
+            move || {
+                window_workflows::tile_app_windows(
+                    target_app.as_ref(),
+                    target_desktop_id.as_deref(),
+                    scope,
+                    layout,
+                    gaps,
+                    &undo,
+                )
+            },
+            cx,
+        );
+    }
+
+    fn run_position_window_cell(
+        &mut self,
+        window_id: Option<String>,
+        cell: window_workflows::GridCellSpec,
+        label: String,
+        target_desktop_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let undo = self.window_undo.clone();
+        let gaps = self.window_gaps;
+        self.apply_window_action(
+            true,
+            move || {
+                window_workflows::apply_grid_cell_to_window(
+                    window_id.as_deref(),
+                    cell,
+                    &label,
+                    target_desktop_id.as_deref(),
+                    gaps,
+                    &undo,
+                )
+            },
+            cx,
+        );
+    }
+
+    fn run_window_restore_batch(&mut self, cx: &mut Context<Self>) {
+        let undo = self.window_undo.clone();
+        self.apply_window_action(
+            true,
+            move || window_workflows::restore_last_tiled_batch(&undo),
+            cx,
+        );
+    }
+
+    fn run_tile_app_command_with_arg(&mut self, arg: &str, cx: &mut Context<Self>) {
+        match resolve_tile_app_command_arg(arg) {
+            TileAppCommandDispatch::ExecuteLayout(layout) => {
+                self.run_tile_app_windows(
+                    None,
+                    None,
+                    window_workflows::TileScope::ActiveDisplay,
+                    layout,
+                    cx,
+                );
+            }
+            TileAppCommandDispatch::OpenPicker { initial_query } => {
+                self.open_tile_app_windows_view(
+                    None,
+                    None,
+                    window_workflows::TileScope::ActiveDisplay,
+                    &initial_query,
+                    false,
+                    cx,
+                );
+            }
+        }
+    }
+
+    fn run_position_window_command_with_arg(&mut self, arg: &str, cx: &mut Context<Self>) {
+        match resolve_position_window_command_arg(arg) {
+            PositionWindowCommandDispatch::ExecuteSlot { cell, label, .. } => {
+                self.run_position_window_cell(None, cell, label, None, cx);
+            }
+            PositionWindowCommandDispatch::OpenPicker { initial_query } => {
+                self.open_position_window_view(None, None, &initial_query, false, cx);
+            }
+        }
     }
 
     fn open_window_layouts_view(&mut self, cx: &mut Context<Self>) {
@@ -17933,7 +18684,16 @@ impl Launcher {
                     let gaps = window_workflows::WindowGaps::parse_input(outer, inner)?;
                     gaps.save_to(&window_workflows::WindowGaps::path())?;
                     self.window_gaps = gaps;
-                    if self.settings_parent.is_some() {
+                    if let Some(ret) = self.window_gaps_return_mode.take() {
+                        match ret {
+                            WindowGapsReturn::TileAppPicker => {
+                                self.restore_tile_app_picker_mode("", cx);
+                            }
+                            WindowGapsReturn::PositionWindowPicker => {
+                                self.restore_position_window_picker_mode("", cx);
+                            }
+                        }
+                    } else if self.settings_parent.is_some() {
                         self.return_to_settings(cx);
                     } else {
                         self.set_mode(Mode::Search, "", "Search apps and commands", cx);
@@ -20011,6 +20771,38 @@ impl Launcher {
                         return Ok(());
                     };
                     let window_id = value["windowId"].as_str().context("Select a window")?.to_owned();
+                    let desktop_id = value["desktopId"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned);
+                    if action_id == "position-grid" {
+                        self.open_position_window_view(
+                            Some(window_id),
+                            desktop_id,
+                            "",
+                            true,
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if action_id == "tile-app" {
+                        let bundle_id = value["bundleId"].as_str().unwrap_or_default().to_owned();
+                        let app_name = value["appName"].as_str().unwrap_or_default().to_owned();
+                        let app_match = window_workflows::AppMatch::BundleOrName {
+                            bundle_id,
+                            app_name,
+                        };
+                        self.open_tile_app_windows_view(
+                            Some(app_match),
+                            desktop_id,
+                            window_workflows::TileScope::ActiveDisplay,
+                            "",
+                            true,
+                            cx,
+                        );
+                        return Ok(());
+                    }
                     if let Some(preset_id) = action_id.strip_prefix("tile:") {
                         let preset = window_workflows::WindowPreset::from_id(preset_id)
                             .context("Unknown window preset")?;
@@ -20053,6 +20845,199 @@ impl Launcher {
                         },
                         cx,
                     );
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastTileAppWindows"] == true {
+                    let actions = extension_actions(view, self.selected);
+                    let action_val = actions.get(action_selection).cloned();
+                    let action_id = action_val
+                        .as_ref()
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("apply")
+                        .to_owned();
+                    if action_id == "refresh" {
+                        let (selected_app, target_desktop_id, scope, return_to_switcher) = self
+                            .tile_app_picker
+                            .as_ref()
+                            .map(|state| {
+                                (
+                                    state.selected_app.clone(),
+                                    state.target_desktop_id.clone(),
+                                    state.scope,
+                                    state.return_to_switcher,
+                                )
+                            })
+                            .unwrap_or((
+                                None,
+                                None,
+                                window_workflows::TileScope::ActiveDisplay,
+                                false,
+                            ));
+                        let query = self.input.read(cx).text().to_owned();
+                        self.open_tile_app_windows_view(
+                            selected_app,
+                            target_desktop_id,
+                            scope,
+                            &query,
+                            return_to_switcher,
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if action_id == "toggle-scope" {
+                        if let Some(state) = self.tile_app_picker.as_mut() {
+                            state.scope = match state.scope {
+                                window_workflows::TileScope::ActiveDisplay => {
+                                    window_workflows::TileScope::AllDisplays
+                                }
+                                window_workflows::TileScope::AllDisplays => {
+                                    window_workflows::TileScope::ActiveDisplay
+                                }
+                            };
+                        }
+                        let query = self.input.read(cx).text().to_owned();
+                        self.rebuild_tile_app_windows_view(&query, false);
+                        return Ok(());
+                    }
+                    if action_id == "restore-batch" {
+                        self.run_window_restore_batch(cx);
+                        return Ok(());
+                    }
+                    if action_id == "configure-gaps" {
+                        self.window_gaps_return_mode = Some(WindowGapsReturn::TileAppPicker);
+                        self.open_window_gaps_form(cx);
+                        return Ok(());
+                    }
+                    if action_id.starts_with("switch-app:") {
+                        if let Some(action) = action_val.as_ref() {
+                            let bundle_id = action["appBundleId"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_owned();
+                            let app_name =
+                                action["appName"].as_str().unwrap_or_default().to_owned();
+                            if let Some(state) = self.tile_app_picker.as_mut() {
+                                state.selected_app = Some(window_workflows::AppMatch::BundleOrName {
+                                    bundle_id,
+                                    app_name,
+                                });
+                            }
+                            let query = self.input.read(cx).text().to_owned();
+                            self.rebuild_tile_app_windows_view(&query, false);
+                        }
+                        return Ok(());
+                    }
+                    if let Some(desktop_id) = action_id.strip_prefix("switch-display:") {
+                        if let Some(state) = self.tile_app_picker.as_mut() {
+                            state.target_desktop_id =
+                                sanitize_picker_target_desktop_id(Some(desktop_id), &state.desktops);
+                        }
+                        let query = self.input.read(cx).text().to_owned();
+                        self.rebuild_tile_app_windows_view(&query, false);
+                        return Ok(());
+                    }
+                    let Some(item) = view["items"].as_array().and_then(|items| items.get(self.selected)) else {
+                        return Ok(());
+                    };
+                    let layout: window_workflows::AppTileLayout =
+                        serde_json::from_value(item["layout"].clone())
+                            .context("Tiling layout definition missing")?;
+                    let (target_app, target_desktop_id, scope) = self
+                        .tile_app_picker
+                        .as_ref()
+                        .map(|state| {
+                            let sanitized_desktop = sanitize_picker_target_desktop_id(
+                                state
+                                    .target_desktop_id
+                                    .as_deref()
+                                    .or_else(|| view["targetDesktopId"].as_str()),
+                                &state.desktops,
+                            );
+                            (state.selected_app.clone(), sanitized_desktop, state.scope)
+                        })
+                        .unwrap_or((
+                            None,
+                            None,
+                            window_workflows::TileScope::ActiveDisplay,
+                        ));
+                    self.run_tile_app_windows(target_app, target_desktop_id, scope, layout, cx);
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastPositionWindow"] == true {
+                    let actions = extension_actions(view, self.selected);
+                    let action_id = actions
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("apply-cell")
+                        .to_owned();
+                    if action_id == "refresh" {
+                        let (selected_window_id, target_desktop_id, return_to_switcher) = self
+                            .position_window_picker
+                            .as_ref()
+                            .map(|state| {
+                                (
+                                    state.selected_window_id.clone(),
+                                    state.target_desktop_id.clone(),
+                                    state.return_to_switcher,
+                                )
+                            })
+                            .unwrap_or((None, None, false));
+                        let query = self.input.read(cx).text().to_owned();
+                        self.open_position_window_view(
+                            selected_window_id,
+                            target_desktop_id,
+                            &query,
+                            return_to_switcher,
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if action_id == "configure-gaps" {
+                        self.window_gaps_return_mode = Some(WindowGapsReturn::PositionWindowPicker);
+                        self.open_window_gaps_form(cx);
+                        return Ok(());
+                    }
+                    if let Some(desktop_id) = action_id.strip_prefix("switch-display:") {
+                        if let Some(state) = self.position_window_picker.as_mut() {
+                            state.target_desktop_id =
+                                sanitize_picker_target_desktop_id(Some(desktop_id), &state.desktops);
+                        }
+                        let query = self.input.read(cx).text().to_owned();
+                        self.rebuild_position_window_view(&query, false);
+                        return Ok(());
+                    }
+                    if let Some(window_id) = action_id.strip_prefix("switch-window:") {
+                        if let Some(state) = self.position_window_picker.as_mut() {
+                            state.selected_window_id = Some(window_id.to_owned());
+                            state.target_desktop_id = None;
+                        }
+                        let query = self.input.read(cx).text().to_owned();
+                        self.rebuild_position_window_view(&query, false);
+                        return Ok(());
+                    }
+                    let Some(item) = view["items"].as_array().and_then(|items| items.get(self.selected)) else {
+                        return Ok(());
+                    };
+                    let cell: window_workflows::GridCellSpec =
+                        serde_json::from_value(item["cell"].clone())
+                            .context("Grid slot definition missing")?;
+                    let label = item["slotLabel"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
+                    let window_id = item["windowId"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            self.position_window_picker
+                                .as_ref()
+                                .and_then(|state| state.selected_window_id.clone())
+                        });
+                    let target_desktop_id = self
+                        .position_window_picker
+                        .as_ref()
+                        .and_then(|state| state.target_desktop_id.clone());
+                    self.run_position_window_cell(window_id, cell, label, target_desktop_id, cx);
                     return Ok(());
                 }
                 if self.extension_control.is_none() && view["xcastWindowLayouts"] == true {
@@ -25349,6 +26334,18 @@ impl Launcher {
                 target: String::new(),
             },
         );
+        for (id, title, subtitle) in TILE_AND_POSITION_COMMAND_SPECS.iter().rev() {
+            self.entries.insert(
+                0,
+                Entry {
+                    id: (*id).into(),
+                    kind: EntryKind::Command,
+                    title: (*title).into(),
+                    subtitle: (*subtitle).into(),
+                    target: String::new(),
+                },
+            );
+        }
         for preset in window_workflows::WindowPreset::ALL.iter().rev() {
             self.entries.insert(
                 0,
@@ -26672,7 +27669,37 @@ impl Launcher {
             self.run_window_restore(cx);
             return Ok(());
         }
+        if entry.id == "xcast:win-restore-batch" {
+            self.run_window_restore_batch(cx);
+            return Ok(());
+        }
+        if let Some(layout) = quick_tile_app_layout_for_command(&entry.id) {
+            self.run_tile_app_windows(
+                None,
+                None,
+                window_workflows::TileScope::ActiveDisplay,
+                layout,
+                cx,
+            );
+            return Ok(());
+        }
+        if entry.id == "xcast:tile-app-windows" {
+            self.open_tile_app_windows_view(
+                None,
+                None,
+                window_workflows::TileScope::ActiveDisplay,
+                "",
+                false,
+                cx,
+            );
+            return Ok(());
+        }
+        if entry.id == "xcast:position-window" {
+            self.open_position_window_view(None, None, "", false, cx);
+            return Ok(());
+        }
         if entry.id == "xcast:win-gaps" {
+            self.window_gaps_return_mode = None;
             self.open_window_gaps_form(cx);
             return Ok(());
         }
@@ -30060,6 +31087,25 @@ impl Render for Launcher {
             }
             Some(buttons)
         });
+        let host_view_subtitle = match &self.mode {
+            Mode::ExtensionView { view, .. }
+                if self.extension_control.is_none()
+                    && (view["xcastTileAppWindows"] == true
+                        || view["xcastPositionWindow"] == true) =>
+            {
+                view["subtitle"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            }
+            _ => None,
+        };
+        let detail_divider_top = if host_view_subtitle.is_some() {
+            px(94.)
+        } else {
+            px(64.)
+        };
         div()
             .id("launcher")
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.handle_key(event, cx)))
@@ -30071,7 +31117,7 @@ impl Render for Launcher {
             .border_1().border_color(colors.border).rounded(px(14.)).overflow_hidden()
             .text_color(colors.text)
             .when(list_detail.is_some(), |root| root.child(
-                div().absolute().left(gpui::relative(0.38)).top(px(64.)).bottom(px(45.))
+                div().absolute().left(gpui::relative(0.38)).top(detail_divider_top).bottom(px(45.))
                     .w(px(1.)).bg(colors.divider)
             ))
             // Views without a visible input still need a focus target for action shortcuts.
@@ -30310,6 +31356,20 @@ impl Render for Launcher {
             .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true), |view| view.child(
                 div().px_4().pb_2().text_sm().text_color(colors.muted)
                     .child(crate::i18n::text("Signed catalog · Review trust before installing · No account needed"))
+            ))
+            .when_some(host_view_subtitle, |view, subtitle| view.child(
+                div()
+                    .px_4()
+                    .h(px(30.))
+                    .flex()
+                    .items_center()
+                    .border_b_1()
+                    .border_color(colors.subtle_divider)
+                    .text_size(px(12.))
+                    .text_color(colors.muted)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(subtitle)
             ))
             .child(
                 div()
@@ -31356,6 +32416,9 @@ fn main() -> Result<()> {
                                 &window_workflows::WindowGaps::path(),
                             )
                             .unwrap_or_default(),
+                            tile_app_picker: None,
+                            position_window_picker: None,
+                            window_gaps_return_mode: None,
                             notes_window: None,
                             notes_revision: Arc::clone(&notes_revision),
                             notes_seen_revision: 0,
@@ -31706,6 +32769,59 @@ fn main() -> Result<()> {
                             };
                             launcher.action_selection = 0;
                             launcher.results_scroll.scroll_to_item(launcher.selected);
+                        } else if view["xcastTileAppWindows"] == true && view["kind"] == "list" {
+                            if composing { return; }
+                            if let Some(state) = launcher.tile_app_picker.as_ref() {
+                                let undo_batches = launcher
+                                    .window_undo
+                                    .lock()
+                                    .map(|g| g.batch_count())
+                                    .unwrap_or(0);
+                                *view = p1_views::tile_app_windows_view(
+                                    &state.windows,
+                                    &state.desktops,
+                                    state.selected_app.as_ref(),
+                                    state.target_desktop_id.as_deref(),
+                                    state.scope,
+                                    launcher.window_gaps,
+                                    undo_batches,
+                                    &query,
+                                );
+                                launcher.selected = if user_edited {
+                                    0
+                                } else {
+                                    launcher.selected.min(
+                                        view["items"]
+                                            .as_array()
+                                            .map_or(0, |items| items.len().saturating_sub(1)),
+                                    )
+                                };
+                                launcher.action_selection = 0;
+                                launcher.results_scroll.scroll_to_item(launcher.selected);
+                            }
+                        } else if view["xcastPositionWindow"] == true && view["kind"] == "list" {
+                            if composing { return; }
+                            if let Some(state) = launcher.position_window_picker.as_ref() {
+                                *view = p1_views::position_window_view(
+                                    &state.windows,
+                                    &state.desktops,
+                                    state.selected_window_id.as_deref(),
+                                    state.target_desktop_id.as_deref(),
+                                    launcher.window_gaps,
+                                    &query,
+                                );
+                                launcher.selected = if user_edited {
+                                    0
+                                } else {
+                                    launcher.selected.min(
+                                        view["items"]
+                                            .as_array()
+                                            .map_or(0, |items| items.len().saturating_sub(1)),
+                                    )
+                                };
+                                launcher.action_selection = 0;
+                                launcher.results_scroll.scroll_to_item(launcher.selected);
+                            }
                         } else if view["xcastStore"] == true || view["xcastCommunityStore"] == true {
                             if composing { return; }
                             let query_changed = view["xcastFilterQuery"].as_str() != Some(query.as_str());

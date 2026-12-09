@@ -11,6 +11,13 @@ use crate::{
     processes::ProcessRecord,
     screenshots::ScreenshotEntry,
     shortcuts::ShortcutEntry,
+    window_workflows::{
+        auto_grid_dimensions, compute_grid_cell_spec_rect, compute_grid_cell_target,
+        grid_position_slots_for_layout, is_xcast_self_window, list_tileable_app_groups,
+        parse_grid_position, plan_app_window_tiling, resolve_active_non_xcast_window,
+        resolve_desktop_index, usable_active_desktops, AppMatch, AppTileLayout, DesktopInfo,
+        GridCellSpec, GridPositionSlot, TileScope, WindowGaps, WindowInfo,
+    },
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -1933,6 +1940,908 @@ pub fn browser_tabs_view(tabs: &[BrowserTab]) -> Value {
     })
 }
 
+const POSITION_GRID_LAYOUTS: &[AppTileLayout] = &[
+    AppTileLayout::HalvesHorizontal,
+    AppTileLayout::HalvesVertical,
+    AppTileLayout::Quarters,
+    AppTileLayout::ThirdsHorizontal,
+    AppTileLayout::ThirdsVertical,
+    AppTileLayout::FourthsHorizontal,
+    AppTileLayout::FifthsHorizontal,
+    AppTileLayout::Sixths,
+    AppTileLayout::SixthsVertical,
+    AppTileLayout::Eighths,
+    AppTileLayout::EighthsVertical,
+    AppTileLayout::Ninths,
+    AppTileLayout::Tenths,
+    AppTileLayout::TenthsVertical,
+    AppTileLayout::Twelfths,
+    AppTileLayout::TwelfthsVertical,
+];
+
+fn normalize_filter_text(raw: &str) -> String {
+    raw.trim().to_lowercase().replace('×', "x")
+}
+
+fn tokens_match_haystack(query: &str, haystack: &str) -> bool {
+    let norm_query = normalize_filter_text(query);
+    if norm_query.is_empty() {
+        return true;
+    }
+    let norm_haystack = normalize_filter_text(haystack);
+    norm_query
+        .split_whitespace()
+        .all(|token| norm_haystack.contains(token))
+}
+
+fn format_display_name(index: usize) -> String {
+    format!("{} {}", i18n::text("Display"), index + 1)
+}
+
+fn format_display_resolution(desktop: &DesktopInfo) -> String {
+    format!(
+        "{}×{}",
+        desktop.frame.width.round() as i64,
+        desktop.frame.height.round() as i64
+    )
+}
+
+fn resolve_picker_desktop<'a>(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    active_desktops: &'a [DesktopInfo],
+    target_desktop_id: Option<&str>,
+    preferred_window: Option<&WindowInfo>,
+) -> Option<(usize, &'a DesktopInfo)> {
+    if active_desktops.is_empty() {
+        return None;
+    }
+    if let Some(tid) = target_desktop_id.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some((idx, desktop)) = active_desktops
+            .iter()
+            .enumerate()
+            .find(|(_, d)| d.id == tid)
+        {
+            return Some((idx, desktop));
+        }
+    }
+    if let Some(win) = preferred_window {
+        let idx = resolve_desktop_index(win, active_desktops);
+        return Some((idx, &active_desktops[idx]));
+    }
+    if let Some(win) = resolve_active_non_xcast_window(windows, desktops) {
+        let idx = resolve_desktop_index(win, active_desktops);
+        return Some((idx, &active_desktops[idx]));
+    }
+    Some((0, &active_desktops[0]))
+}
+
+fn render_grid_ascii_preview(cell: GridCellSpec) -> String {
+    let mut lines = Vec::with_capacity(usize::from(cell.rows));
+    for r in 0..cell.rows {
+        let mut row_cells = Vec::with_capacity(usize::from(cell.cols));
+        for c in 0..cell.cols {
+            let active = c >= cell.col
+                && c < cell.col.saturating_add(cell.col_span)
+                && r >= cell.row
+                && r < cell.row.saturating_add(cell.row_span);
+            row_cells.push(if active { "[■]" } else { "[·]" });
+        }
+        lines.push(row_cells.join(" "));
+    }
+    format!("```text\n{}\n```", lines.join("\n"))
+}
+
+fn layout_badge_label(layout: AppTileLayout, window_count: usize) -> String {
+    match layout {
+        AppTileLayout::AutoGrid => {
+            if window_count == 0 {
+                i18n::text("Auto")
+            } else {
+                let (c, r) = auto_grid_dimensions(window_count);
+                format!("{c}×{r}")
+            }
+        }
+        AppTileLayout::MasterStackHalf => "1/2".to_owned(),
+        AppTileLayout::MasterStackTwoThirds => "2/3".to_owned(),
+        AppTileLayout::Cascade => i18n::text("Cascade"),
+        _ => layout
+            .grid_dimensions()
+            .map(|(c, r)| format!("{c}×{r}"))
+            .unwrap_or_else(|| layout.id()),
+    }
+}
+
+pub fn window_switcher_view(windows: &[WindowInfo], desktops: &[DesktopInfo]) -> Value {
+    let active_desktops = usable_active_desktops(desktops);
+    let items = windows
+        .iter()
+        .map(|window| {
+            let title = if window.title.trim().is_empty() {
+                window.app_name.clone()
+            } else {
+                window.title.clone()
+            };
+            let display_idx = active_desktops
+                .iter()
+                .position(|d| !window.desktop_id.is_empty() && d.id == window.desktop_id)
+                .unwrap_or_else(|| {
+                    if active_desktops.is_empty() {
+                        0
+                    } else {
+                        resolve_desktop_index(window, &active_desktops)
+                    }
+                });
+            let bounds_label = match window.bounds {
+                Some(rect) => format!(
+                    "{}×{}",
+                    rect.width.round() as i64,
+                    rect.height.round() as i64
+                ),
+                None => i18n::text("Fullscreen"),
+            };
+            let display_text = format!("{} · {bounds_label}", format_display_name(display_idx));
+            let subtitle = if window.app_name.trim().is_empty() {
+                display_text
+            } else {
+                format!("{} · {display_text}", window.app_name)
+            };
+
+            let app_label = if !window.app_name.trim().is_empty() {
+                window.app_name.trim()
+            } else {
+                window.bundle_id.trim()
+            };
+
+            let mut actions = vec![
+                json!({"id": "focus", "title": i18n::text("Switch to Window")}),
+                json!({"id": "position-grid", "title": i18n::text("Position on Grid…")}),
+            ];
+            if !is_xcast_self_window(window) && !app_label.is_empty() {
+                let tile_title = format!(
+                    "{} \"{app_label}\" {}",
+                    i18n::text("Tile All"),
+                    i18n::text("Windows…")
+                );
+                actions.push(json!({"id": "tile-app", "title": tile_title}));
+            }
+            actions.extend([
+                json!({"id": "tile:xcast:win-left-half", "title": i18n::text("Window: Left Half")}),
+                json!({"id": "tile:xcast:win-right-half", "title": i18n::text("Window: Right Half")}),
+                json!({"id": "tile:xcast:win-maximize", "title": i18n::text("Window: Maximize")}),
+                json!({"id": "tile:xcast:win-center", "title": i18n::text("Window: Center")}),
+                json!({"id": "tile:xcast:win-next-display", "title": i18n::text("Window: Next Display")}),
+                json!({"id": "refresh", "title": i18n::text("Refresh Window List")}),
+            ]);
+
+            let mut row = json!({
+                "id": window.id,
+                "windowId": window.id,
+                "appName": window.app_name,
+                "bundleId": window.bundle_id,
+                "desktopId": window.desktop_id,
+                "title": title,
+                "subtitle": subtitle,
+                "keywords": [window.app_name, window.bundle_id, window.title],
+                "actions": actions,
+            });
+            if !window.app_path.trim().is_empty() {
+                row["icon_file_path"] = json!(window.app_path);
+                row["icon_fallback"] = json!("app-window-16");
+                row["icon_mask"] = json!("roundedRectangle");
+            } else if let Some(icon) = crate::resolve_quicklink_icon(Some("app-window-16")) {
+                row["icon_path"] = json!(icon);
+            }
+            row
+        })
+        .collect::<Vec<_>>();
+
+    json!({
+        "kind": "list",
+        "xcastWindowSwitcher": true,
+        "items": items,
+        "empty": i18n::text("No open windows found"),
+        "actions": [{"id": "refresh", "title": i18n::text("Refresh Window List")}],
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn tile_app_windows_view(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    selected_app: Option<&AppMatch>,
+    target_desktop_id: Option<&str>,
+    scope: TileScope,
+    gaps: WindowGaps,
+    undo_batch_count: usize,
+    query: &str,
+) -> Value {
+    let active_desktops = usable_active_desktops(desktops);
+
+    let preferred_window = match selected_app {
+        Some(app) if !matches!(app, AppMatch::ActiveApp) => windows
+            .iter()
+            .find(|w| !is_xcast_self_window(w) && app.matches(w) && w.active)
+            .or_else(|| {
+                windows
+                    .iter()
+                    .find(|w| !is_xcast_self_window(w) && app.matches(w) && !w.fullscreen && w.positionable)
+            })
+            .or_else(|| windows.iter().find(|w| !is_xcast_self_window(w) && app.matches(w))),
+        _ => resolve_active_non_xcast_window(windows, desktops),
+    };
+
+    let resolved_desktop = resolve_picker_desktop(
+        windows,
+        desktops,
+        &active_desktops,
+        target_desktop_id,
+        preferred_window,
+    );
+    let resolved_desktop_id = resolved_desktop.map(|(_, d)| d.id.as_str());
+    let display_label = resolved_desktop
+        .map(|(idx, _)| format_display_name(idx))
+        .unwrap_or_else(|| i18n::text("Display"));
+    let display_detail = resolved_desktop
+        .map(|(idx, d)| format!("{} ({})", format_display_name(idx), format_display_resolution(d)))
+        .unwrap_or_else(|| display_label.clone());
+
+    let groups = list_tileable_app_groups(windows, desktops, resolved_desktop_id);
+
+    let effective_match = match selected_app {
+        Some(app) if !matches!(app, AppMatch::ActiveApp) => Some(app.clone()),
+        _ => preferred_window
+            .map(AppMatch::from_window)
+            .or_else(|| groups.first().map(AppMatch::from_group)),
+    };
+
+    let matched_group = effective_match.as_ref().and_then(|app| {
+        groups.iter().find(|group| {
+            let probe = WindowInfo {
+                id: String::new(),
+                active: false,
+                title: String::new(),
+                app_name: group.app_name.clone(),
+                app_path: String::new(),
+                bundle_id: group.bundle_id.clone(),
+                desktop_id: String::new(),
+                fullscreen: false,
+                positionable: true,
+                resizable: true,
+                fullscreen_settable: false,
+                bounds: None,
+            };
+            app.matches(&probe)
+        })
+    });
+
+    let (target_app_name, target_bundle_id, on_display_count, total_count) =
+        if let Some(group) = matched_group {
+            (
+                group.display_name.clone(),
+                group.bundle_id.clone(),
+                group.on_target_display_count,
+                group.total_window_count,
+            )
+        } else if let Some(win) = preferred_window {
+            let name = if !win.app_name.trim().is_empty() {
+                win.app_name.trim().to_owned()
+            } else {
+                win.bundle_id.trim().to_owned()
+            };
+            (name, win.bundle_id.clone(), 0, 0)
+        } else {
+            (String::new(), String::new(), 0, 0)
+        };
+
+    let scope_label = match scope {
+        TileScope::ActiveDisplay => i18n::text("Active Display"),
+        TileScope::AllDisplays => i18n::text("All Displays"),
+    };
+
+    let subtitle = if target_app_name.is_empty() {
+        format!(
+            "{} · {display_label} · {scope_label}",
+            i18n::text("No active application")
+        )
+    } else {
+        format!(
+            "{target_app_name} · {on_display_count}/{total_count} {} · {display_label} · {scope_label}",
+            i18n::text("windows")
+        )
+    };
+
+    let toggle_scope_title = match scope {
+        TileScope::ActiveDisplay => i18n::text("Toggle Scope: Gather All Displays"),
+        TileScope::AllDisplays => i18n::text("Toggle Scope: Active Display"),
+    };
+
+    let mut secondary_actions = vec![json!({
+        "id": "toggle-scope",
+        "title": toggle_scope_title,
+    })];
+    if undo_batch_count > 0 {
+        secondary_actions.push(json!({
+            "id": "restore-batch",
+            "title": i18n::text("Restore Last Tiled Windows"),
+        }));
+    }
+    secondary_actions.push(json!({
+        "id": "configure-gaps",
+        "title": i18n::text("Configure Window Gaps"),
+    }));
+    secondary_actions.push(json!({
+        "id": "refresh",
+        "title": i18n::text("Refresh Windows"),
+    }));
+
+    let switch_app_section = i18n::text("Switch Application");
+    for (idx, group) in groups.iter().enumerate() {
+        let is_selected = (!target_bundle_id.is_empty()
+            && group.bundle_id.eq_ignore_ascii_case(&target_bundle_id))
+            || (target_bundle_id.is_empty()
+                && !target_app_name.is_empty()
+                && group.display_name.eq_ignore_ascii_case(&target_app_name));
+        let mark = if is_selected { " ✓" } else { "" };
+        secondary_actions.push(json!({
+            "id": format!("switch-app:{idx}"),
+            "title": format!(
+                "{} ({}/{}){mark}",
+                group.display_name,
+                group.on_target_display_count,
+                group.total_window_count
+            ),
+            "section_title": switch_app_section,
+            "appBundleId": group.bundle_id,
+            "appName": group.app_name,
+        }));
+    }
+
+    if active_desktops.len() > 1 {
+        let switch_display_section = i18n::text("Switch Target Display");
+        for (idx, desktop) in active_desktops.iter().enumerate() {
+            let is_selected = resolved_desktop_id == Some(desktop.id.as_str());
+            let mark = if is_selected { " ✓" } else { "" };
+            secondary_actions.push(json!({
+                "id": format!("switch-display:{}", desktop.id),
+                "title": format!(
+                    "{} ({}){mark}",
+                    format_display_name(idx),
+                    format_display_resolution(desktop)
+                ),
+                "section_title": switch_display_section,
+            }));
+        }
+    }
+
+    let trimmed_query = query.trim();
+    let parsed_query_layout = if trimmed_query.is_empty() {
+        None
+    } else {
+        AppTileLayout::parse(trimmed_query)
+    };
+
+    let mut layouts_to_show: Vec<(AppTileLayout, bool)> = Vec::new();
+    if let Some(parsed) = parsed_query_layout {
+        let is_custom = matches!(parsed, AppTileLayout::CustomGrid { .. });
+        layouts_to_show.push((parsed, is_custom));
+    }
+
+    for &layout in AppTileLayout::BUILTIN_ALL {
+        if parsed_query_layout == Some(layout) {
+            continue;
+        }
+        if trimmed_query.is_empty() {
+            layouts_to_show.push((layout, false));
+            continue;
+        }
+        let haystack = format!(
+            "{} {} {} {}",
+            layout.title(),
+            layout.subtitle(),
+            layout.id(),
+            layout.keywords().join(" ")
+        );
+        if tokens_match_haystack(trimmed_query, &haystack) {
+            layouts_to_show.push((layout, false));
+        }
+    }
+
+    let grid_2x2_icon = crate::resolve_quicklink_icon(Some("app-window-grid-2x2-16"));
+    let grid_3x3_icon = crate::resolve_quicklink_icon(Some("app-window-grid-3x3-16"));
+    let gaps_text = format!("{}px / {}px", gaps.outer, gaps.inner);
+
+    let items: Vec<Value> = layouts_to_show
+        .into_iter()
+        .map(|(layout, is_custom)| {
+            let plan_result = effective_match.as_ref().map(|app| {
+                plan_app_window_tiling(
+                    windows,
+                    desktops,
+                    app,
+                    resolved_desktop_id,
+                    scope,
+                    layout,
+                    gaps,
+                )
+            });
+
+            let (detail_md, mut metadata, badge_count) = match plan_result {
+                Some(Ok(plan)) => {
+                    let mut md = format!("### {}\n\n{}\n", layout.title(), layout.subtitle());
+                    if layout == AppTileLayout::AutoGrid {
+                        let (cols, rows) = auto_grid_dimensions(plan.assignments.len());
+                        md.push_str(&format!(
+                            "\n{} {cols}×{rows}\n",
+                            i18n::text("Selected Grid:")
+                        ));
+                    }
+                    md.push_str(&format!("\n#### {}\n", i18n::text("Planned Slot Assignments")));
+                    for assignment in &plan.assignments {
+                        let win_title = if assignment.window_title.trim().is_empty() {
+                            plan.app_name.as_str()
+                        } else {
+                            assignment.window_title.as_str()
+                        };
+                        let wrap_tag = if assignment.wrapped {
+                            format!(" [{}]", i18n::text("Wrapped"))
+                        } else {
+                            String::new()
+                        };
+                        let gather_tag = if assignment.desktop_id.is_some() {
+                            format!(" [{}]", i18n::text("Gather"))
+                        } else {
+                            String::new()
+                        };
+                        md.push_str(&format!(
+                            "- **{} {}**: {} ({}){wrap_tag}{gather_tag}\n",
+                            i18n::text("Slot"),
+                            assignment.slot_index + 1,
+                            win_title,
+                            assignment.slot_label
+                        ));
+                    }
+                    let mut warning_parts = Vec::new();
+                    if plan.wrapped_count > 0 {
+                        warning_parts.push(format!(
+                            "{}: {}",
+                            i18n::text("Wrapped"),
+                            plan.wrapped_count
+                        ));
+                    }
+                    if plan.skipped_fullscreen > 0 {
+                        warning_parts.push(format!(
+                            "{}: {}",
+                            i18n::text("Fullscreen Skipped"),
+                            plan.skipped_fullscreen
+                        ));
+                    }
+                    if plan.skipped_unpositionable > 0 {
+                        warning_parts.push(format!(
+                            "{}: {}",
+                            i18n::text("Unpositionable Skipped"),
+                            plan.skipped_unpositionable
+                        ));
+                    }
+                    if !warning_parts.is_empty() {
+                        md.push_str(&format!("\n> {}\n", warning_parts.join(" · ")));
+                    }
+
+                    let mut meta = vec![
+                        json!({"title": i18n::text("Application"), "text": plan.app_name}),
+                        json!({"title": i18n::text("Windows"), "text": format!("{}", plan.assignments.len())}),
+                        json!({"title": i18n::text("Display"), "text": display_detail}),
+                        json!({"title": i18n::text("Scope"), "text": scope_label}),
+                        json!({"title": i18n::text("Gaps"), "text": gaps_text}),
+                    ];
+                    if plan.wrapped_count > 0 {
+                        meta.push(json!({
+                            "title": i18n::text("Wrapped"),
+                            "text": format!("{}", plan.wrapped_count),
+                        }));
+                    }
+                    if plan.skipped_fullscreen > 0 {
+                        meta.push(json!({
+                            "title": i18n::text("Fullscreen Skipped"),
+                            "text": format!("{}", plan.skipped_fullscreen),
+                        }));
+                    }
+                    if plan.skipped_unpositionable > 0 {
+                        meta.push(json!({
+                            "title": i18n::text("Unpositionable Skipped"),
+                            "text": format!("{}", plan.skipped_unpositionable),
+                        }));
+                    }
+                    (md, meta, plan.assignments.len())
+                }
+                Some(Err(err)) => {
+                    let md = format!("### {}\n\n{}\n\n> {}", layout.title(), layout.subtitle(), err);
+                    let meta = vec![
+                        json!({"title": i18n::text("Application"), "text": if target_app_name.is_empty() { i18n::text("None") } else { target_app_name.clone() }}),
+                        json!({"title": i18n::text("Display"), "text": display_detail}),
+                        json!({"title": i18n::text("Scope"), "text": scope_label}),
+                        json!({"title": i18n::text("Gaps"), "text": gaps_text}),
+                    ];
+                    (md, meta, 0)
+                }
+                None => {
+                    let md = format!(
+                        "### {}\n\n{}\n\n> {}",
+                        layout.title(),
+                        layout.subtitle(),
+                        i18n::text("No tileable application windows available")
+                    );
+                    let meta = vec![
+                        json!({"title": i18n::text("Display"), "text": display_detail}),
+                        json!({"title": i18n::text("Scope"), "text": scope_label}),
+                        json!({"title": i18n::text("Gaps"), "text": gaps_text}),
+                    ];
+                    (md, meta, 0)
+                }
+            };
+
+            if is_custom {
+                metadata.push(json!({
+                    "title": i18n::text("Type"),
+                    "text": i18n::text("Custom Grid"),
+                }));
+            }
+
+            let mut actions = vec![json!({
+                "id": "apply",
+                "title": i18n::text("Apply Layout"),
+            })];
+            actions.extend(secondary_actions.iter().cloned());
+
+            let icon_path = match layout.grid_dimensions() {
+                Some((cols, rows)) if cols >= 3 || rows >= 3 => grid_3x3_icon.as_deref(),
+                _ => grid_2x2_icon.as_deref(),
+            };
+
+            let mut item = json!({
+                "id": layout.id(),
+                "layoutId": layout.id(),
+                "layout": layout,
+                "isCustomGrid": is_custom,
+                "title": layout.title(),
+                "subtitle": layout.subtitle(),
+                "accessories": [{"text": layout_badge_label(layout, badge_count)}],
+                "keywords": layout.keywords(),
+                "actions": actions,
+                "detail": {
+                    "markdown": detail_md,
+                    "metadata": metadata,
+                },
+            });
+            if let Some(path) = icon_path {
+                item["icon_path"] = json!(path);
+            }
+            item
+        })
+        .collect();
+
+    json!({
+        "kind": "list",
+        "xcastTileAppWindows": true,
+        "isShowingDetail": true,
+        "subtitle": subtitle,
+        "scope": scope.id(),
+        "targetDesktopId": resolved_desktop_id,
+        "targetAppName": target_app_name,
+        "targetAppBundleId": target_bundle_id,
+        "undoBatchCount": undo_batch_count,
+        "items": items,
+        "empty": i18n::text("No matching tiling layouts. Type a grid such as 4x2, 5x2, or 3x4."),
+        "actions": secondary_actions,
+    })
+}
+
+pub fn position_window_view(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    selected_window_id: Option<&str>,
+    target_desktop_id: Option<&str>,
+    gaps: WindowGaps,
+    query: &str,
+) -> Value {
+    let active_desktops = usable_active_desktops(desktops);
+
+    let target_window = selected_window_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .and_then(|id| windows.iter().find(|w| w.id == id))
+        .or_else(|| resolve_active_non_xcast_window(windows, desktops));
+
+    let resolved_desktop = resolve_picker_desktop(
+        windows,
+        desktops,
+        &active_desktops,
+        target_desktop_id,
+        target_window,
+    );
+    let resolved_desktop_id = resolved_desktop.map(|(_, d)| d.id.as_str());
+    let display_label = resolved_desktop
+        .map(|(idx, _)| format_display_name(idx))
+        .unwrap_or_else(|| i18n::text("Display"));
+    let display_detail = resolved_desktop
+        .map(|(idx, d)| format!("{} ({})", format_display_name(idx), format_display_resolution(d)))
+        .unwrap_or_else(|| display_label.clone());
+
+    let target_window_label = match target_window {
+        Some(win) => {
+            let app = if !win.app_name.trim().is_empty() {
+                win.app_name.trim()
+            } else {
+                win.bundle_id.trim()
+            };
+            let title = if win.title.trim().is_empty() {
+                i18n::text("Untitled Window")
+            } else {
+                win.title.trim().to_owned()
+            };
+            if app.is_empty() {
+                title
+            } else {
+                format!("{app} — {title}")
+            }
+        }
+        None => i18n::text("No active window"),
+    };
+
+    let subtitle = format!("{target_window_label} · {display_label}");
+
+    let mut secondary_actions = vec![
+        json!({"id": "configure-gaps", "title": i18n::text("Configure Window Gaps")}),
+        json!({"id": "refresh", "title": i18n::text("Refresh Windows")}),
+    ];
+
+    if active_desktops.len() > 1 {
+        let switch_display_section = i18n::text("Switch Target Display");
+        for (idx, desktop) in active_desktops.iter().enumerate() {
+            let is_selected = resolved_desktop_id == Some(desktop.id.as_str());
+            let mark = if is_selected { " ✓" } else { "" };
+            secondary_actions.push(json!({
+                "id": format!("switch-display:{}", desktop.id),
+                "title": format!(
+                    "{} ({}){mark}",
+                    format_display_name(idx),
+                    format_display_resolution(desktop)
+                ),
+                "section_title": switch_display_section,
+            }));
+        }
+    }
+
+    let non_xcast_windows: Vec<&WindowInfo> = windows
+        .iter()
+        .filter(|w| !is_xcast_self_window(w) && !w.fullscreen && w.positionable)
+        .collect();
+    if non_xcast_windows.len() > 1 {
+        let switch_window_section = i18n::text("Switch Target Window");
+        for win in non_xcast_windows.iter().take(12) {
+            let is_selected = target_window.is_some_and(|tw| tw.id == win.id);
+            let mark = if is_selected { " ✓" } else { "" };
+            let app = if !win.app_name.trim().is_empty() {
+                win.app_name.trim()
+            } else {
+                win.bundle_id.trim()
+            };
+            let title = if win.title.trim().is_empty() {
+                app.to_owned()
+            } else if app.is_empty() {
+                win.title.trim().to_owned()
+            } else {
+                format!("{app} — {}", win.title.trim())
+            };
+            secondary_actions.push(json!({
+                "id": format!("switch-window:{}", win.id),
+                "title": format!("{title}{mark}"),
+                "section_title": switch_window_section,
+            }));
+        }
+    }
+
+    let trimmed_query = query.trim();
+    let parsed_exact = if trimmed_query.is_empty() {
+        None
+    } else {
+        parse_grid_position(trimmed_query)
+    };
+    let parsed_custom_layout = if trimmed_query.is_empty() || parsed_exact.is_some() {
+        None
+    } else {
+        AppTileLayout::parse(trimmed_query)
+            .filter(|layout| matches!(layout, AppTileLayout::CustomGrid { .. }))
+    };
+
+    let grid_2x2_icon = crate::resolve_quicklink_icon(Some("app-window-grid-2x2-16"));
+    let grid_3x3_icon = crate::resolve_quicklink_icon(Some("app-window-grid-3x3-16"));
+    let gaps_text = format!("{}px / {}px", gaps.outer, gaps.inner);
+    let target_window_id = target_window.map(|w| w.id.as_str());
+
+    let build_slot_item = |section_idx: usize,
+                           section_title: String,
+                           slot: &GridPositionSlot,
+                           exact_match: bool|
+     -> Value {
+        let computed_rect = if let Some(win) = target_window {
+            compute_grid_cell_target(win, desktops, gaps, slot.cell, resolved_desktop_id)
+                .map(|target| target.rect)
+                .or_else(|_| {
+                    resolved_desktop
+                        .map(|(_, d)| compute_grid_cell_spec_rect(d.frame, gaps, slot.cell))
+                        .unwrap_or_else(|| anyhow::bail!("No active desktop display available"))
+                })
+        } else {
+            resolved_desktop
+                .map(|(_, d)| compute_grid_cell_spec_rect(d.frame, gaps, slot.cell))
+                .unwrap_or_else(|| anyhow::bail!("No active desktop display available"))
+        };
+
+        let bounds_summary = match &computed_rect {
+            Ok(rect) => format!(
+                "{}, {} · {}×{}",
+                rect.x.round() as i64,
+                rect.y.round() as i64,
+                rect.width.round() as i64,
+                rect.height.round() as i64
+            ),
+            Err(err) => err.to_string(),
+        };
+        let row_subtitle = match &computed_rect {
+            Ok(rect) => format!(
+                "{} · {}×{}",
+                slot.layout.title(),
+                rect.width.round() as i64,
+                rect.height.round() as i64
+            ),
+            Err(_) => slot.layout.title(),
+        };
+
+        let grid_preview = render_grid_ascii_preview(slot.cell);
+        let detail_md = format!(
+            "### {}\n\n{}\n\n{grid_preview}\n\n- **{}:** {target_window_label}\n- **{}:** {bounds_summary}",
+            slot.label,
+            slot.layout.title(),
+            i18n::text("Target Window"),
+            i18n::text("Target Bounds")
+        );
+
+        let metadata = vec![
+            json!({"title": i18n::text("Window"), "text": target_window_label}),
+            json!({"title": i18n::text("Grid"), "text": format!("{}×{}", slot.cell.cols, slot.cell.rows)}),
+            json!({"title": i18n::text("Position"), "text": format!("R{}/{} · C{}/{}", slot.cell.row + 1, slot.cell.rows, slot.cell.col + 1, slot.cell.cols)}),
+            json!({"title": i18n::text("Display"), "text": display_detail}),
+            json!({"title": i18n::text("Bounds"), "text": bounds_summary}),
+            json!({"title": i18n::text("Gaps"), "text": gaps_text}),
+        ];
+
+        let mut actions = vec![json!({
+            "id": "apply-cell",
+            "title": i18n::text("Position Window"),
+        })];
+        actions.extend(secondary_actions.iter().cloned());
+
+        let icon_path = if slot.cell.cols >= 3 || slot.cell.rows >= 3 {
+            grid_3x3_icon.as_deref()
+        } else {
+            grid_2x2_icon.as_deref()
+        };
+
+        let mut item = json!({
+            "id": slot.id,
+            "section": section_idx,
+            "sectionTitle": section_title,
+            "title": slot.label,
+            "subtitle": row_subtitle,
+            "exactMatch": exact_match,
+            "slotLabel": slot.label,
+            "cell": slot.cell,
+            "windowId": target_window_id,
+            "targetDesktopId": resolved_desktop_id,
+            "accessories": [{"text": slot.short_label}],
+            "keywords": slot.keywords,
+            "actions": actions,
+            "detail": {
+                "markdown": detail_md,
+                "metadata": metadata,
+            },
+        });
+        if let Some(path) = icon_path {
+            item["icon_path"] = json!(path);
+        }
+        item
+    };
+
+    let mut items = Vec::new();
+    let mut section_idx = 0usize;
+
+    if let Some((parsed_layout, parsed_cell, parsed_label)) = &parsed_exact {
+        let slot = GridPositionSlot {
+            id: format!(
+                "grid:exact:{}x{}:{},{}",
+                parsed_cell.cols, parsed_cell.rows, parsed_cell.row, parsed_cell.col
+            ),
+            layout: *parsed_layout,
+            cell: *parsed_cell,
+            index: parsed_cell.slot_index(),
+            label: parsed_label.clone(),
+            short_label: format!("R{}C{}", parsed_cell.row + 1, parsed_cell.col + 1),
+            keywords: vec![trimmed_query.to_owned()],
+        };
+        items.push(build_slot_item(
+            section_idx,
+            i18n::text("Exact Match"),
+            &slot,
+            true,
+        ));
+        section_idx += 1;
+    }
+
+    if let Some(custom_layout) = parsed_custom_layout {
+        let custom_slots = grid_position_slots_for_layout(custom_layout);
+        if !custom_slots.is_empty() {
+            let title = custom_layout.title();
+            for slot in &custom_slots {
+                items.push(build_slot_item(section_idx, title.clone(), slot, false));
+            }
+            section_idx += 1;
+        }
+    }
+
+    for &layout in POSITION_GRID_LAYOUTS {
+        let layout_title = layout.title();
+        let slots = grid_position_slots_for_layout(layout);
+        let mut added_in_section = false;
+        for slot in &slots {
+            if let Some((exact_layout, exact_cell, _)) = &parsed_exact {
+                if *exact_layout == layout && *exact_cell == slot.cell {
+                    continue;
+                }
+            }
+            if !trimmed_query.is_empty() {
+                let haystack = format!(
+                    "{} {} {} {} {}x{} {},{} #{}",
+                    layout_title,
+                    slot.label,
+                    slot.short_label,
+                    slot.keywords.join(" "),
+                    slot.cell.cols,
+                    slot.cell.rows,
+                    slot.cell.row + 1,
+                    slot.cell.col + 1,
+                    slot.index + 1,
+                );
+                if !tokens_match_haystack(trimmed_query, &haystack) {
+                    continue;
+                }
+            }
+            items.push(build_slot_item(
+                section_idx,
+                layout_title.clone(),
+                slot,
+                false,
+            ));
+            added_in_section = true;
+        }
+        if added_in_section {
+            section_idx += 1;
+        }
+    }
+
+    json!({
+        "kind": "list",
+        "xcastPositionWindow": true,
+        "isShowingDetail": true,
+        "subtitle": subtitle,
+        "targetWindowId": target_window_id,
+        "targetDesktopId": resolved_desktop_id,
+        "items": items,
+        "empty": i18n::text("No matching grid slots. Try queries like quarters 1, eighths 3, tenths 10, or 4x2 2,3."),
+        "actions": secondary_actions,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2474,5 +3383,273 @@ mod tests {
         assert_eq!(idle["xcastDictationStreaming"], false);
         let idle_actions = idle["actions"].as_array().unwrap();
         assert!(idle_actions.iter().all(|a| a.get("shortcut").is_none()));
+    }
+
+    fn sample_desktop(id: &str, x: f64, width: f64, height: f64) -> DesktopInfo {
+        DesktopInfo {
+            id: id.to_owned(),
+            screen_id: id.to_owned(),
+            active: true,
+            desktop_type: "user".to_owned(),
+            frame: xcast_core::window_layouts::WindowRect {
+                x,
+                y: 25.0,
+                width,
+                height,
+            },
+        }
+    }
+
+    fn sample_window(
+        id: &str,
+        app: &str,
+        bundle: &str,
+        title: &str,
+        desktop_id: &str,
+        active: bool,
+        fullscreen: bool,
+    ) -> WindowInfo {
+        WindowInfo {
+            id: id.to_owned(),
+            active,
+            title: title.to_owned(),
+            app_name: app.to_owned(),
+            app_path: format!("/Applications/{app}.app"),
+            bundle_id: bundle.to_owned(),
+            desktop_id: desktop_id.to_owned(),
+            fullscreen,
+            positionable: true,
+            resizable: true,
+            fullscreen_settable: true,
+            bounds: (!fullscreen).then_some(xcast_core::window_layouts::WindowRect {
+                x: 100.0,
+                y: 100.0,
+                width: 800.0,
+                height: 600.0,
+            }),
+        }
+    }
+
+    #[test]
+    fn tile_app_windows_view_lists_builtin_layouts_prepends_custom_grid_and_previews_slots() {
+        let desktops = vec![
+            sample_desktop("space:1", 0.0, 1440.0, 875.0),
+            sample_desktop("space:2", 1440.0, 1920.0, 1055.0),
+        ];
+        let windows = vec![
+            sample_window("1:1", "XCast", "dev.xcast.desktop", "XCast", "space:1", true, false),
+            sample_window("2:1", "Safari", "com.apple.Safari", "Docs", "space:1", false, false),
+            sample_window("2:2", "Safari", "com.apple.Safari", "API", "space:1", false, false),
+            sample_window("2:3", "Safari", "com.apple.Safari", "Video", "space:1", false, true),
+            sample_window("2:4", "Safari", "com.apple.Safari", "Mail", "space:2", false, false),
+            sample_window("3:1", "Terminal", "com.apple.Terminal", "zsh", "space:1", false, false),
+        ];
+
+        let view = tile_app_windows_view(
+            &windows,
+            &desktops,
+            None,
+            None,
+            TileScope::ActiveDisplay,
+            WindowGaps { outer: 8, inner: 4 },
+            1,
+            "",
+        );
+        assert_eq!(view["kind"], "list");
+        assert_eq!(view["xcastTileAppWindows"], true);
+        assert_eq!(view["isShowingDetail"], true);
+        let subtitle = view["subtitle"].as_str().unwrap();
+        assert!(subtitle.contains("Safari"));
+        assert!(subtitle.contains("2/3"));
+        assert!(subtitle.contains("Display 1"));
+        assert!(subtitle.contains("Active Display"));
+
+        let items = view["items"].as_array().unwrap();
+        assert_eq!(items.len(), AppTileLayout::BUILTIN_ALL.len());
+        let first_detail = items[0]["detail"]["markdown"].as_str().unwrap();
+        assert!(first_detail.contains("Slot 1"));
+        assert!(first_detail.contains("Docs"));
+        assert!(first_detail.contains("Slot 2"));
+        assert!(first_detail.contains("API"));
+        assert!(first_detail.contains("Fullscreen Skipped: 1"));
+
+        let first_actions: Vec<&str> = items[0]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert_eq!(first_actions[0], "apply");
+        assert!(first_actions.contains(&"toggle-scope"));
+        assert!(first_actions.contains(&"restore-batch"));
+        assert!(first_actions.contains(&"configure-gaps"));
+        assert!(first_actions.iter().any(|id| id.starts_with("switch-app:")));
+        assert!(first_actions.contains(&"switch-display:space:2"));
+
+        // When undo_batch_count == 0, Restore Last Tiled Windows is hidden
+        let no_undo = tile_app_windows_view(
+            &windows,
+            &desktops,
+            None,
+            None,
+            TileScope::AllDisplays,
+            WindowGaps::default(),
+            0,
+            "6x2",
+        );
+        assert!(no_undo["subtitle"].as_str().unwrap().contains("All Displays"));
+        let custom_items = no_undo["items"].as_array().unwrap();
+        assert_eq!(custom_items[0]["id"], "custom-6x2");
+        assert_eq!(custom_items[0]["isCustomGrid"], true);
+        let no_undo_actions: Vec<&str> = custom_items[0]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(!no_undo_actions.contains(&"restore-batch"));
+
+        // Builtin dimensions like "4x2" promote Eighths to index 0 without duplication
+        let eighths_query = tile_app_windows_view(
+            &windows,
+            &desktops,
+            None,
+            None,
+            TileScope::ActiveDisplay,
+            WindowGaps::default(),
+            0,
+            "4x2",
+        );
+        let eighths_items = eighths_query["items"].as_array().unwrap();
+        assert_eq!(eighths_items[0]["id"], "eighths");
+        assert_eq!(
+            eighths_items
+                .iter()
+                .filter(|item| item["id"] == "eighths")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn position_window_view_covers_all_grids_and_parses_live_custom_queries() {
+        let desktops = vec![
+            sample_desktop("space:1", 0.0, 1600.0, 900.0),
+            sample_desktop("space:2", 1600.0, 1920.0, 1080.0),
+        ];
+        let windows = vec![
+            sample_window("1:1", "XCast", "dev.xcast.desktop", "XCast", "space:1", true, false),
+            sample_window("2:1", "Safari", "com.apple.Safari", "Docs", "space:1", false, false),
+        ];
+
+        let all_view = position_window_view(
+            &windows,
+            &desktops,
+            Some("2:1"),
+            None,
+            WindowGaps::default(),
+            "",
+        );
+        assert_eq!(all_view["kind"], "list");
+        assert_eq!(all_view["xcastPositionWindow"], true);
+        assert_eq!(all_view["isShowingDetail"], true);
+        assert!(all_view["subtitle"]
+            .as_str()
+            .unwrap()
+            .contains("Safari — Docs"));
+
+        let sections: std::collections::HashSet<&str> = all_view["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["sectionTitle"].as_str())
+            .collect();
+        for expected in [
+            "Halves (Left / Right)",
+            "Quarters (2×2)",
+            "Thirds (3 Columns)",
+            "Fourths (4 Columns)",
+            "Fifths (5 Columns)",
+            "Sixths (3×2)",
+            "Eighths (4×2)",
+            "Ninths (3×3)",
+            "Tenths (5×2)",
+            "Twelfths (4×3)",
+        ] {
+            assert!(sections.contains(expected), "missing grid section {expected}");
+        }
+
+        // Custom query "4x2 2,3" parses immediately to row 2, col 3 (0-indexed row=1, col=2)
+        let exact = position_window_view(
+            &windows,
+            &desktops,
+            Some("2:1"),
+            None,
+            WindowGaps::default(),
+            "4x2 2,3",
+        );
+        let first = &exact["items"][0];
+        assert_eq!(first["exactMatch"], true);
+        let cell: GridCellSpec = serde_json::from_value(first["cell"].clone()).unwrap();
+        assert_eq!(cell.cols, 4);
+        assert_eq!(cell.rows, 2);
+        assert_eq!(cell.row, 1);
+        assert_eq!(cell.col, 2);
+
+        // Switch target display action is present when multiple displays exist
+        let actions: Vec<&str> = first["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert_eq!(actions[0], "apply-cell");
+        assert!(actions.contains(&"switch-display:space:2"));
+
+        // "tenths 10" parses to slot 10 (5x2 row=1, col=4)
+        let tenths = position_window_view(
+            &windows,
+            &desktops,
+            Some("2:1"),
+            None,
+            WindowGaps::default(),
+            "tenths 10",
+        );
+        let tenths_cell: GridCellSpec =
+            serde_json::from_value(tenths["items"][0]["cell"].clone()).unwrap();
+        assert_eq!((tenths_cell.cols, tenths_cell.rows, tenths_cell.row, tenths_cell.col), (5, 2, 1, 4));
+    }
+
+    #[test]
+    fn window_switcher_view_exposes_position_on_grid_and_tile_all_app_windows() {
+        let desktops = vec![sample_desktop("space:1", 0.0, 1440.0, 875.0)];
+        let windows = vec![
+            sample_window("2:1", "Safari", "com.apple.Safari", "Docs", "space:1", true, false),
+            sample_window("1:1", "XCast", "dev.xcast.desktop", "XCast", "space:1", false, false),
+        ];
+
+        let view = window_switcher_view(&windows, &desktops);
+        assert_eq!(view["xcastWindowSwitcher"], true);
+        let safari_actions = view["items"][0]["actions"].as_array().unwrap();
+        let safari_ids: Vec<&str> = safari_actions
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(safari_ids.contains(&"position-grid"));
+        assert!(safari_ids.contains(&"tile-app"));
+        let tile_action = safari_actions
+            .iter()
+            .find(|a| a["id"] == "tile-app")
+            .unwrap();
+        assert_eq!(tile_action["title"], "Tile All \"Safari\" Windows…");
+
+        // XCast self window should not offer Tile All "XCast" Windows…
+        let xcast_ids: Vec<&str> = view["items"][1]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(!xcast_ids.contains(&"tile-app"));
     }
 }
