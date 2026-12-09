@@ -114,6 +114,7 @@ mod updater;
 mod window_lifecycle;
 mod window_workflows;
 mod focus_enforcer;
+mod mcp_server_host;
 mod notes_window;
 mod ai_chat_window;
 mod settings_window;
@@ -382,6 +383,8 @@ fn settings_view() -> serde_json::Value {
         ("xcast:backup-import", "Import Local Backup", "Preview and restore a local XCast backup", "download-16"),
         ("xcast:rayconfig-export", "Export Raycast Config (.rayconfig)", "Export portable JSON bundle of snippets, quicklinks, notes and aliases", "save-document-16"),
         ("xcast:rayconfig-import", "Import Raycast Config (.rayconfig)", "Import portable .rayconfig, Snippets or Quicklinks JSON", "download-16"),
+        ("xcast:import-alfred-snippets", "Import Alfred Snippets", "Import Alfred snippet JSON files or collection folders locally", "snippets-16"),
+        ("xcast:import-macos-text-replacements", "Import macOS Text Replacements", "Import System Settings Text Replacements (.plist) as local snippets", "snippets-16"),
         ("xcast:win-gaps", "Window Gaps", "Outer screen margins and inner spacing between tiled windows", "app-window-grid-2x2-16"),
         ("xcast:window-layouts", "Window Layouts", "Capture and apply multi-app window arrangements", "app-window-list-16"),
         ("xcast:notes", "Floating Notes", "Independent pinnable Notes window with Markdown, checklists and images", "blank-document-16"),
@@ -419,7 +422,8 @@ fn settings_view() -> serde_json::Value {
         ("xcast:quicklink-library", "Quicklink Library", "Install curated developer, docs and search Quicklinks", "code-16"),
         ("xcast:backup-schedule", "Scheduled Backups", "Configure automatic daily or weekly local v1 backups", "save-document-16"),
         ("xcast:online-calculator", "Online Calculator Settings", "Opt-in weather, forecast, distance and flight queries", "cog-16"),
-        ("xcast:dictate", "Dictate", "Speech-to-text capture, formatting styles, AI cleanup and history", "pencil-16"),
+        ("xcast:dictate", "Dictate", "Speech-to-text capture, formatting styles, AI cleanup and history", "microphone-16"),
+        ("xcast:dictate-to-ai", "Dictate to AI", "Dictate a voice prompt directly into AI Chat", "microphone-16"),
         ("xcast:generate-image", "Generate Image", "Generate AI images into local storage with OpenAI-compatible profiles", "app-window-grid-2x2-16"),
         ("xcast:cli-providers", "CLI AI Providers", "Detect and activate Claude Code CLI or Codex CLI subscription profiles", "terminal-16"),
         ("xcast:enterprise-policy", "Enterprise Policy", "Inspect local MDM or organization compliance policy boundaries", "lock-16"),
@@ -444,6 +448,8 @@ fn settings_view() -> serde_json::Value {
             "xcast:backup-import" => "backup import restore json snippet quicklink 备份 导入 恢复 備份 匯入 還原 バックアップ インポート 復元",
             "xcast:rayconfig-export" => "rayconfig export raycast config json snippet quicklink note alias 导出 匯出 エクスポート",
             "xcast:rayconfig-import" => "rayconfig import raycast config json snippet quicklink note alias 导入 匯入 インポート",
+            "xcast:import-alfred-snippets" => "alfred snippet import json collection folder keyword 导入 片段 匯入 インポート",
+            "xcast:import-macos-text-replacements" => "macos apple text replacement plist snippet import 文本替换 片段 匯入 テキスト置換",
             "xcast:win-gaps" => "window gap margin spacing tile 窗口 间距 边距 視窗 間距 邊距 ウィンドウ 余白",
             "xcast:window-layouts" => "window layout workspace arrange monitor 窗口 布局 多屏 視窗 佈局 ウィンドウ レイアウト",
             "xcast:notes" => "notes markdown checklist image gif float pin 笔记 便签 清单 筆記 便籤 清單 ノート メモ",
@@ -482,6 +488,7 @@ fn settings_view() -> serde_json::Value {
             "xcast:backup-schedule" => "backup schedule daily weekly retention 定时备份 排程備份 スケジュールバックアップ",
             "xcast:online-calculator" => "online calculator weather distance flight 天气 距离 航班 天氣 距離 天気 距離 フライト",
             "xcast:dictate" => "dictate speech voice microphone transcript cleanup 听写 语音 转写 聽寫 語音 ディクテーション 音声入力",
+            "xcast:dictate-to-ai" => "dictate ai voice chat prompt speech microphone 语音 提问 听写 語音 提問 音声AI",
             "xcast:generate-image" => "generate image ai art dall-e gpt-image picture 生成图片 绘图 生成圖片 畫圖 画像生成 AI画像",
             "xcast:cli-providers" => "claude code codex cli subscription oauth agent 订阅 cli 命令行 訂閱 cli サブスクリプション",
             "xcast:enterprise-policy" => "enterprise mdm policy sso scim 2fa audit compliance 企业 策略 合规 审计 企業 政策 合規 審計 エンタープライズ ポリシー 監査",
@@ -2922,7 +2929,7 @@ fn builtin_command_icon_symbol(id: &str) -> &'static str {
         | "xcast:open-camera"
         | "xcast:capture-window"
         | "xcast:capture-screen" => "camera-16",
-        "xcast:dictate" => "microphone-16",
+        "xcast:dictate" | "xcast:dictate-to-ai" => "microphone-16",
         "xcast:sys-lock-screen" => "lock-16",
         "xcast:sys-sleep"
         | "xcast:sys-sleep-displays"
@@ -2975,7 +2982,11 @@ fn builtin_command_icon_symbol(id: &str) -> &'static str {
         | "xcast:quicklink-export"
         | "xcast:quicklink-library"
         | "xcast:quicklink-from-tab" => "quicklink-16",
-        "xcast:snippet-import" | "xcast:snippet-export" | "xcast:text-expansion" => "snippets-16",
+        "xcast:snippet-import"
+        | "xcast:snippet-export"
+        | "xcast:import-alfred-snippets"
+        | "xcast:import-macos-text-replacements"
+        | "xcast:text-expansion" => "snippets-16",
         "xcast:browse-tags" => "tag-16",
         "xcast:enterprise-policy" => "shield-01-16",
         "xcast:backup-export"
@@ -3054,6 +3065,8 @@ mod action_tests {
             "xcast:quicklink-export",
             "xcast:snippet-import",
             "xcast:snippet-export",
+            "xcast:import-alfred-snippets",
+            "xcast:import-macos-text-replacements",
             "xcast:browse-tags",
             "xcast:themes",
             "xcast:enterprise-policy",
@@ -3123,6 +3136,7 @@ mod action_tests {
             "xcast:backup-schedule",
             "xcast:online-calculator",
             "xcast:dictate",
+            "xcast:dictate-to-ai",
             "xcast:generate-image",
             "xcast:cli-providers",
             "xcast:ai-commands",
@@ -3174,6 +3188,393 @@ mod action_tests {
         assert_eq!(super::builtin_command_icon_symbol("xcast:window-behavior"), "cog-16");
         assert_eq!(super::builtin_command_icon_symbol("xcast:window-switcher"), "app-window-list-16");
         assert_eq!(super::builtin_command_icon_symbol("xcast:dictate"), "microphone-16");
+        assert_eq!(super::builtin_command_icon_symbol("xcast:dictate-to-ai"), "microphone-16");
+        assert_eq!(
+            super::builtin_command_icon_symbol("xcast:import-alfred-snippets"),
+            "snippets-16"
+        );
+        assert_eq!(
+            super::builtin_command_icon_symbol("xcast:import-macos-text-replacements"),
+            "snippets-16"
+        );
+    }
+
+    #[test]
+    fn async_clipboard_file_checks_track_missing_and_release_inflight_batches() {
+        let dir = tempfile::tempdir().unwrap();
+        let existing = dir.path().join("present.txt");
+        let missing = dir.path().join("deleted.txt");
+        std::fs::write(&existing, b"hello").unwrap();
+
+        let item_ok = xcast_core::ClipboardItem {
+            id: "c-ok".into(),
+            file_path: Some(existing.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let item_missing = xcast_core::ClipboardItem {
+            id: "c-missing".into(),
+            file_path: Some(missing.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let item_partial = xcast_core::ClipboardItem {
+            id: "c-partial".into(),
+            file_paths: vec![
+                existing.to_string_lossy().into_owned(),
+                missing.to_string_lossy().into_owned(),
+            ],
+            ..Default::default()
+        };
+
+        let targets = vec![
+            (item_ok.id.clone(), super::clipboard_item_paths(&item_ok)),
+            (
+                item_missing.id.clone(),
+                super::clipboard_item_paths(&item_missing),
+            ),
+            (
+                item_partial.id.clone(),
+                super::clipboard_item_paths(&item_partial),
+            ),
+        ];
+        let results =
+            super::check_clipboard_file_batch(targets, std::time::Duration::from_secs(2));
+        assert_eq!(
+            results.get("c-ok"),
+            Some(&super::ClipboardFileAvailability::Available)
+        );
+        assert_eq!(
+            results.get("c-missing"),
+            Some(&super::ClipboardFileAvailability::Missing)
+        );
+        assert_eq!(
+            results.get("c-partial"),
+            Some(&super::ClipboardFileAvailability::PartialMissing {
+                missing: 1,
+                total: 2
+            })
+        );
+        assert_eq!(
+            super::clipboard_file_badge_label(super::ClipboardFileAvailability::Available),
+            None
+        );
+        assert_eq!(
+            super::clipboard_file_badge_label(super::ClipboardFileAvailability::Missing)
+                .as_deref(),
+            Some("Unavailable")
+        );
+        assert!(super::clipboard_file_badge_label(
+            super::ClipboardFileAvailability::PartialMissing {
+                missing: 1,
+                total: 2
+            }
+        )
+        .unwrap()
+        .contains("Unavailable"));
+
+        // Concurrent batches over persistent channel never drop batch 1, and budget-skipped IDs leave inflight.
+        let mut inflight: std::collections::HashSet<String> = ["c-ok", "c-missing", "c-skipped"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let mut status = std::collections::HashMap::new();
+        let mut batch1 = std::collections::HashMap::new();
+        batch1.insert("c-ok".to_owned(), super::ClipboardFileAvailability::Available);
+        assert!(super::apply_clipboard_file_check_result(
+            1,
+            1,
+            vec!["c-ok".into(), "c-skipped".into()],
+            batch1,
+            &mut inflight,
+            &mut status,
+        ));
+        assert!(!inflight.contains("c-ok"));
+        assert!(!inflight.contains("c-skipped"));
+        assert!(inflight.contains("c-missing"));
+        assert!(!status.contains_key("c-skipped"));
+
+        let mut batch2 = std::collections::HashMap::new();
+        batch2.insert(
+            "c-missing".to_owned(),
+            super::ClipboardFileAvailability::Missing,
+        );
+        assert!(super::apply_clipboard_file_check_result(
+            1,
+            1,
+            vec!["c-missing".into()],
+            batch2,
+            &mut inflight,
+            &mut status,
+        ));
+        assert!(inflight.is_empty());
+        assert_eq!(
+            status.get("c-missing"),
+            Some(&super::ClipboardFileAvailability::Missing)
+        );
+        // Stale generation updates are ignored.
+        assert!(!super::apply_clipboard_file_check_result(
+            2,
+            1,
+            vec!["c-ok".into()],
+            std::collections::HashMap::new(),
+            &mut inflight,
+            &mut status,
+        ));
+    }
+
+    #[test]
+    fn inline_root_search_fallback_actions_and_reordering_work() {
+        let fallback_entry = super::Entry {
+            id: "xcast:fallback:github".into(),
+            kind: xcast_core::EntryKind::Command,
+            title: "Search GitHub".into(),
+            subtitle: "Search for \"rust\"".into(),
+            target: "https://github.com/search?q=rust".into(),
+        };
+        let actions = super::search_actions(&fallback_entry, false);
+        let ids: Vec<&str> = actions
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(ids.contains(&"fallback_move_up"));
+        assert!(ids.contains(&"fallback_move_down"));
+        assert!(ids.contains(&"fallback_remove"));
+        assert!(ids.contains(&"fallback_add"));
+
+        let regular_entry = super::Entry {
+            id: "xcast:settings".into(),
+            kind: xcast_core::EntryKind::Command,
+            title: "XCast Settings".into(),
+            subtitle: String::new(),
+            target: String::new(),
+        };
+        let regular_actions = super::search_actions(&regular_entry, false);
+        let regular_ids: Vec<&str> = regular_actions
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(!regular_ids.contains(&"fallback_move_up"));
+        assert!(!regular_ids.contains(&"fallback_remove"));
+
+        let mut cfg = xcast_core::fallback_commands::FallbackConfig::default();
+        assert!(!super::move_fallback_command(&mut cfg, "google", true));
+        assert!(super::move_fallback_command(&mut cfg, "github", true));
+        assert_eq!(cfg.commands[0].id, "github");
+        assert_eq!(cfg.commands[1].id, "google");
+        assert!(super::move_fallback_command(&mut cfg, "github", false));
+        assert_eq!(cfg.commands[0].id, "google");
+        assert_eq!(cfg.commands[1].id, "github");
+    }
+
+    #[test]
+    fn dictate_to_ai_handoff_honors_always_start_new_chat() {
+        let mut history = super::ai_history::History::default();
+        let settings = super::core_ai::Settings {
+            model: "gpt-4o-mini".into(),
+            base_url: "https://api.openai.com/v1".into(),
+            protocol: "openai".into(),
+            ..Default::default()
+        };
+        let existing_id = history.start_provider(&settings, false, Vec::new()).unwrap();
+
+        // When always_start_new_chat == false, handoff is None (targets active chat).
+        assert!(super::prepare_dictate_to_ai_handoff(
+            &mut history,
+            false,
+            Some(&settings),
+            Some("profile-1"),
+        )
+        .is_none());
+        assert_eq!(history.conversations.len(), 1);
+
+        // When always_start_new_chat == true, creates a brand-new conversation distinct from existing.
+        let new_chat = super::prepare_dictate_to_ai_handoff(
+            &mut history,
+            true,
+            Some(&settings),
+            Some("profile-1"),
+        )
+        .expect("always_start_new_chat must create a new conversation");
+        assert_ne!(new_chat.id, existing_id);
+        assert_eq!(new_chat.profile_id, "profile-1");
+        assert_eq!(history.conversations.len(), 2);
+    }
+
+    #[test]
+    fn menu_bar_frecency_bundle_key_and_store_view_round_trip() {
+        assert_eq!(
+            super::menu_bar_frecency_bundle_key("com.apple.Safari", "Safari"),
+            "com.apple.Safari"
+        );
+        assert_eq!(super::menu_bar_frecency_bundle_key("", "Finder"), "Finder");
+
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        store
+            .record_menu_bar_usage("com.apple.Safari", "View → Reload Page")
+            .unwrap();
+        let scores = store.menu_bar_frecency_scores("com.apple.Safari").unwrap();
+        let items = vec![
+            super::native_apple::MenuItemRecord {
+                id: "1.0".into(),
+                title: "New Window".into(),
+                path: "File".into(),
+                shortcut: "⌘N".into(),
+            },
+            super::native_apple::MenuItemRecord {
+                id: "2.0".into(),
+                title: "Reload Page".into(),
+                path: "View → Reload Page".into(),
+                shortcut: "⌘R".into(),
+            },
+        ];
+        let view = super::p1_views::menu_items_view_with_frecency("Safari", 42, &items, &scores);
+        assert_eq!(view["items"][0]["title"], "Reload Page");
+        assert_eq!(view["items"][0]["used"], true);
+
+        store
+            .reset_menu_bar_usage("com.apple.Safari", Some("View → Reload Page"))
+            .unwrap();
+        assert!(store
+            .menu_bar_frecency_scores("com.apple.Safari")
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn snippet_import_sources_read_alfred_and_macos_plist_and_reject_symlinks_or_oversize() {
+        let dir = tempfile::tempdir().unwrap();
+        let alfred_dir = dir.path().join("alfred-collection");
+        std::fs::create_dir(&alfred_dir).unwrap();
+        std::fs::write(
+            alfred_dir.join("info.plist"),
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>snippetkeywordprefix</key><string>;</string>
+  <key>snippetkeywordsuffix</key><string></string>
+</dict></plist>"#,
+        )
+        .unwrap();
+        let alfred_file = alfred_dir.join("sig.json");
+        std::fs::write(
+            &alfred_file,
+            br#"{"alfredsnippet":{"snippet":"Best, {date}","name":"Signature","keyword":"sig","uid":"1"}}"#,
+        )
+        .unwrap();
+
+        let from_dir =
+            super::read_snippets_for_import_source(&alfred_dir, super::SnippetImportSource::Alfred)
+                .unwrap();
+        assert_eq!(from_dir.len(), 1);
+        assert_eq!(from_dir[0].name, "Signature");
+        assert_eq!(from_dir[0].keyword.as_deref(), Some(";sig"));
+
+        let from_file = super::read_snippets_for_import_source(
+            &alfred_file,
+            super::SnippetImportSource::Alfred,
+        )
+        .unwrap();
+        assert_eq!(from_file.len(), 1);
+        assert_eq!(from_file[0].keyword.as_deref(), Some("sig"));
+
+        let plist_file = dir.path().join("replacements.plist");
+        std::fs::write(
+            &plist_file,
+            br#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><array><dict>
+  <key>phrase</key><string>On my way!</string>
+  <key>shortcut</key><string>omw</string>
+</dict></array></plist>"#,
+        )
+        .unwrap();
+        let from_plist = super::read_snippets_for_import_source(
+            &plist_file,
+            super::SnippetImportSource::MacosTextReplacements,
+        )
+        .unwrap();
+        assert_eq!(from_plist.len(), 1);
+        assert_eq!(from_plist[0].text, "On my way!");
+        assert_eq!(from_plist[0].keyword.as_deref(), Some("omw"));
+
+        // Oversized (>8 MiB) rejected cleanly.
+        let big = dir.path().join("oversized.plist");
+        std::fs::write(&big, vec![b' '; (super::MAX_SNIPPET_IMPORT_FILE_BYTES as usize) + 16])
+            .unwrap();
+        assert!(super::read_snippets_for_import_source(
+            &big,
+            super::SnippetImportSource::MacosTextReplacements,
+        )
+        .is_err());
+
+        // Symlinks rejected for both file and directory imports.
+        #[cfg(unix)]
+        {
+            let plist_link = dir.path().join("link.plist");
+            std::os::unix::fs::symlink(&plist_file, &plist_link).unwrap();
+            assert!(super::read_snippets_for_import_source(
+                &plist_link,
+                super::SnippetImportSource::MacosTextReplacements,
+            )
+            .is_err());
+
+            let dir_link = dir.path().join("link-alfred");
+            std::os::unix::fs::symlink(&alfred_dir, &dir_link).unwrap();
+            assert!(super::read_snippets_for_import_source(
+                &dir_link,
+                super::SnippetImportSource::Alfred,
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn region_day_first_calculator_and_byo_stock_quote_gate_behave_safely() {
+        let us = super::evaluate_calculator_for_region("08/03/2026 - 01/03/2026", false).unwrap();
+        let gb = super::evaluate_calculator_for_region("08/03/2026 - 01/03/2026", true).unwrap();
+        assert_eq!(us.title, "212 days");
+        assert_eq!(gb.title, "7 days");
+        assert!(gb.subtitle.contains("08/03/2026 - 01/03/2026"));
+
+        // ISO dates and arithmetic division stay untouched when day_first = true.
+        assert_eq!(
+            super::evaluate_calculator_for_region("2026-03-08 - 2026-03-01", true)
+                .unwrap()
+                .title,
+            "7 days"
+        );
+        assert_eq!(
+            super::evaluate_calculator_for_region("12 / 4", true)
+                .unwrap()
+                .title,
+            "3"
+        );
+
+        // BYO stock quotes are strictly opt-in (default-off) and require both enabled + enable_stock_quotes.
+        let mut settings = xcast_core::calculator_online::OnlineCalculatorSettings::default();
+        assert!(!settings.enabled);
+        assert!(!settings.enable_stock_quotes);
+        assert!(!super::online_calc_query_allowed("$AAPL", &settings));
+        assert!(!super::online_calc_query_allowed("stock AAPL", &settings));
+        assert!(!super::online_calc_query_allowed("=weather in Tokyo", &settings));
+
+        settings.enabled = true;
+        assert!(super::online_calc_query_allowed("=weather in Tokyo", &settings));
+        assert!(!super::online_calc_query_allowed("$AAPL", &settings));
+        assert!(!super::online_calc_query_allowed("stock AAPL", &settings));
+        assert!(!super::online_calc_query_allowed("25 $AAPL", &settings));
+
+        settings.enable_stock_quotes = true;
+        assert!(super::online_calc_query_allowed("$AAPL", &settings));
+        assert!(super::online_calc_query_allowed("=$AAPL", &settings));
+        assert!(super::online_calc_query_allowed("stock AAPL", &settings));
+        assert!(super::online_calc_query_allowed("25 $AAPL", &settings));
+        assert!(super::online_calc_query_allowed("1000 USD / $MSFT", &settings));
+        // Bare tickers without `$` or `stock ` are never treated as stock queries.
+        assert!(!super::online_calc_query_allowed("=AAPL", &settings));
     }
 
     #[test]
@@ -5278,6 +5679,346 @@ struct InlineArgsSession {
     pending_focus: Option<Option<usize>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClipboardFileAvailability {
+    Available,
+    Missing,
+    PartialMissing { missing: usize, total: usize },
+}
+
+type ClipboardFileCheckMsg = (
+    u64,
+    Vec<String>,
+    HashMap<String, ClipboardFileAvailability>,
+);
+
+const MAX_CLIPBOARD_FILE_CHECKS: usize = 64;
+const MAX_CLIPBOARD_PATHS_PER_ITEM: usize = 32;
+const CLIPBOARD_FILE_CHECK_BUDGET: Duration = Duration::from_millis(250);
+
+fn clipboard_item_paths(item: &xcast_core::ClipboardItem) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    let mut seen = HashSet::new();
+    for raw in item
+        .file_paths
+        .iter()
+        .map(String::as_str)
+        .chain(item.file_path.as_deref())
+    {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || paths.len() >= MAX_CLIPBOARD_PATHS_PER_ITEM {
+            continue;
+        }
+        if seen.insert(trimmed.to_owned()) {
+            paths.push(PathBuf::from(trimmed));
+        }
+    }
+    paths
+}
+
+fn check_clipboard_file_batch(
+    targets: Vec<(String, Vec<PathBuf>)>,
+    budget: Duration,
+) -> HashMap<String, ClipboardFileAvailability> {
+    let started = std::time::Instant::now();
+    let mut out = HashMap::new();
+    for (id, paths) in targets.into_iter().take(MAX_CLIPBOARD_FILE_CHECKS) {
+        if started.elapsed() >= budget {
+            break;
+        }
+        if paths.is_empty() {
+            continue;
+        }
+        let total = paths.len();
+        let mut missing = 0usize;
+        let mut completed_item = true;
+        for path in paths.into_iter().take(MAX_CLIPBOARD_PATHS_PER_ITEM) {
+            if started.elapsed() >= budget {
+                completed_item = false;
+                break;
+            }
+            if std::fs::metadata(&path).is_err() {
+                missing += 1;
+            }
+        }
+        if !completed_item {
+            break;
+        }
+        let state = if missing == 0 {
+            ClipboardFileAvailability::Available
+        } else if missing >= total {
+            ClipboardFileAvailability::Missing
+        } else {
+            ClipboardFileAvailability::PartialMissing { missing, total }
+        };
+        out.insert(id, state);
+    }
+    out
+}
+
+fn apply_clipboard_file_check_result(
+    current_gen: u64,
+    msg_gen: u64,
+    requested_ids: Vec<String>,
+    updates: HashMap<String, ClipboardFileAvailability>,
+    inflight: &mut HashSet<String>,
+    status: &mut HashMap<String, ClipboardFileAvailability>,
+) -> bool {
+    if msg_gen != current_gen {
+        return false;
+    }
+    for id in requested_ids {
+        inflight.remove(&id);
+    }
+    if updates.is_empty() {
+        return false;
+    }
+    status.extend(updates);
+    true
+}
+
+fn clipboard_file_badge_label(availability: ClipboardFileAvailability) -> Option<String> {
+    match availability {
+        ClipboardFileAvailability::Available => None,
+        ClipboardFileAvailability::Missing => Some(i18n::text("Unavailable")),
+        ClipboardFileAvailability::PartialMissing { missing, total } => {
+            Some(format!("{} ({missing}/{total})", i18n::text("Unavailable")))
+        }
+    }
+}
+
+fn move_fallback_command(
+    config: &mut xcast_core::fallback_commands::FallbackConfig,
+    id: &str,
+    move_up: bool,
+) -> bool {
+    let Some(idx) = config.commands.iter().position(|cmd| cmd.id == id) else {
+        return false;
+    };
+    let target = if move_up {
+        (0..idx)
+            .rev()
+            .find(|&i| config.commands[i].enabled)
+            .or_else(|| idx.checked_sub(1))
+    } else {
+        ((idx + 1)..config.commands.len())
+            .find(|&i| config.commands[i].enabled)
+            .or_else(|| (idx + 1 < config.commands.len()).then_some(idx + 1))
+    };
+    let Some(target) = target else {
+        return false;
+    };
+    let item = config.commands.remove(idx);
+    config.commands.insert(target, item);
+    true
+}
+
+fn prepare_dictate_to_ai_handoff(
+    history: &mut ai_history::History,
+    always_start_new_chat: bool,
+    active_settings: Option<&core_ai::Settings>,
+    active_profile_id: Option<&str>,
+) -> Option<ai_history::Conversation> {
+    if !always_start_new_chat {
+        return None;
+    }
+    if let Some(settings) = active_settings {
+        if let Ok(id) = history.start_provider(settings, false, Vec::new()) {
+            if let Ok(chat) = history.get_mut(&id) {
+                chat.team_name = i18n::text("AI Commands");
+                if let Some(profile_id) = active_profile_id {
+                    chat.profile_id = profile_id.to_owned();
+                }
+                return Some(chat.clone());
+            }
+        }
+    }
+    let now = xcast_core::focus::unix_now();
+    let fresh = ai_history::Conversation {
+        id: uuid::Uuid::new_v4().to_string(),
+        team: uuid::Uuid::nil().to_string(),
+        team_name: i18n::text("AI Commands"),
+        updated_at_unix: now,
+        ..ai_history::Conversation::default()
+    };
+    history.conversations.push(fresh.clone());
+    Some(fresh)
+}
+
+fn menu_bar_frecency_bundle_key(bundle_id: &str, app_name: &str) -> String {
+    let bid = bundle_id.trim();
+    if !bid.is_empty() && !bid.chars().any(char::is_control) {
+        bid.to_owned()
+    } else {
+        app_name
+            .trim()
+            .chars()
+            .filter(|ch| !ch.is_control())
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SnippetImportSource {
+    XcastJson,
+    Alfred,
+    MacosTextReplacements,
+}
+
+const MAX_SNIPPET_IMPORT_FILE_BYTES: u64 = 8 * 1024 * 1024;
+
+fn read_snippets_for_import_source(
+    path: &Path,
+    source: SnippetImportSource,
+) -> Result<Vec<xcast_core::snippet_json::SnippetJson>> {
+    let meta = std::fs::symlink_metadata(path)
+        .with_context(|| format!("Cannot inspect import path: {}", path.display()))?;
+    anyhow::ensure!(
+        !meta.file_type().is_symlink(),
+        "Refusing to follow symlink when importing snippets"
+    );
+    match source {
+        SnippetImportSource::XcastJson => {
+            anyhow::ensure!(meta.is_file(), "Snippet import path must be a regular file");
+            anyhow::ensure!(
+                meta.len() <= MAX_SNIPPET_IMPORT_FILE_BYTES,
+                "Snippet import file exceeds 8 MiB limit"
+            );
+            xcast_core::snippet_json::read(path)
+        }
+        SnippetImportSource::Alfred => {
+            if meta.is_file() {
+                anyhow::ensure!(
+                    meta.len() <= MAX_SNIPPET_IMPORT_FILE_BYTES,
+                    "Alfred snippet file exceeds 8 MiB limit"
+                );
+            } else {
+                anyhow::ensure!(
+                    meta.is_dir(),
+                    "Alfred snippet import path must be a JSON file or folder"
+                );
+            }
+            xcast_core::snippet_json::read_alfred_snippets(path)
+        }
+        SnippetImportSource::MacosTextReplacements => {
+            anyhow::ensure!(
+                meta.is_file(),
+                "macOS Text Replacements import path must be a regular .plist file"
+            );
+            anyhow::ensure!(
+                meta.len() <= MAX_SNIPPET_IMPORT_FILE_BYTES,
+                "macOS Text Replacements file exceeds 8 MiB limit"
+            );
+            xcast_core::snippet_json::read_macos_text_replacements_plist(path)
+        }
+    }
+}
+
+/// Rewrites ambiguous numeric date tokens (`DD/MM/YYYY` or `DD-MM-YYYY` where both day and month
+/// are `1..=12` and year is 4 digits) to dot format (`DD.MM.YYYY`), which
+/// `xcast_core::calculator_dates::parse_numeric_date` always interprets as day-first.
+fn rewrite_day_first_date_tokens(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    let mut changed = false;
+
+    while i < bytes.len() {
+        let at_boundary = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        if at_boundary && bytes[i].is_ascii_digit() {
+            if let Some((end, replacement)) = try_rewrite_numeric_date_at(input, i) {
+                out.push_str(&replacement);
+                i = end;
+                changed = true;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
+    changed.then_some(out)
+}
+
+fn try_rewrite_numeric_date_at(input: &str, start: usize) -> Option<(usize, String)> {
+    let bytes = input.as_bytes();
+    let mut p = start;
+    while p < bytes.len() && bytes[p].is_ascii_digit() {
+        p += 1;
+    }
+    let first_len = p - start;
+    if !(1..=2).contains(&first_len) || p >= bytes.len() {
+        return None;
+    }
+    let sep = bytes[p];
+    if sep != b'/' && sep != b'-' {
+        return None;
+    }
+    let second_start = p + 1;
+    let mut q = second_start;
+    while q < bytes.len() && bytes[q].is_ascii_digit() {
+        q += 1;
+    }
+    let second_len = q - second_start;
+    if !(1..=2).contains(&second_len) || q >= bytes.len() || bytes[q] != sep {
+        return None;
+    }
+    let year_start = q + 1;
+    let mut r = year_start;
+    while r < bytes.len() && bytes[r].is_ascii_digit() {
+        r += 1;
+    }
+    if r - year_start != 4 {
+        return None;
+    }
+    if r < bytes.len()
+        && (bytes[r].is_ascii_alphanumeric() || bytes[r] == sep || bytes[r] == b'.')
+    {
+        return None;
+    }
+    let first: u32 = input[start..p].parse().ok()?;
+    let second: u32 = input[second_start..q].parse().ok()?;
+    if (1..=12).contains(&first) && (1..=12).contains(&second) {
+        let dot_date = format!(
+            "{}.{}.{}",
+            &input[start..p],
+            &input[second_start..q],
+            &input[year_start..r]
+        );
+        return Some((r, dot_date));
+    }
+    None
+}
+
+fn evaluate_calculator_for_region(query: &str, day_first: bool) -> Option<Entry> {
+    if day_first {
+        let trimmed = query.trim();
+        let original = trimmed.strip_prefix('=').unwrap_or(trimmed).trim();
+        if let Some(rewritten) = rewrite_day_first_date_tokens(trimmed) {
+            if let Some(mut entry) = xcast_core::calculator_entry(&rewritten) {
+                entry.id = format!("calculator:{original}");
+                entry.subtitle = format!("Copy result · {original}");
+                return Some(entry);
+            }
+        }
+    }
+    xcast_core::calculator_entry(query)
+}
+
+fn online_calc_query_allowed(
+    query: &str,
+    settings: &xcast_core::calculator_online::OnlineCalculatorSettings,
+) -> bool {
+    match xcast_core::calculator_online::parse_online_query(query) {
+        Some(xcast_core::calculator_online::OnlineCalcQuery::Stock { .. }) => {
+            settings.enabled && settings.enable_stock_quotes
+        }
+        Some(_) => settings.enabled,
+        None => false,
+    }
+}
+
 struct Launcher {
     pending_layout: Option<theme::Layout>,
     ai_command_draft: Option<ai_views::CommandDraft>,
@@ -5370,6 +6111,11 @@ struct Launcher {
     container_operation: bool,
     clipboard_watcher: Option<clipboard::Watcher>,
     clipboard_items: Vec<xcast_core::ClipboardItem>,
+    clipboard_file_status: HashMap<String, ClipboardFileAvailability>,
+    clipboard_file_inflight_ids: HashSet<String>,
+    clipboard_file_check_gen: u64,
+    clipboard_file_check_tx: Option<std::sync::mpsc::Sender<ClipboardFileCheckMsg>>,
+    clipboard_file_check_rx: Option<std::sync::mpsc::Receiver<ClipboardFileCheckMsg>>,
     clipboard_settings: xcast_core::ClipboardSettings,
     clipboard_confirm_clear: bool,
     clipboard_confirm_clear_unpinned: bool,
@@ -5416,10 +6162,14 @@ struct Launcher {
     auto_quit_last_check: std::time::Instant,
     backup_schedule_last_check: std::time::Instant,
     online_calc_settings: xcast_core::calculator_online::OnlineCalculatorSettings,
+    online_calc_settings_stamp: mcp_server_host::FileStamp,
     online_calc_cache: HashMap<String, xcast_core::calculator_online::OnlineCalcResult>,
     online_calc_pending: HashSet<String>,
+    general_settings: xcast_core::GeneralSettings,
+    general_settings_stamp: mcp_server_host::FileStamp,
     translator_source: String,
     translator_target: String,
+    translator_previous_source_lang: Option<String>,
     translator_input: String,
     translator_result: String,
     translator_pending_choice: Option<xcast_core::translator::ZhEnDetection>,
@@ -5435,6 +6185,15 @@ struct Launcher {
     dictation_preview: String,
     dictation_stream: Option<native_apple::StreamingDictationHandle>,
     dictation_target_pid: Option<u32>,
+    dictation_to_ai: bool,
+    menu_items_cache: Vec<native_apple::MenuItemRecord>,
+    menu_items_app_name: String,
+    menu_items_bundle_id: String,
+    menu_items_pid: u32,
+    local_mcp_host: mcp_server_host::LocalMcpHost,
+    mcp_data_revision: Arc<std::sync::atomic::AtomicU64>,
+    mcp_data_seen_revision: u64,
+    mcp_reconcile_last_check: std::time::Instant,
     quick_ai_mentions_catalog: Vec<ai_workspace::MentionCandidate>,
     quick_ai_mentions_selection: usize,
     quick_ai_mentions_dismissed_at: Option<usize>,
@@ -5506,7 +6265,7 @@ enum HostForm {
     DefineWord,
     HyperKey,
     AutoQuitAdd,
-    FallbackCommand,
+    FallbackCommand { return_to_search: bool },
     BackupSchedule,
     OnlineCalculator,
     Dictation,
@@ -5613,6 +6372,7 @@ impl Drop for Launcher {
         if let Some(handle) = self.dictation_stream.take() {
             handle.cancel();
         }
+        self.local_mcp_host.stop();
         let _ = std::fs::remove_dir_all(&self.image_cache_dir);
     }
 }
@@ -5723,6 +6483,28 @@ fn search_actions(entry: &Entry, favorite: bool) -> serde_json::Value {
         serde_json::json!({"id":"favorite", "title":crate::i18n::text(if favorite {"Remove from Favorites"} else {"Add to Favorites"}), "section_title":"Organize", "shortcut":{"modifiers":["cmd","shift"],"key":"f"}}),
         serde_json::json!({"id":"preferences", "title":crate::i18n::text("Configure Alias & Shortcut"), "shortcut":pref_shortcut}),
     ];
+    if is_fallback {
+        actions.extend([
+            serde_json::json!({
+                "id": "fallback_move_up",
+                "title": crate::i18n::text("Move Fallback Up"),
+                "section_title": crate::i18n::text("Fallback Commands")
+            }),
+            serde_json::json!({
+                "id": "fallback_move_down",
+                "title": crate::i18n::text("Move Fallback Down")
+            }),
+            serde_json::json!({
+                "id": "fallback_remove",
+                "title": crate::i18n::text("Remove Fallback"),
+                "style": "destructive"
+            }),
+            serde_json::json!({
+                "id": "fallback_add",
+                "title": crate::i18n::text("Add Fallback Command…")
+            }),
+        ]);
+    }
     if matches!(entry.kind, EntryKind::Application | EntryKind::File) {
         actions.push(serde_json::json!({"id":"reveal", "title":crate::i18n::text("Show in Finder"), "shortcut":{"modifiers":["cmd"],"key":"enter"}}));
         actions.push(serde_json::json!({"id":"copy_path", "title":crate::i18n::text("Copy Path"), "shortcut":{"modifiers":["cmd","shift"],"key":"c"}}));
@@ -6848,6 +7630,52 @@ impl Launcher {
             }
             "uninstall_app" => {
                 self.begin_uninstall_review(PathBuf::from(&entry.target), false, cx);
+            }
+            "fallback_move_up" | "fallback_move_down" => {
+                if let Some(fb_id) = entry.id.strip_prefix("xcast:fallback:") {
+                    let move_up = id == "fallback_move_up";
+                    if move_fallback_command(&mut self.fallback_config, fb_id, move_up) {
+                        self.fallback_config.save_to(
+                            &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                        )?;
+                        self.refresh();
+                        self.selected = self
+                            .entries
+                            .iter()
+                            .position(|item| item.id == entry.id)
+                            .unwrap_or(self.selected);
+                        self.scroll_selected_entry_into_view();
+                        self.status = Some(i18n::text(if move_up {
+                            "Moved fallback command up"
+                        } else {
+                            "Moved fallback command down"
+                        }));
+                    } else {
+                        self.status = Some(i18n::text(if move_up {
+                            "Fallback command is already first"
+                        } else {
+                            "Fallback command is already last"
+                        }));
+                    }
+                }
+            }
+            "fallback_remove" => {
+                if let Some(fb_id) = entry.id.strip_prefix("xcast:fallback:") {
+                    if self.fallback_config.remove_command(fb_id) {
+                        self.fallback_config.save_to(
+                            &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                        )?;
+                        self.refresh();
+                        self.status = Some(format!(
+                            "{}: {}",
+                            i18n::text("Removed fallback command"),
+                            entry.title
+                        ));
+                    }
+                }
+            }
+            "fallback_add" => {
+                self.open_add_fallback_command_form(true, cx);
             }
             "preferences" => self.open_command_preferences(entry, cx),
             "edit" => self.begin_edit(cx),
@@ -7984,7 +8812,9 @@ impl Launcher {
                     if is_translator && self.extension_control.is_none() {
                         self.translator_pending_choice = None;
                         if field == 0 {
-                            self.translator_source = value.as_str().unwrap_or("auto").to_owned();
+                            let src = value.as_str().unwrap_or("auto").to_owned();
+                            self.record_translator_source_selection(&src);
+                            self.translator_source = src;
                         } else if field == 1 {
                             self.translator_target = value
                                 .as_str()
@@ -8125,7 +8955,84 @@ impl Launcher {
         Ok(())
     }
 
-    fn refresh_clipboard(&mut self, query: &str) -> Result<()> {
+    fn reset_clipboard_file_checks(&mut self) {
+        self.clipboard_file_check_gen = self.clipboard_file_check_gen.wrapping_add(1);
+        self.clipboard_file_status.clear();
+        self.clipboard_file_inflight_ids.clear();
+    }
+
+    fn schedule_clipboard_file_checks(&mut self, cx: &mut Context<Self>) {
+        let pending_checks: Vec<(String, Vec<PathBuf>)> = self
+            .clipboard_items
+            .iter()
+            .filter(|item| {
+                item.is_file()
+                    && !self.clipboard_file_status.contains_key(&item.id)
+                    && !self.clipboard_file_inflight_ids.contains(&item.id)
+            })
+            .take(MAX_CLIPBOARD_FILE_CHECKS)
+            .filter_map(|item| {
+                let paths = clipboard_item_paths(item);
+                (!paths.is_empty()).then(|| (item.id.clone(), paths))
+            })
+            .collect();
+        if pending_checks.is_empty() {
+            return;
+        }
+        let requested_ids: Vec<String> = pending_checks
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &requested_ids {
+            self.clipboard_file_inflight_ids.insert(id.clone());
+        }
+        if self.clipboard_file_check_tx.is_none() || self.clipboard_file_check_rx.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.clipboard_file_check_tx = Some(tx);
+            self.clipboard_file_check_rx = Some(rx);
+        }
+        if let Some(tx) = self.clipboard_file_check_tx.clone() {
+            let generation = self.clipboard_file_check_gen;
+            cx.background_executor()
+                .spawn(async move {
+                    let checked =
+                        check_clipboard_file_batch(pending_checks, CLIPBOARD_FILE_CHECK_BUDGET);
+                    let _ = tx.send((generation, requested_ids, checked));
+                })
+                .detach();
+        }
+    }
+
+    fn poll_clipboard_file_checks(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut received = Vec::new();
+        if let Some(rx) = &self.clipboard_file_check_rx {
+            while let Ok(msg) = rx.try_recv() {
+                received.push(msg);
+            }
+        }
+        if received.is_empty() {
+            return false;
+        }
+        let mut updated = false;
+        for (msg_gen, requested_ids, batch_updates) in received {
+            if apply_clipboard_file_check_result(
+                self.clipboard_file_check_gen,
+                msg_gen,
+                requested_ids,
+                batch_updates,
+                &mut self.clipboard_file_inflight_ids,
+                &mut self.clipboard_file_status,
+            ) {
+                updated = true;
+            }
+        }
+        if matches!(self.mode, Mode::ClipboardHistory) {
+            self.schedule_clipboard_file_checks(cx);
+        }
+        updated
+    }
+
+    fn refresh_clipboard(&mut self, query: &str, cx: &mut Context<Self>) -> Result<()> {
         self.clipboard_query = query.to_owned();
         let selected = self
             .clipboard_items
@@ -8138,6 +9045,7 @@ impl Launcher {
             .and_then(|id| self.clipboard_items.iter().position(|item| item.id == id))
             .unwrap_or(self.selected)
             .min(self.clipboard_items.len().saturating_sub(1));
+        self.schedule_clipboard_file_checks(cx);
         Ok(())
     }
 
@@ -8631,7 +9539,7 @@ impl Launcher {
                         let _ = launcher.store.set_clipboard_ocr_text(&item_id, &ocr_text);
                         if matches!(launcher.mode, Mode::ClipboardHistory) {
                             let q = launcher.clipboard_query.clone();
-                            let _ = launcher.refresh_clipboard(&q);
+                            let _ = launcher.refresh_clipboard(&q, cx);
                             cx.notify();
                         }
                     }
@@ -8809,6 +9717,7 @@ impl Launcher {
                 self.store.clear_clipboard_history()?;
                 clipboard::prune_orphan_clipboard_images(&self.store);
                 self.clipboard_queue.clear();
+                self.reset_clipboard_file_checks();
                 self.clipboard_confirm_clear = false;
                 self.status =
                     Some(crate::i18n::text("Saved history cleared. The system clipboard is unchanged."));
@@ -8828,6 +9737,8 @@ impl Launcher {
                     .map(|item| item.id)
                     .collect();
                 self.clipboard_queue.retain(|id| remaining.contains(id));
+                self.clipboard_file_status.retain(|id, _| remaining.contains(id));
+                self.clipboard_file_inflight_ids.retain(|id| remaining.contains(id));
                 self.status = Some(crate::i18n::text(&format!(
                     "Deleted {deleted} unpinned items · pinned items kept"
                 )));
@@ -8963,7 +9874,7 @@ impl Launcher {
                                         let _ = launcher.store.set_clipboard_ocr_text(&item_id, &combined);
                                         if matches!(launcher.mode, Mode::ClipboardHistory) {
                                             let q = launcher.clipboard_query.clone();
-                                            let _ = launcher.refresh_clipboard(&q);
+                                            let _ = launcher.refresh_clipboard(&q, cx);
                                         }
                                         if combined.is_empty() {
                                             launcher.status = Some(i18n::text("No text or QR code recognized in image"));
@@ -8984,12 +9895,14 @@ impl Launcher {
                         self.store.delete_clipboard(&item.id)?;
                         clipboard::prune_orphan_clipboard_images(&self.store);
                         self.clipboard_queue.retain(|id| id != &item.id);
+                        self.clipboard_file_status.remove(&item.id);
+                        self.clipboard_file_inflight_ids.remove(&item.id);
                     }
                     _ => unreachable!(),
                 }
             }
         }
-        self.refresh_clipboard(&self.clipboard_query.clone())?;
+        self.refresh_clipboard(&self.clipboard_query.clone(), cx)?;
         Ok(())
     }
 
@@ -9747,11 +10660,8 @@ impl Launcher {
     }
 
     fn request_online_calculator(&mut self, cx: &mut Context<Self>) {
-        if !self.online_calc_settings.enabled {
-            return;
-        }
         let query = self.query.trim().to_owned();
-        if xcast_core::calculator_online::parse_online_query(&query).is_none() {
+        if !online_calc_query_allowed(&query, &self.online_calc_settings) {
             return;
         }
         let key = query.to_ascii_lowercase();
@@ -11023,11 +11933,43 @@ impl Launcher {
     }
 
     pub(crate) fn set_online_calc_enabled(&mut self, enabled: bool) -> Result<()> {
-        self.online_calc_settings.enabled = enabled;
-        self.online_calc_settings
-            .save_to(&xcast_core::calculator_online::OnlineCalculatorSettings::default_path())?;
+        let path = xcast_core::calculator_online::OnlineCalculatorSettings::default_path();
+        let mut updated = xcast_core::calculator_online::OnlineCalculatorSettings::load_from(&path)
+            .unwrap_or_else(|_| self.online_calc_settings.clone());
+        updated.enabled = enabled;
+        updated.save_to(&path)?;
+        self.online_calc_settings = updated;
+        self.online_calc_settings_stamp = mcp_server_host::FileStamp::for_path(&path);
+        self.online_calc_cache.clear();
         self.refresh();
         Ok(())
+    }
+
+    fn sync_disk_settings_and_mcp(&mut self) {
+        let general_path = xcast_core::GeneralSettings::default_path();
+        let general_stamp = mcp_server_host::FileStamp::for_path(&general_path);
+        if general_stamp != self.general_settings_stamp {
+            self.general_settings_stamp = general_stamp;
+            if let Ok(loaded) = xcast_core::GeneralSettings::load_from(&general_path) {
+                self.general_settings = loaded;
+            }
+        }
+        let online_path = xcast_core::calculator_online::OnlineCalculatorSettings::default_path();
+        let online_stamp = mcp_server_host::FileStamp::for_path(&online_path);
+        if online_stamp != self.online_calc_settings_stamp {
+            self.online_calc_settings_stamp = online_stamp;
+            if let Ok(loaded) =
+                xcast_core::calculator_online::OnlineCalculatorSettings::load_from(&online_path)
+            {
+                if loaded != self.online_calc_settings {
+                    self.online_calc_settings = loaded;
+                    self.online_calc_cache.clear();
+                }
+            }
+        }
+        if let Some(error) = self.local_mcp_host.reconcile_if_changed() {
+            self.status = Some(error);
+        }
     }
 
     pub(crate) fn set_fallback_enabled(&mut self, enabled: bool) -> Result<()> {
@@ -11690,6 +12632,13 @@ impl Launcher {
                 self.inactive_since = Some(std::time::Instant::now());
             }
         } else if !self.window_was_active && active {
+            self.sync_disk_settings_and_mcp();
+            if self.text_expander.recheck_permission_passive() {
+                let _ = self
+                    .text_expander
+                    .sync(&self.store, &Self::expansion_data());
+                cx.notify();
+            }
             let since = self.inactive_since.take();
             let needs_pop = !matches!(self.mode, Mode::Search) || !self.query.is_empty();
             let blocked = self.expansion_request.is_some()
@@ -11726,7 +12675,7 @@ impl Launcher {
         } else if matches!(self.host_form, Some(HostForm::ClipboardEdit(_))) {
             let query = self.clipboard_query.clone();
             self.set_mode(Mode::ClipboardHistory, &query, "Search clipboard history", cx);
-            if let Err(error) = self.refresh_clipboard(&query) {
+            if let Err(error) = self.refresh_clipboard(&query, cx) {
                 self.status = Some(error.to_string());
             }
         } else if let Some(HostForm::EmojiKeywords { query, target }) = &self.host_form {
@@ -11775,8 +12724,12 @@ impl Launcher {
         } else if matches!(self.host_form, Some(HostForm::Dictation)) {
             if let Some(handle) = self.dictation_stream.take() {
                 handle.cancel();
+                self.status = Some(i18n::text("Streaming dictation cancelled"));
+                self.open_dictation_view(cx);
+            } else {
+                self.dictation_to_ai = false;
+                self.return_to_search(cx);
             }
-            self.return_to_search(cx);
         } else if matches!(self.host_form, Some(HostForm::CreateContact)) {
             self.open_contacts_view("", cx);
         } else if matches!(self.host_form, Some(HostForm::CreateEvent)) {
@@ -11789,8 +12742,14 @@ impl Launcher {
             self.open_colors_view("", cx);
         } else if matches!(self.host_form, Some(HostForm::AutoQuitAdd)) {
             self.open_auto_quit_view(cx);
-        } else if matches!(self.host_form, Some(HostForm::FallbackCommand)) {
-            self.open_fallback_commands_view(cx);
+        } else if let Some(HostForm::FallbackCommand { return_to_search }) = self.host_form {
+            if return_to_search {
+                let query = self.query.clone();
+                self.set_mode(Mode::Search, &query, "Search apps and commands", cx);
+                self.refresh();
+            } else {
+                self.open_fallback_commands_view(cx);
+            }
         } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastUninstallReview"] == true)
             && self.uninstall_review.as_ref().is_some_and(|(_, from_list)| *from_list)
         {
@@ -11931,6 +12890,28 @@ impl Launcher {
                 ], "actions":[{"id":"save","title":crate::i18n::text("Save Preferences")}]})
         }, "", "", cx);
         self.extension_icon = None;
+    }
+
+    fn open_add_fallback_command_form(&mut self, return_to_search: bool, cx: &mut Context<Self>) {
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::FallbackCommand { return_to_search },
+            Mode::ExtensionView {
+                title: i18n::text("Add Custom Fallback Command"),
+                view: serde_json::json!({
+                    "kind": "form",
+                    "xcastLocalSettings": true,
+                    "fields": [
+                        {"id":"title","kind":"textfield","title":i18n::text("Title"),"value":"","placeholder":"Search crates.io"},
+                        {"id":"url_template","kind":"textfield","title":i18n::text("URL Template"),"value":"","placeholder":"https://crates.io/search?q={query}"}
+                    ],
+                    "actions": [{"id":"save","title":i18n::text("Save Fallback Command")}]
+                }),
+            },
+            "",
+            "Fallback title",
+            cx,
+        );
     }
 
     fn open_fallback_commands_view(&mut self, cx: &mut Context<Self>) {
@@ -14108,6 +15089,32 @@ impl Launcher {
         .detach();
     }
 
+    fn rebuild_menu_items_view(&mut self, query: &str) {
+        let scores = if self.menu_items_bundle_id.is_empty() {
+            HashMap::new()
+        } else {
+            self.store
+                .menu_bar_frecency_scores(&self.menu_items_bundle_id)
+                .unwrap_or_default()
+        };
+        let mut next_view = p1_views::menu_items_view_with_frecency(
+            &self.menu_items_app_name,
+            self.menu_items_pid,
+            &self.menu_items_cache,
+            &scores,
+        );
+        next_view["bundleId"] = serde_json::json!(&self.menu_items_bundle_id);
+        if !query.trim().is_empty() {
+            crate::saas_ui::filter(&mut next_view, query);
+        }
+        let item_count = next_view["items"].as_array().map_or(0, Vec::len);
+        self.selected = self.selected.min(item_count.saturating_sub(1));
+        self.action_selection = 0;
+        if let Mode::ExtensionView { view, .. } = &mut self.mode {
+            *view = next_view;
+        }
+    }
+
     fn open_menu_items_view(&mut self, cx: &mut Context<Self>) {
         let Some(pid) = clipboard::last_target_pid() else {
             self.status = Some(i18n::text(
@@ -14116,21 +15123,33 @@ impl Launcher {
             cx.notify();
             return;
         };
-        let app_name = app_actions::running_apps()
+        let running = app_actions::running_apps()
             .into_iter()
-            .find(|app| app.instance.pid() == pid as i32)
-            .map(|app| app.name)
+            .find(|app| app.instance.pid() == pid as i32);
+        let app_name = running
+            .as_ref()
+            .map(|app| app.name.clone())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| format!("PID {pid}"));
+        let bundle_id = running
+            .as_ref()
+            .map(|app| menu_bar_frecency_bundle_key(&app.bundle_id, &app_name))
+            .unwrap_or_else(|| menu_bar_frecency_bundle_key("", &app_name));
+        self.menu_items_app_name = app_name.clone();
+        self.menu_items_bundle_id = bundle_id.clone();
+        self.menu_items_pid = pid;
+        self.menu_items_cache.clear();
         self.selected = 0;
         self.status = Some(format!(
             "{}: {app_name}…",
             i18n::text("Loading menu items for")
         ));
+        let mut loading_view = p1_views::menu_items_view(&app_name, pid, &[]);
+        loading_view["bundleId"] = serde_json::json!(&bundle_id);
         self.set_mode(
             Mode::ExtensionView {
                 title: format!("{}: {app_name}", i18n::text("Menu Items")),
-                view: p1_views::menu_items_view(&app_name, pid, &[]),
+                view: loading_view,
             },
             "",
             "Filter menu items",
@@ -14138,6 +15157,7 @@ impl Launcher {
         );
         cx.spawn(async move |this, cx| {
             let app_label = app_name.clone();
+            let bundle_key = bundle_id.clone();
             let res = cx
                 .background_executor()
                 .spawn(async move { native_apple::menu_list(pid) })
@@ -14148,8 +15168,24 @@ impl Launcher {
                 }
                 match res {
                     Ok(items) => {
+                        let scores = if bundle_key.is_empty() {
+                            HashMap::new()
+                        } else {
+                            launcher
+                                .store
+                                .menu_bar_frecency_scores(&bundle_key)
+                                .unwrap_or_default()
+                        };
+                        launcher.menu_items_app_name = app_label.clone();
+                        launcher.menu_items_bundle_id = bundle_key.clone();
+                        launcher.menu_items_pid = pid;
+                        launcher.menu_items_cache = items.clone();
                         if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
-                            *view = p1_views::menu_items_view(&app_label, pid, &items);
+                            let mut next_view = p1_views::menu_items_view_with_frecency(
+                                &app_label, pid, &items, &scores,
+                            );
+                            next_view["bundleId"] = serde_json::json!(&bundle_key);
+                            *view = next_view;
                         }
                         launcher.selected = 0;
                         launcher.status = None;
@@ -14657,11 +15693,16 @@ impl Launcher {
         let audio_inputs = native_apple::audio_inputs().unwrap_or_default();
         let streaming = self.dictation_stream.is_some();
         let preview = self.dictation_preview.clone();
+        let title = if self.dictation_to_ai {
+            i18n::text("Dictate to AI")
+        } else {
+            i18n::text("Dictate")
+        };
         self.selected = if streaming { 3 } else { 0 };
         self.set_host_form(
             HostForm::Dictation,
             Mode::ExtensionView {
-                title: i18n::text("Dictate"),
+                title,
                 view: p1_views::dictation_view_with_streaming(
                     &settings,
                     &history,
@@ -14674,6 +15715,58 @@ impl Launcher {
             "",
             cx,
         );
+    }
+
+    fn open_dictate_to_ai_view(&mut self, cx: &mut Context<Self>) {
+        if let Some(handle) = self.dictation_stream.take() {
+            handle.cancel();
+        }
+        self.dictation_to_ai = true;
+        self.dictation_preview.clear();
+        let dict_cfg = xcast_core::dictation::load_dictation_settings().unwrap_or_default();
+        match native_apple::dictate_stream_with_vocabulary(None, &dict_cfg.vocabulary) {
+            Ok(handle) => {
+                self.dictation_stream = Some(handle);
+                self.status = Some(i18n::text(
+                    "Listening for AI prompt — press Enter to send or Esc to cancel",
+                ));
+            }
+            Err(err) => {
+                if !self.handle_permission_error(&err, cx) {
+                    self.status = Some(err.to_string());
+                }
+            }
+        }
+        self.open_dictation_view(cx);
+    }
+
+    fn route_dictation_to_ai_chat(
+        &mut self,
+        formatted: String,
+        always_start_new_chat: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.dictation_to_ai = false;
+        let resolved = core_ai::resolve_active_settings().ok();
+        let active_settings = resolved.as_ref().map(|(s, _)| s);
+        let active_profile_id = resolved
+            .as_ref()
+            .and_then(|(_, profile)| profile.as_ref().map(|p| p.id.as_str()));
+        let handoff_chat = prepare_dictate_to_ai_handoff(
+            &mut self.ai_history,
+            always_start_new_chat,
+            active_settings,
+            active_profile_id,
+        );
+        self.return_to_search(cx);
+        let msg = i18n::text(if always_start_new_chat {
+            "Dictated prompt opened in a new AI Chat"
+        } else {
+            "Dictated prompt sent to AI Chat"
+        });
+        self.status = Some(msg.clone());
+        self.show_notification(serde_json::json!({"type": "hud", "title": msg}), cx);
+        self.open_ai_chat_window(None, handoff_chat, Some(formatted), cx);
     }
 
     fn finish_streaming_dictation_transcript(
@@ -14693,6 +15786,9 @@ impl Launcher {
         let style = dict_cfg.style;
         let ai_cleanup = dict_cfg.ai_cleanup;
         let history_enabled = dict_cfg.history_enabled;
+        let vocabulary = dict_cfg.vocabulary.clone();
+        let always_start_new_chat = dict_cfg.always_start_new_chat;
+        let route_to_ai = self.dictation_to_ai;
         let target_pid = self.dictation_target_pid.take().or_else(clipboard::last_target_pid);
         let active_ai = if ai_cleanup {
             core_ai::resolve_active_settings().ok().map(|(s, _)| s)
@@ -14706,10 +15802,11 @@ impl Launcher {
                 .background_executor()
                 .spawn(async move {
                     let (formatted, used_ai) = if let Some(ref settings) = active_ai {
-                        match xcast_core::dictation::post_process_transcript(
+                        match xcast_core::dictation::post_process_transcript_with_vocabulary(
                             settings,
                             &trimmed,
                             style,
+                            &vocabulary,
                             || true,
                         ) {
                             Ok(cleaned) if !cleaned.trim().is_empty() => (cleaned, true),
@@ -14729,7 +15826,9 @@ impl Launcher {
                             &trimmed, &formatted, style, used_ai,
                         );
                     }
-                    let _ = clipboard::write_plain_text(&formatted);
+                    if !route_to_ai {
+                        let _ = clipboard::write_plain_text(&formatted);
+                    }
                     Ok::<String, anyhow::Error>(formatted)
                 })
                 .await;
@@ -14737,6 +15836,15 @@ impl Launcher {
                 match formatted_res {
                     Ok(formatted) => {
                         launcher.dictation_preview = formatted.clone();
+                        if route_to_ai {
+                            launcher.route_dictation_to_ai_chat(
+                                formatted,
+                                always_start_new_chat,
+                                cx,
+                            );
+                            cx.notify();
+                            return;
+                        }
                         let msg = i18n::text("Dictation formatted and inserted");
                         launcher.status = Some(msg.clone());
                         launcher.show_notification(
@@ -15975,35 +17083,147 @@ impl Launcher {
     }
 
     fn begin_snippet_import(&mut self, cx: &mut Context<Self>) {
+        self.begin_snippet_import_with_source(SnippetImportSource::XcastJson, cx);
+    }
+
+    fn begin_snippet_import_with_source(
+        &mut self,
+        source: SnippetImportSource,
+        cx: &mut Context<Self>,
+    ) {
         let token = uuid::Uuid::new_v4().to_string();
-        self.set_mode(Mode::ExtensionView { title: "Import Snippets".into(), view: serde_json::json!({"kind":"detail", "xcastSnippetLoading":token, "markdown":"Choose a snippet JSON file to review before importing."}) }, "", "Escape to cancel", cx);
-        let receiver = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose".into()) });
+        let (title, prompt_md, options, label) = match source {
+            SnippetImportSource::XcastJson => (
+                i18n::text("Import Snippets"),
+                i18n::text("Choose a snippet JSON file to review before importing."),
+                PathPromptOptions {
+                    files: true,
+                    directories: false,
+                    multiple: false,
+                    prompt: Some("Choose".into()),
+                },
+                "snippets",
+            ),
+            SnippetImportSource::Alfred => (
+                i18n::text("Import Alfred Snippets"),
+                i18n::text(
+                    "Choose an Alfred snippet .json file or collection folder to preview before importing locally.",
+                ),
+                PathPromptOptions {
+                    files: true,
+                    directories: true,
+                    multiple: false,
+                    prompt: Some("Choose Alfred File or Folder".into()),
+                },
+                "Alfred snippets",
+            ),
+            SnippetImportSource::MacosTextReplacements => (
+                i18n::text("Import macOS Text Replacements"),
+                i18n::text(
+                    "Choose an exported macOS Text Replacements (.plist) file to preview before importing locally.",
+                ),
+                PathPromptOptions {
+                    files: true,
+                    directories: false,
+                    multiple: false,
+                    prompt: Some("Choose .plist".into()),
+                },
+                "macOS Text Replacements",
+            ),
+        };
+        self.set_mode(
+            Mode::ExtensionView {
+                title,
+                view: serde_json::json!({
+                    "kind": "detail",
+                    "xcastSnippetLoading": token,
+                    "markdown": prompt_md
+                }),
+            },
+            "",
+            "Escape to cancel",
+            cx,
+        );
+        let receiver = cx.prompt_for_paths(options);
         cx.spawn(async move |this, cx| {
             let path = match receiver.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
                 Ok(Ok(None)) => None,
-                _ => { let _ = this.update(cx, |l, cx| { if matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token) { l.status = Some("Could not open file picker".into()); cx.notify(); } }); return; }
+                _ => {
+                    let _ = this.update(cx, |l, cx| {
+                        if matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token) {
+                            l.status = Some(i18n::text("Could not open file picker"));
+                            cx.notify();
+                        }
+                    });
+                    return;
+                }
             };
-            let Some(path) = path else { let _ = this.update(cx, |l, cx| { if matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token) { l.navigate_back(cx); } }); return; };
-            let current = this.update(cx, |l, _| matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token)).unwrap_or(false);
-            if !current { return; }
+            let Some(path) = path else {
+                let _ = this.update(cx, |l, cx| {
+                    if matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token) {
+                        l.navigate_back(cx);
+                    }
+                });
+                return;
+            };
+            let current = this
+                .update(cx, |l, _| {
+                    matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token)
+                })
+                .unwrap_or(false);
+            if !current {
+                return;
+            }
             let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || { let _ = tx.send(xcast_core::snippet_json::read(&path)); });
+            std::thread::spawn(move || {
+                let _ = tx.send(read_snippets_for_import_source(&path, source));
+            });
             loop {
                 match rx.try_recv() {
-                    Ok(result) => { let _ = this.update(cx, |l, cx| {
-                        if !matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token) { return; }
-                        match result {
-                            Ok(items) => { l.set_mode(Mode::ExtensionView { title:"Review Snippets".into(), view:snippet_json::review(&items, &token) }, "", "Review each item · Confirm Import or Cancel", cx); l.status = Some(format!("{} snippets ready to import", items.len())); }
-                            Err(error) => l.status = Some(format!("Could not read snippets: {error:#}")),
-                        }
-                        cx.notify();
-                    }); break; }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; },
+                    Ok(result) => {
+                        let _ = this.update(cx, |l, cx| {
+                            if !matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token) {
+                                return;
+                            }
+                            match result {
+                                Ok(items) if items.is_empty() => {
+                                    l.status = Some(format!(
+                                        "{} ({label})",
+                                        i18n::text("No snippets found in selected file")
+                                    ));
+                                }
+                                Ok(items) => {
+                                    let count = items.len();
+                                    l.set_mode(
+                                        Mode::ExtensionView {
+                                            title: i18n::text("Review Snippets"),
+                                            view: snippet_json::review(&items, &token),
+                                        },
+                                        "",
+                                        "Review each item · Confirm Import or Cancel",
+                                        cx,
+                                    );
+                                    l.status = Some(format!(
+                                        "{count} {label} ready to import — confirm to save locally"
+                                    ));
+                                }
+                                Err(error) => {
+                                    l.status = Some(format!("Could not read {label}: {error:#}"));
+                                }
+                            }
+                            cx.notify();
+                        });
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        Timer::after(Duration::from_millis(40)).await;
+                    }
                     Err(_) => break,
                 }
             }
-        }).detach();
+        })
+        .detach();
     }
 
 
@@ -16161,6 +17381,7 @@ impl Launcher {
                                 if !matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetImport"] == token) { return; }
                                 match result {
                                     Ok(result) => {
+                                        let _ = l.text_expander.sync(&l.store, &Launcher::expansion_data());
                                         l.set_mode(Mode::Search, "", "Search apps and commands", cx);
                                         l.refresh();
                                         l.status = Some(format!("Imported {} snippets · {} keywords inactive due to duplicates", result.imported, result.inactive_keywords));
@@ -17300,6 +18521,8 @@ impl Launcher {
                                         &mut self.translator_source,
                                         &mut self.translator_target,
                                     );
+                                    let swapped_src = self.translator_source.clone();
+                                    self.record_translator_source_selection(&swapped_src);
                                 }
                                 self.translator_pending_choice = None;
                                 self.open_translator_view(cx);
@@ -17349,11 +18572,10 @@ impl Launcher {
                                     xcast_core::translator::validate_translation_request(&s, &zh, &text)?;
                                     (s, zh)
                                 }
-                                _ => match xcast_core::translator::resolve_translation_pair(
+                                _ => match self.resolve_manual_translation_pair(
                                     &source_lang,
                                     &target_lang,
                                     &text,
-                                    Self::preferred_chinese_target(),
                                 )? {
                                     xcast_core::translator::BidirectionalResolution::NeedsChoice {
                                         detected,
@@ -17853,7 +19075,7 @@ impl Launcher {
                     self.open_auto_quit_view(cx);
                     return Ok(());
                 }
-                if matches!(self.host_form, Some(HostForm::FallbackCommand)) {
+                if let Some(HostForm::FallbackCommand { return_to_search }) = self.host_form {
                     let read_text = |idx: usize| -> String {
                         if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
                             raw_value.clone()
@@ -17869,7 +19091,13 @@ impl Launcher {
                         i18n::text("Fallback command saved"),
                         added.title
                     ));
-                    self.open_fallback_commands_view(cx);
+                    if return_to_search {
+                        let query = self.query.clone();
+                        self.set_mode(Mode::Search, &query, "Search apps and commands", cx);
+                        self.refresh();
+                    } else {
+                        self.open_fallback_commands_view(cx);
+                    }
                     return Ok(());
                 }
                 if matches!(self.host_form, Some(HostForm::BackupSchedule)) {
@@ -17930,14 +19158,20 @@ impl Launcher {
                     } else {
                         view["fields"][2]["value"].as_str().unwrap_or("").trim().to_owned()
                     };
+                    let path =
+                        xcast_core::calculator_online::OnlineCalculatorSettings::default_path();
+                    let existing =
+                        xcast_core::calculator_online::OnlineCalculatorSettings::load_from(&path)
+                            .unwrap_or_else(|_| self.online_calc_settings.clone());
                     let next = xcast_core::calculator_online::OnlineCalculatorSettings {
                         enabled: view["fields"][0]["value"].as_str() == Some("enabled"),
                         metric: view["fields"][1]["value"].as_str() != Some("imperial"),
                         flight_api_url: (!flight_raw.is_empty()).then_some(flight_raw),
-                        ..self.online_calc_settings.clone()
+                        ..existing
                     };
-                    next.save_to(&xcast_core::calculator_online::OnlineCalculatorSettings::default_path())?;
+                    next.save_to(&path)?;
                     self.online_calc_settings = next;
+                    self.online_calc_settings_stamp = mcp_server_host::FileStamp::for_path(&path);
                     self.online_calc_cache.clear();
                     self.status = Some(i18n::text("Online calculator settings saved"));
                     self.open_online_calculator_view(cx);
@@ -18019,7 +19253,10 @@ impl Launcher {
                             } else {
                                 self.dictation_target_pid = clipboard::last_target_pid();
                                 self.dictation_preview.clear();
-                                match native_apple::start_dictate_stream() {
+                                match native_apple::dictate_stream_with_vocabulary(
+                                    None,
+                                    &dict_cfg.vocabulary,
+                                ) {
                                     Ok(handle) => {
                                         self.dictation_stream = Some(handle);
                                         self.status = Some(i18n::text("Streaming dictation active"));
@@ -18055,10 +19292,17 @@ impl Launcher {
                                 if let Ok((settings, _)) = core_ai::resolve_active_settings() {
                                     self.status = Some(i18n::text("Formatting transcript with AI…"));
                                     cx.notify();
+                                    let vocabulary = dict_cfg.vocabulary.clone();
                                     cx.spawn(async move |this, cx| {
                                         let draft_clone = draft.clone();
                                         let res = cx.background_executor().spawn(async move {
-                                            xcast_core::dictation::post_process_transcript(&settings, &draft_clone, style, || true)
+                                            xcast_core::dictation::post_process_transcript_with_vocabulary(
+                                                &settings,
+                                                &draft_clone,
+                                                style,
+                                                &vocabulary,
+                                                || true,
+                                            )
                                         }).await;
                                         let _ = this.update(cx, |launcher, cx| {
                                             let (formatted, used_ai) = match res {
@@ -18095,12 +19339,21 @@ impl Launcher {
                             self.status = Some(i18n::text("Listening for speech dictation (up to 8s)…"));
                             cx.notify();
                             let active_ai = core_ai::resolve_active_settings().ok().map(|(s, _)| s);
+                            let vocabulary = dict_cfg.vocabulary.clone();
+                            let always_start_new_chat = dict_cfg.always_start_new_chat;
+                            let route_to_ai = self.dictation_to_ai;
                             cx.spawn(async move |this, cx| {
                                 let res = cx.background_executor().spawn(async move {
-                                    let capture = native_apple::dictate_once(8)?;
+                                    let capture = native_apple::dictate_once_with_vocabulary(8, &vocabulary)?;
                                     let (formatted, used_ai) = if ai_cleanup {
                                         if let Some(ref settings) = active_ai {
-                                            match xcast_core::dictation::post_process_transcript(settings, &capture.text, style, || true) {
+                                            match xcast_core::dictation::post_process_transcript_with_vocabulary(
+                                                settings,
+                                                &capture.text,
+                                                style,
+                                                &vocabulary,
+                                                || true,
+                                            ) {
                                                 Ok(cleaned) if !cleaned.trim().is_empty() => (cleaned, true),
                                                 _ => (xcast_core::dictation::format_transcript_offline(&capture.text, style), false),
                                             }
@@ -18118,17 +19371,25 @@ impl Launcher {
                                 let _ = this.update(cx, |launcher, cx| {
                                     match res {
                                         Ok(formatted) => {
-                                            launcher.dictation_preview = formatted;
-                                            launcher.status = Some(i18n::text("Speech dictation complete"));
-                                            if matches!(launcher.host_form, Some(HostForm::Dictation)) {
-                                                launcher.open_dictation_view(cx);
+                                            launcher.dictation_preview = formatted.clone();
+                                            if route_to_ai && !formatted.trim().is_empty() {
+                                                launcher.route_dictation_to_ai_chat(
+                                                    formatted,
+                                                    always_start_new_chat,
+                                                    cx,
+                                                );
+                                            } else {
+                                                launcher.status = Some(i18n::text("Speech dictation complete"));
+                                                if matches!(launcher.host_form, Some(HostForm::Dictation)) {
+                                                    launcher.open_dictation_view(cx);
+                                                }
                                             }
                                         }
                                         Err(err) => {
-                        if !launcher.handle_permission_error(&err, cx) {
-                            launcher.status = Some(err.to_string());
-                        }
-                    }
+                                            if !launcher.handle_permission_error(&err, cx) {
+                                                launcher.status = Some(err.to_string());
+                                            }
+                                        }
                                     }
                                     cx.notify();
                                 });
@@ -18919,7 +20180,7 @@ impl Launcher {
                         .context("Clipboard item no longer exists")?;
                     let query = self.clipboard_query.clone();
                     self.set_mode(Mode::ClipboardHistory, &query, "Search clipboard history", cx);
-                    self.refresh_clipboard(&query)?;
+                    self.refresh_clipboard(&query, cx)?;
                     if let Some(pos) = self.clipboard_items.iter().position(|item| item.id == updated.id) {
                         self.selected = pos;
                     }
@@ -18938,7 +20199,7 @@ impl Launcher {
                     self.store.set_clipboard_settings(&settings)?;
                     self.start_clipboard()?;
                     self.set_mode(Mode::ClipboardHistory, "", "Search clipboard history", cx);
-                    self.refresh_clipboard("")?;
+                    self.refresh_clipboard("", cx)?;
                     self.status = Some(crate::i18n::text("Clipboard application exclusions saved locally"));
                     return Ok(());
                 }
@@ -20631,25 +21892,7 @@ impl Launcher {
                         .map(str::to_owned);
                     match action.as_str() {
                         "add-fallback" => {
-                            self.selected = 0;
-                            self.set_host_form(
-                                HostForm::FallbackCommand,
-                                Mode::ExtensionView {
-                                    title: i18n::text("Add Custom Fallback Command"),
-                                    view: serde_json::json!({
-                                        "kind": "form",
-                                        "xcastLocalSettings": true,
-                                        "fields": [
-                                            {"id":"title","kind":"textfield","title":i18n::text("Title"),"value":"","placeholder":"Search crates.io"},
-                                            {"id":"url_template","kind":"textfield","title":i18n::text("URL Template"),"value":"","placeholder":"https://crates.io/search?q={query}"}
-                                        ],
-                                        "actions": [{"id":"save","title":i18n::text("Save Fallback Command")}]
-                                    }),
-                                },
-                                "",
-                                "Fallback title",
-                                cx,
-                            );
+                            self.open_add_fallback_command_form(false, cx);
                         }
                         "toggle-global" => {
                             self.fallback_config.enabled = !self.fallback_config.enabled;
@@ -20691,6 +21934,11 @@ impl Launcher {
                         .and_then(|a| a["id"].as_str())
                         .unwrap_or("trigger-menu-item")
                         .to_owned();
+                    let bundle_key = view["bundleId"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| self.menu_items_bundle_id.clone());
                     if action == "refresh-menu-items" {
                         self.open_menu_items_view(cx);
                         return Ok(());
@@ -20699,10 +21947,35 @@ impl Launcher {
                         self.open_accessibility_settings(cx);
                         return Ok(());
                     }
+                    if action == p1_views::ACTION_RESET_ALL_MENU_USAGE {
+                        if !bundle_key.is_empty() {
+                            self.store.reset_menu_bar_usage(&bundle_key, None)?;
+                        }
+                        let active_query = self.input.read(cx).text().to_owned();
+                        self.rebuild_menu_items_view(&active_query);
+                        self.status = Some(i18n::text("Reset all menu usage for this app"));
+                        return Ok(());
+                    }
                     let selected_item = view["items"]
                         .as_array()
                         .and_then(|items| items.get(self.selected))
                         .context("Select a menu item")?;
+                    let menu_path = selected_item["menuPath"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| selected_item["expectedTitle"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    if action == p1_views::ACTION_RESET_MENU_ITEM_USAGE {
+                        if !bundle_key.is_empty() && !menu_path.is_empty() {
+                            self.store
+                                .reset_menu_bar_usage(&bundle_key, Some(&menu_path))?;
+                        }
+                        let active_query = self.input.read(cx).text().to_owned();
+                        self.rebuild_menu_items_view(&active_query);
+                        self.status = Some(i18n::text("Reset menu item usage"));
+                        return Ok(());
+                    }
                     let pid = selected_item["pid"]
                         .as_u64()
                         .and_then(|v| u32::try_from(v).ok())
@@ -20731,6 +22004,11 @@ impl Launcher {
                         let _ = this.update(cx, |launcher, cx| {
                             match res {
                                 Ok(()) => {
+                                    if !bundle_key.is_empty() && !menu_path.is_empty() {
+                                        let _ = launcher
+                                            .store
+                                            .record_menu_bar_usage(&bundle_key, &menu_path);
+                                    }
                                     let msg = format!(
                                         "{}: {expected_title}",
                                         i18n::text("Triggered menu item")
@@ -20743,10 +22021,10 @@ impl Launcher {
                                     cx.hide();
                                 }
                                 Err(err) => {
-                        if !launcher.handle_permission_error(&err, cx) {
-                            launcher.status = Some(err.to_string());
-                        }
-                    }
+                                    if !launcher.handle_permission_error(&err, cx) {
+                                        launcher.status = Some(err.to_string());
+                                    }
+                                }
                             }
                             cx.notify();
                         });
@@ -23729,6 +25007,7 @@ impl Launcher {
     }
 
     pub(crate) fn refresh(&mut self) {
+        self.sync_disk_settings_and_mcp();
         if let Ok(usage) = self.store.launcher_usage() {self.launcher_usage = usage;}
         if let Ok(preferences) = self.store.launcher_preferences() {self.launcher_preferences = preferences;}
         if let Ok(tags) = self.store.all_content_tags() {self.content_tags = tags;}
@@ -23803,6 +25082,8 @@ impl Launcher {
         self.entries.insert(0, Entry { id: "xcast:quicklink-import".into(), kind: EntryKind::Command, title: "Import Quicklinks".into(), subtitle: "Review a Quicklink JSON file before importing".into(), target: String::new() });
         self.entries.insert(0, Entry { id: "xcast:quicklink-export".into(), kind: EntryKind::Command, title: "Export Quicklinks".into(), subtitle: "Export unencrypted Quicklink JSON".into(), target: String::new() });
         self.entries.insert(0, Entry { id: "xcast:snippet-import".into(), kind: EntryKind::Command, title: "Import Snippets".into(), subtitle: "Review a snippet JSON file before importing".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:import-alfred-snippets".into(), kind: EntryKind::Command, title: "Import Alfred Snippets".into(), subtitle: "Import Alfred snippet JSON files or collections locally".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:import-macos-text-replacements".into(), kind: EntryKind::Command, title: "Import macOS Text Replacements".into(), subtitle: "Import System Settings Text Replacements (.plist) locally".into(), target: String::new() });
         self.entries.insert(0, Entry { id: "xcast:snippet-export".into(), kind: EntryKind::Command, title: "Export Snippets".into(), subtitle: "Export unencrypted snippet JSON".into(), target: String::new() });
         self.entries.insert(0, Entry { id: "xcast:browse-tags".into(), kind: EntryKind::Command, title: "Filter by Tag".into(), subtitle: "Browse tagged snippets and quicklinks".into(), target: String::new() });
         self.entries.insert(0, Entry { id: "xcast:themes".into(), kind: EntryKind::Command, title: "Themes".into(), subtitle: "Built-in presets and custom color themes".into(), target: String::new() });
@@ -24122,6 +25403,7 @@ impl Launcher {
             ("xcast:backup-schedule", "Scheduled Backups", "Configure automatic daily or weekly local v1 backups"),
             ("xcast:online-calculator", "Online Calculator Settings", "Opt-in weather, forecast, distance and flight queries"),
             ("xcast:dictate", "Dictate", "Speech-to-text capture, formatting styles, AI cleanup and history"),
+            ("xcast:dictate-to-ai", "Dictate to AI", "Dictate a voice prompt directly into AI Chat"),
             ("xcast:generate-image", "Generate Image", "Generate AI images into local storage with OpenAI-compatible profiles"),
             ("xcast:cli-providers", "CLI AI Providers", "Detect and activate Claude Code CLI or Codex CLI subscription profiles"),
             ("xcast:ai-commands", "AI Commands", "Ask, summarize, translate and rewrite with your configured provider"),
@@ -24219,9 +25501,10 @@ impl Launcher {
                 self.entries.push(entry);
             }
         }
+        let day_first = self.general_settings.region_defaults().day_first;
         if self.query.trim().is_empty() {
             rank_launcher_entries(&mut self.entries, &self.launcher_usage);
-        } else if let Some(entry) = xcast_core::calculator_entry(&self.query) {
+        } else if let Some(entry) = evaluate_calculator_for_region(&self.query, day_first) {
             self.entries = vec![entry];
         } else if self.query.trim().starts_with('=') {
             self.entries.clear();
@@ -24230,9 +25513,7 @@ impl Launcher {
             let (entry, message) = self.currency.result(&self.query);
             self.entries = entry.into_iter().collect();
             self.status = message;
-        } else if self.online_calc_settings.enabled
-            && xcast_core::calculator_online::parse_online_query(&self.query).is_some()
-        {
+        } else if online_calc_query_allowed(&self.query, &self.online_calc_settings) {
             let key = self.query.trim().to_ascii_lowercase();
             if let Some(hit) = self.online_calc_cache.get(&key) {
                 self.entries = vec![Entry {
@@ -25158,7 +26439,12 @@ impl Launcher {
             return Ok(());
         }
         if entry.id == "xcast:dictate" {
+            self.dictation_to_ai = false;
             self.open_dictation_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:dictate-to-ai" {
+            self.open_dictate_to_ai_view(cx);
             return Ok(());
         }
         if entry.id == "xcast:generate-image" {
@@ -25321,6 +26607,14 @@ impl Launcher {
         if entry.id == "xcast:quicklink-import" { self.begin_quicklink_import(cx); return Ok(()); }
         if entry.id == "xcast:quicklink-export" { self.begin_quicklink_export(cx); return Ok(()); }
         if entry.id == "xcast:snippet-import" { self.begin_snippet_import(cx); return Ok(()); }
+        if entry.id == "xcast:import-alfred-snippets" {
+            self.begin_snippet_import_with_source(SnippetImportSource::Alfred, cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:import-macos-text-replacements" {
+            self.begin_snippet_import_with_source(SnippetImportSource::MacosTextReplacements, cx);
+            return Ok(());
+        }
         if entry.id == "xcast:snippet-export" { self.begin_snippet_export(cx); return Ok(()); }
         if entry.id == "xcast:text-expansion" {
             let settings = self.store.text_expansion_settings()?;
@@ -25433,7 +26727,8 @@ impl Launcher {
                 cx,
             );
             self.selected = 0;
-            self.refresh_clipboard("")?;
+            self.reset_clipboard_file_checks();
+            self.refresh_clipboard("", cx)?;
             self.spawn_background_clipboard_ocr(cx);
             self.status = Some(if self.clipboard_settings.enabled {
                 "Local only · marked sensitive/temporary content is skipped".into()
@@ -26684,7 +27979,7 @@ impl Render for Launcher {
                                     this.clipboard_filter = filter;
                                     this.selected = 0;
                                     let query = this.clipboard_query.clone();
-                                    if let Err(error) = this.refresh_clipboard(&query) {
+                                    if let Err(error) = this.refresh_clipboard(&query, cx) {
                                         this.status = Some(error.to_string());
                                     }
                                     cx.notify();
@@ -26855,6 +28150,11 @@ impl Render for Launcher {
                         String::new()
                     }
                 );
+                let file_unavailable_badge = item
+                    .is_file()
+                    .then(|| self.clipboard_file_status.get(&item.id).copied())
+                    .flatten()
+                    .and_then(clipboard_file_badge_label);
                 let selected = index == self.selected;
                 div()
                     .relative()
@@ -26907,7 +28207,23 @@ impl Render for Launcher {
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(colors.text)
                                     .child(title),
-                            ),
+                            )
+                            .when_some(file_unavailable_badge, |row, badge| {
+                                row.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(px(4.))
+                                        .bg(rgba(0xEF44442E))
+                                        .border_1()
+                                        .border_color(rgba(0xEF444466))
+                                        .text_size(px(10.))
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(rgba(0xF87171FF))
+                                        .child(badge),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -27166,6 +28482,11 @@ impl Render for Launcher {
                             truncated
                         }
                     });
+                let detail_unavailable_badge = item
+                    .is_file()
+                    .then(|| self.clipboard_file_status.get(&item.id).copied())
+                    .flatten()
+                    .and_then(clipboard_file_badge_label);
                 div()
                     .relative()
                     .child(accessibility::frame("clipboard-detail"))
@@ -27182,6 +28503,24 @@ impl Render for Launcher {
                     .flex()
                     .flex_col()
                     .gap_2()
+                    .when_some(detail_unavailable_badge, |pane, badge| {
+                        pane.child(
+                            div()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(6.))
+                                .bg(rgba(0xEF444424))
+                                .border_1()
+                                .border_color(rgba(0xEF444455))
+                                .text_size(px(11.))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(rgba(0xF87171FF))
+                                .child(format!(
+                                    "{badge} · {}",
+                                    i18n::text("File moved or deleted on disk")
+                                )),
+                        )
+                    })
                     .when_some(item.display_title(), |pane, custom| {
                         pane.child(
                             div()
@@ -29888,6 +31227,23 @@ fn main() -> Result<()> {
                                 entry,
                             );
                         }
+                        let notes_revision = Arc::new(std::sync::atomic::AtomicU64::new(0));
+                        let mcp_data_revision = Arc::new(std::sync::atomic::AtomicU64::new(0));
+                        let general_settings_path = xcast_core::GeneralSettings::default_path();
+                        let general_settings_stamp =
+                            mcp_server_host::FileStamp::for_path(&general_settings_path);
+                        let general_settings =
+                            xcast_core::GeneralSettings::load_from(&general_settings_path)
+                                .unwrap_or_default();
+                        let online_calc_path =
+                            xcast_core::calculator_online::OnlineCalculatorSettings::default_path();
+                        let online_calc_settings_stamp =
+                            mcp_server_host::FileStamp::for_path(&online_calc_path);
+                        let online_calc_settings =
+                            xcast_core::calculator_online::OnlineCalculatorSettings::load_from(
+                                &online_calc_path,
+                            )
+                            .unwrap_or_default();
                         let mut launcher = Launcher {
                             ai_command_draft: None,
                             host_form: None,
@@ -29981,6 +31337,11 @@ fn main() -> Result<()> {
                             container_operation: false,
                             clipboard_watcher: None,
                             clipboard_items: Vec::new(),
+                            clipboard_file_status: HashMap::new(),
+                            clipboard_file_inflight_ids: HashSet::new(),
+                            clipboard_file_check_gen: 0,
+                            clipboard_file_check_tx: None,
+                            clipboard_file_check_rx: None,
                             clipboard_settings: xcast_core::ClipboardSettings::default(),
                             clipboard_confirm_clear: false,
                             clipboard_confirm_clear_unpinned: false,
@@ -29996,7 +31357,7 @@ fn main() -> Result<()> {
                             )
                             .unwrap_or_default(),
                             notes_window: None,
-                            notes_revision: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                            notes_revision: Arc::clone(&notes_revision),
                             notes_seen_revision: 0,
                             ai_chat_window: None,
                             ai_chat_revision: Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -30036,14 +31397,15 @@ fn main() -> Result<()> {
                             auto_quit_tracker: Default::default(),
                             auto_quit_last_check: std::time::Instant::now(),
                             backup_schedule_last_check: std::time::Instant::now(),
-                            online_calc_settings: xcast_core::calculator_online::OnlineCalculatorSettings::load_from(
-                                &xcast_core::calculator_online::OnlineCalculatorSettings::default_path(),
-                            )
-                            .unwrap_or_default(),
+                            online_calc_settings,
+                            online_calc_settings_stamp,
                             online_calc_cache: HashMap::new(),
                             online_calc_pending: HashSet::new(),
+                            general_settings,
+                            general_settings_stamp,
                             translator_source: "auto".into(),
                             translator_target: xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID.into(),
+                            translator_previous_source_lang: None,
                             translator_input: String::new(),
                             translator_result: String::new(),
                             translator_pending_choice: None,
@@ -30059,6 +31421,18 @@ fn main() -> Result<()> {
                             dictation_preview: String::new(),
                             dictation_stream: None,
                             dictation_target_pid: None,
+                            dictation_to_ai: false,
+                            menu_items_cache: Vec::new(),
+                            menu_items_app_name: String::new(),
+                            menu_items_bundle_id: String::new(),
+                            menu_items_pid: 0,
+                            local_mcp_host: mcp_server_host::LocalMcpHost::new_default(
+                                Arc::clone(&notes_revision),
+                                Arc::clone(&mcp_data_revision),
+                            ),
+                            mcp_data_revision,
+                            mcp_data_seen_revision: 0,
+                            mcp_reconcile_last_check: std::time::Instant::now(),
                             quick_ai_mentions_catalog: Vec::new(),
                             quick_ai_mentions_selection: 0,
                             quick_ai_mentions_dismissed_at: None,
@@ -30088,6 +31462,9 @@ fn main() -> Result<()> {
                         };
                         if let Err(error) = launcher.start_clipboard() { launcher.status = Some(error.to_string()); }
                         if let Err(error) = launcher.text_expander.sync(&launcher.store, &Launcher::expansion_data()) { launcher.status = Some(error.to_string()); }
+                        if let Some(error) = launcher.local_mcp_host.reconcile() {
+                            launcher.status = Some(error);
+                        }
                         cx.subscribe(&launcher.input, |launcher: &mut Launcher, _, event: &input::InlineEmojiAccepted, cx| {
                             launcher.record_emoji_use(&event.0);
                             launcher.configure_inline_emoji(cx);
@@ -30108,6 +31485,13 @@ fn main() -> Result<()> {
             launcher.main_window = Some(view);
         });
         window_lifecycle::install(view, cx);
+        cx.on_app_quit(move |cx| {
+            let _ = view.update(cx, |launcher, _, _| {
+                launcher.local_mcp_host.stop();
+            });
+            async {}
+        })
+        .detach();
         let input_entity = view.read(cx).expect("read launcher").input.clone();
         let observer_view = view;
         let shortcut_view = view.entity(cx).expect("read launcher entity");
@@ -30242,6 +31626,9 @@ fn main() -> Result<()> {
                             return true;
                         }
                     }
+                    if launcher.dropdown_popup.is_some() {
+                        return false;
+                    }
                     let Mode::ExtensionView { view, .. } = &launcher.mode else {
                         return false;
                     };
@@ -30293,7 +31680,7 @@ fn main() -> Result<()> {
                     launcher.request_currency(cx);
                     launcher.request_online_calculator(cx);
                 } else if matches!(launcher.mode, Mode::ClipboardHistory) {
-                    if let Err(error) = launcher.refresh_clipboard(&query) { launcher.status = Some(error.to_string()); }
+                    if let Err(error) = launcher.refresh_clipboard(&query, cx) { launcher.status = Some(error.to_string()); }
                 } else if matches!(launcher.mode, Mode::FileSearch) {
                     if launcher.file_query != query {
                         launcher.request_files(query, cx);
@@ -30506,6 +31893,18 @@ fn main() -> Result<()> {
                     launcher.show_notification(serde_json::json!({"type":"hud","title":title}), cx);
                     cx.notify();
                 }
+                let latest_mcp_rev = launcher.mcp_data_revision.load(Ordering::Relaxed);
+                if latest_mcp_rev != launcher.mcp_data_seen_revision {
+                    launcher.mcp_data_seen_revision = latest_mcp_rev;
+                    if matches!(launcher.mode, Mode::Search) {
+                        launcher.refresh();
+                        cx.notify();
+                    }
+                }
+                if launcher.mcp_reconcile_last_check.elapsed() >= Duration::from_secs(1) {
+                    launcher.mcp_reconcile_last_check = std::time::Instant::now();
+                    launcher.sync_disk_settings_and_mcp();
+                }
                 launcher.poll_due_automations(cx);
                 launcher.poll_dictation_stream(cx);
                 if launcher.focus_session.is_some() {
@@ -30670,9 +32069,12 @@ fn main() -> Result<()> {
                         launcher.spawn_background_clipboard_ocr(cx);
                     }
                 }
+                if launcher.poll_clipboard_file_checks(cx) {
+                    cx.notify();
+                }
                 if matches!(launcher.mode, Mode::ClipboardHistory) && (changed || message.is_some()) {
                     let query = launcher.input.read(cx).text().to_owned();
-                    if let Err(error) = launcher.refresh_clipboard(&query) { message = Some(error.to_string()); }
+                    if let Err(error) = launcher.refresh_clipboard(&query, cx) { message = Some(error.to_string()); }
                     if let Some(message) = message { launcher.status = Some(message); }
                     cx.notify();
                 }

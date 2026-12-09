@@ -104,7 +104,69 @@ impl TranslatorReplyState {
     }
 }
 
+pub(crate) fn resolve_translator_pair_with_state(
+    source_lang: &str,
+    target_lang: &str,
+    text: &str,
+    chinese_target: &str,
+    previous_source_lang: &mut Option<String>,
+) -> Result<xcast_core::translator::BidirectionalResolution> {
+    if source_lang != "auto" {
+        *previous_source_lang = Some(source_lang.to_owned());
+    }
+    let resolved = xcast_core::translator::resolve_translation_pair_with_fallback(
+        source_lang,
+        target_lang,
+        text,
+        chinese_target,
+        previous_source_lang.as_deref(),
+    )?;
+    if let xcast_core::translator::BidirectionalResolution::Resolved {
+        source_lang: ref eff_source,
+        target_lang: ref eff_target,
+        ..
+    } = resolved
+    {
+        let flipped = !target_lang
+            .trim()
+            .eq_ignore_ascii_case(xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID)
+            && eff_source.eq_ignore_ascii_case(target_lang.trim())
+            && !eff_target.eq_ignore_ascii_case(target_lang.trim());
+        if !flipped {
+            if eff_source != "auto" {
+                *previous_source_lang = Some(eff_source.clone());
+            } else if let Some(detected) = xcast_core::translator::detect_language(text.trim()) {
+                if !detected.eq_ignore_ascii_case(eff_target) {
+                    *previous_source_lang = Some(detected.to_owned());
+                }
+            }
+        }
+    }
+    Ok(resolved)
+}
+
 impl Launcher {
+    pub(crate) fn record_translator_source_selection(&mut self, source_lang: &str) {
+        if source_lang != "auto" && !source_lang.trim().is_empty() {
+            self.translator_previous_source_lang = Some(source_lang.trim().to_owned());
+        }
+    }
+
+    pub(crate) fn resolve_manual_translation_pair(
+        &mut self,
+        source_lang: &str,
+        target_lang: &str,
+        text: &str,
+    ) -> Result<xcast_core::translator::BidirectionalResolution> {
+        resolve_translator_pair_with_state(
+            source_lang,
+            target_lang,
+            text,
+            Self::preferred_chinese_target(),
+            &mut self.translator_previous_source_lang,
+        )
+    }
+
     pub(crate) fn preferred_chinese_target() -> &'static str {
         if i18n::emoji_locale() == xcast_core::emoji_symbols::EmojiLocale::TraditionalChinese {
             "zh-TW"
@@ -510,11 +572,12 @@ impl Launcher {
             xcast_core::translator::validate_translation_request("auto", tgt, &text)?;
             ("auto".to_owned(), tgt.to_owned())
         } else {
-            match xcast_core::translator::resolve_translation_pair(
+            match resolve_translator_pair_with_state(
                 "auto",
                 xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID,
                 &text,
                 Self::preferred_chinese_target(),
+                &mut self.translator_previous_source_lang,
             )? {
                 xcast_core::translator::BidirectionalResolution::NeedsChoice { detected } => {
                     self.translator_reply.pending_choice = Some(detected);
@@ -1439,11 +1502,12 @@ impl Launcher {
         self.translator_resolved_target = xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID.into();
         self.translator_provider_label.clear();
         self.translator_segment_progress = None;
-        match xcast_core::translator::resolve_translation_pair(
+        match resolve_translator_pair_with_state(
             "auto",
             xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID,
             &selected,
             Self::preferred_chinese_target(),
+            &mut self.translator_previous_source_lang,
         ) {
             Ok(xcast_core::translator::BidirectionalResolution::Resolved {
                 source_lang,
@@ -1637,5 +1701,117 @@ mod tests {
         assert_eq!(state.error, None);
         assert_eq!(state.tone, xcast_core::translator::ReplyTone::Formal);
         assert!(!state.use_context);
+    }
+
+    #[test]
+    fn generalized_auto_flip_honors_previous_source_and_preserves_zh_en_needs_choice() {
+        use xcast_core::translator::{
+            BidirectionalResolution, ZhEnDetection, BIDIRECTIONAL_ZH_EN_ID,
+        };
+
+        let mut prev_source: Option<String> = None;
+
+        // 1. Fixed target with no prior source: Japanese input with target="ja" flips to "en".
+        assert_eq!(
+            resolve_translator_pair_with_state(
+                "auto",
+                "ja",
+                "こんにちは、元気ですか？",
+                "zh-CN",
+                &mut prev_source,
+            )
+            .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "ja".into(),
+                target_lang: "en".into(),
+                detected: ZhEnDetection::Unknown,
+            }
+        );
+        assert_eq!(prev_source, None);
+
+        // 2. Non-flipped German -> Japanese records detected "de" as previous_source_lang.
+        assert_eq!(
+            resolve_translator_pair_with_state(
+                "auto",
+                "ja",
+                "Guten Morgen, wie geht es dir heute?",
+                "zh-CN",
+                &mut prev_source,
+            )
+            .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "auto".into(),
+                target_lang: "ja".into(),
+                detected: ZhEnDetection::English,
+            }
+        );
+        assert_eq!(prev_source.as_deref(), Some("de"));
+
+        // 3. Subsequent Japanese input with target="ja" auto-flips to previous_source_lang ("de")
+        //    and preserves "de" for repeated Japanese replies.
+        assert_eq!(
+            resolve_translator_pair_with_state(
+                "auto",
+                "ja",
+                "こんにちは、元気ですか？",
+                "zh-CN",
+                &mut prev_source,
+            )
+            .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "ja".into(),
+                target_lang: "de".into(),
+                detected: ZhEnDetection::Unknown,
+            }
+        );
+        assert_eq!(prev_source.as_deref(), Some("de"));
+
+        // 4. Explicit source + target flips to source when input is already in target.
+        assert_eq!(
+            resolve_translator_pair_with_state(
+                "fr",
+                "en",
+                "Hello, how are you doing today?",
+                "zh-CN",
+                &mut prev_source,
+            )
+            .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "en".into(),
+                target_lang: "fr".into(),
+                detected: ZhEnDetection::English,
+            }
+        );
+        assert_eq!(prev_source.as_deref(), Some("fr"));
+
+        // 5. zh-en bidirectional mode preserves auto-detect and mixed-text NeedsChoice.
+        assert_eq!(
+            resolve_translator_pair_with_state(
+                "auto",
+                BIDIRECTIONAL_ZH_EN_ID,
+                "今天天气不错",
+                "zh-CN",
+                &mut prev_source,
+            )
+            .unwrap(),
+            BidirectionalResolution::Resolved {
+                source_lang: "zh-CN".into(),
+                target_lang: "en".into(),
+                detected: ZhEnDetection::Chinese,
+            }
+        );
+        assert_eq!(
+            resolve_translator_pair_with_state(
+                "auto",
+                BIDIRECTIONAL_ZH_EN_ID,
+                "使用 Rust 构建 launcher",
+                "zh-CN",
+                &mut prev_source,
+            )
+            .unwrap(),
+            BidirectionalResolution::NeedsChoice {
+                detected: ZhEnDetection::Mixed,
+            }
+        );
     }
 }
