@@ -659,10 +659,20 @@
     "已切換目前 AI 提供者",
     "アクティブな AI プロバイダーを切り替えました"
   ],
+  "Active Application": [
+    "当前应用",
+    "目前應用程式",
+    "アクティブなアプリ"
+  ],
   "Active Configuration": [
     "当前配置",
     "目前設定",
     "現在の設定"
+  ],
+  "Active Display": [
+    "当前显示器",
+    "目前顯示器",
+    "アクティブディスプレイ"
   ],
   "Active Provider": [
     "当前提供商",
@@ -674,6 +684,11 @@
     "目前團隊",
     "アクティブなチーム"
   ],
+  "Active Window": [
+    "当前窗口",
+    "目前視窗",
+    "アクティブウィンドウ"
+  ],
   "Active custom theme": [
     "当前自定义主题",
     "目前自訂主題",
@@ -683,6 +698,11 @@
     "无法获取当前窗口的位置与尺寸",
     "無法取得目前視窗的位置與尺寸",
     "アクティブなウィンドウの位置・サイズを取得できません"
+  ],
+  "Active window cannot be moved": [
+    "无法移动当前窗口",
+    "無法移動目前視窗",
+    "アクティブなウィンドウを移動できません"
   ],
   "Active window cannot be moved or resized via Accessibility": [
     "当前窗口不支持通过辅助功能移动或调整大小",
@@ -1074,10 +1094,20 @@
     "所有類別",
     "すべてのカテゴリー"
   ],
+  "All Displays": [
+    "所有显示器",
+    "所有顯示器",
+    "すべてのディスプレイ"
+  ],
   "All Extensions": [
     "所有扩展",
     "所有擴充功能",
     "すべての拡張機能"
+  ],
+  "All Grids": [
+    "所有网格",
+    "所有網格",
+    "すべてのグリッド"
   ],
   "All Tags": [
     "全部标签",
@@ -1223,6 +1253,11 @@
     "Anthropic",
     "Anthropic",
     "Anthropic"
+  ],
+  "App": [
+    "应用",
+    "應用",
+    "アプリ"
   ],
   "App Bundle Only": [
     "仅选择应用本体",
@@ -1453,6 +1488,11 @@
     "参数（空格分隔）",
     "參數（空白分隔）",
     "引数（スペース区切り）"
+  ],
+  "Arrange all windows of an application into a display grid": [
+    "将应用的所有窗口排列到显示器网格中",
+    "將應用程式的所有視窗排列至顯示器網格中",
+    "アプリのすべてのウィンドウをディスプレイのグリッドに配置"
   ],
   "Ask AI": [
     "询问 AI",
@@ -1718,6 +1758,16 @@
     "登录后每 60 秒自动同步已启用的分类",
     "登入後每 60 秒自動同步已啟用的分類",
     "サインイン中、有効なカテゴリを 60 秒ごとに自動同期します"
+  ],
+  "Automatically tile all windows of the active app": [
+    "自动平铺当前活动应用的所有窗口",
+    "自動並排目前使用中應用程式的所有視窗",
+    "アクティブなアプリのすべてのウィンドウを自動でタイル配置"
+  ],
+  "Automatically tile all windows of the active application": [
+    "自动平铺当前活动应用程序的所有窗口",
+    "自動並排目前使用中應用程式的所有視窗",
+    "アクティブなアプリケーションのすべてのウィンドウを自動でタイル配置"
   ],
   "Automation Name": [
     "自动化名称",
@@ -2039,6 +2089,11 @@
     "右下四分之一",
     "右下 1/4"
   ],
+  "Bounds": [
+    "位置与大小",
+    "位置與大小",
+    "位置とサイズ"
+  ],
   "Branch": [
     "分支",
     "分支",
@@ -2339,6 +2394,21 @@
     "無法列出保留的資料：{error}",
     "保持したデータを表示できません：{error}"
   ],
+  "Cannot move window across Spaces on the same display (`{from}` -> `{to}`)": [
+    "无法在同一显示器的不同调度中心空间之间移动窗口（`{from}` -> `{to}`）",
+    "無法在同一顯示器的不同桌面空間之間移動視窗（`{from}` -> `{to}`）",
+    "同一ディスプレイ上の別スペース間ではウィンドウを移動できません（`{from}` -> `{to}`）"
+  ],
+  "Cannot move window from inactive desktop Space `{space}`": [
+    "无法从非活动桌面空间 `{space}` 移动窗口",
+    "無法從非使用中的桌面空間 `{space}` 移動視窗",
+    "非アクティブなデスクトップスペース `{space}` からウィンドウを移動できません"
+  ],
+  "Cannot move window to inactive desktop Space `{space}`": [
+    "无法将窗口移动到非活动桌面空间 `{space}`",
+    "無法將視窗移動到非使用中的桌面空間 `{space}`",
+    "非アクティブなデスクトップスペース `{space}` へウィンドウを移動できません"
+  ],
   "Cap policy": [
     "上限策略",
     "上限原則",
@@ -2463,6 +2533,11 @@
     "正在捕获窗口布局…",
     "正在擷取視窗佈局…",
     "レイアウトを保存中…"
+  ],
+  "Cascade": [
+    "层叠",
+    "層疊",
+    "カスケード"
   ],
   "Catalog Public Key": [
     "目录签名公钥",
@@ -2693,6 +2768,11 @@
     "选择 Alfred 片段 .json 文件或集合文件夹以在本地导入前预览。",
     "選擇 Alfred 片段 .json 檔案或集合資料夾以在本機匯入前預覽。",
     "ローカルインポート前にプレビューする Alfred スニペットの .json ファイルまたはコレクションフォルダを選択してください。"
+  ],
+  "Choose an asset": [
+    "选择一个资源",
+    "選擇一個資源",
+    "アセットを選択"
   ],
   "Choose an exported macOS Text Replacements (.plist) file to preview before importing locally.": [
     "选择导出的 macOS 文本替换 (.plist) 文件以在本地导入前预览。",
@@ -4299,10 +4379,20 @@
     "無法開啟儲存對話框",
     "保存ダイアログを開けませんでした"
   ],
+  "Could not position any windows for {app}": [
+    "无法定位 {app} 的任何窗口",
+    "無法定位 {app} 的任何視窗",
+    "{app} のウィンドウを 1 つも配置できませんでした"
+  ],
   "Could not quit": [
     "无法退出",
     "無法結束",
     "終了できませんでした"
+  ],
+  "Could not restore last tiled windows": [
+    "无法恢复上次平铺的窗口",
+    "無法還原上次並排的視窗",
+    "前回タイル配置したウィンドウを復元できませんでした"
   ],
   "Could not save AI keyword": [
     "无法保存 AI 关键词",
@@ -4459,6 +4549,11 @@
     "目前裝置",
     "現在のデバイス"
   ],
+  "Current Display": [
+    "当前显示器",
+    "目前顯示器",
+    "現在のディスプレイ"
+  ],
   "Current clipboard is empty, already saved, or marked private": [
     "当前剪贴板为空、已保存或已标记为私密",
     "目前剪貼簿為空、已儲存或已標記為私密",
@@ -4488,6 +4583,11 @@
     "自定义时长",
     "自訂持續時間",
     "カスタム時間"
+  ],
+  "Custom Grid": [
+    "自定义网格",
+    "自訂網格",
+    "カスタムグリッド"
   ],
   "Custom Keywords": [
     "自定义关键词",
@@ -4578,6 +4678,11 @@
     "切换筛选",
     "切換篩選",
     "フィルターを切り替え"
+  ],
+  "Cycle Grid Family": [
+    "切换网格分组",
+    "切換網格群組",
+    "グリッド種別を切り替え"
   ],
   "Cycle Hosted AI Model": [
     "切换托管 AI 模型",
@@ -5293,6 +5398,11 @@
     "关闭输出",
     "關閉輸出",
     "出力を閉じる"
+  ],
+  "Display": [
+    "显示器",
+    "顯示器",
+    "ディスプレイ"
   ],
   "Display Name": [
     "显示名称",
@@ -6049,6 +6159,11 @@
     "Esc 返回",
     "Esc で戻る"
   ],
+  "Escape to cancel": [
+    "按 Esc 取消",
+    "按 Esc 取消",
+    "Esc キーでキャンセル"
+  ],
   "Escape to return": [
     "Esc 返回",
     "Esc 返回",
@@ -6058,6 +6173,11 @@
     "Esc 返回搜索",
     "Esc 返回搜尋",
     "Esc で検索に戻る"
+  ],
+  "Exact Match": [
+    "精确匹配",
+    "精確符合",
+    "完全一致"
   ],
   "Exact prompt to send": [
     "将发送的完整提示词",
@@ -6679,6 +6799,11 @@
     "檔案無法使用 — 原檔案已被刪除或移動",
     "ファイルを利用できません — 元のファイルが削除または移動されました"
   ],
+  "Filename · content: indexed contents": [
+    "文件名 · content: 索引内容",
+    "檔案名稱 · content: 索引內容",
+    "ファイル名 · content: インデックス済み内容"
+  ],
   "Files": [
     "文件",
     "檔案",
@@ -6724,10 +6849,20 @@
     "篩選 AI 技能",
     "AI スキルを絞り込む"
   ],
+  "Filter Apple Shortcuts": [
+    "筛选 Apple 快捷指令",
+    "篩選 Apple 捷徑",
+    "Apple ショートカットを絞り込み"
+  ],
   "Filter CLI AI providers": [
     "筛选命令行 AI 提供商",
     "篩選命令列 AI 提供者",
     "CLI AI プロバイダーを絞り込み"
+  ],
+  "Filter CLI providers": [
+    "筛选 CLI 提供商",
+    "篩選 CLI 提供者",
+    "CLI プロバイダーを絞り込み"
   ],
   "Filter MCP servers": [
     "筛选 MCP 服务器",
@@ -6744,6 +6879,16 @@
     "篩選操作",
     "アクションを絞り込む"
   ],
+  "Filter audio output or input devices": [
+    "筛选音频输出或输入设备",
+    "篩選音訊輸出或輸入裝置",
+    "オーディオ出力・入力デバイスを絞り込み"
+  ],
+  "Filter auto-quit rules": [
+    "筛选自动退出规则",
+    "篩選自動結束規則",
+    "自動終了ルールを絞り込み"
+  ],
   "Filter automation runs": [
     "筛选运行历史",
     "篩選執行紀錄",
@@ -6753,6 +6898,16 @@
     "按标签筛选",
     "依標籤篩選",
     "タグで絞り込み"
+  ],
+  "Filter cameras": [
+    "筛选摄像头",
+    "篩選攝影機",
+    "カメラを絞り込み"
+  ],
+  "Filter community extensions": [
+    "筛选社区扩展",
+    "篩選社群擴充功能",
+    "コミュニティ拡張機能を絞り込み"
   ],
   "Filter enterprise audit log events": [
     "筛选企业审计日志事件",
@@ -6789,6 +6944,21 @@
     "篩選託管 AI 團隊、模型、帳單與明細（按 Tab 輸入提示詞）",
     "ホスト AI チーム・モデル・請求・履歴を絞り込み（Tab でプロンプト入力）"
   ],
+  "Filter layouts or type custom grid (e.g. 4x2, 5x2, 3x4)": [
+    "筛选布局或输入自定义网格（如 4x2、5x2、3x4）",
+    "篩選佈局或輸入自訂網格（如 4x2、5x2、3x4）",
+    "レイアウトを絞り込むかカスタムグリッド（例：4x2、5x2、3x4）を入力"
+  ],
+  "Filter menu items": [
+    "筛选菜单项",
+    "篩選選單項目",
+    "メニュー項目を絞り込み"
+  ],
+  "Filter open browser tabs": [
+    "筛选已打开的浏览器标签页",
+    "篩選已開啟的瀏覽器分頁",
+    "開いているブラウザタブを絞り込み"
+  ],
   "Filter options": [
     "筛选选项",
     "篩選選項",
@@ -6799,10 +6969,35 @@
     "依名稱或 PID 篩選行程",
     "名前または PID でプロセスを絞り込む"
   ],
+  "Filter processes by name, PID, or user": [
+    "按名称、PID 或用户筛选进程",
+    "依名稱、PID 或使用者篩選處理程序",
+    "名前・PID・ユーザーでプロセスを絞り込み"
+  ],
+  "Filter quicklink presets": [
+    "筛选快捷链接预设",
+    "篩選快速連結預設",
+    "クイックリンクプリセットを絞り込み"
+  ],
   "Filter related files or press Enter on items to toggle": [
     "筛选相关文件或按 Enter 切换选中状态",
     "篩選相關檔案或按 Enter 切換選取狀態",
     "関連ファイルを絞り込むか Enter で対象を切り替え"
+  ],
+  "Filter reminders": [
+    "筛选提醒事项",
+    "篩選提醒事項",
+    "リマインダーを絞り込み"
+  ],
+  "Filter saved colors by name or HEX": [
+    "按名称或 HEX 筛选已保存的颜色",
+    "依名稱或 HEX 篩選已儲存的顏色",
+    "名前または HEX で保存済みカラーを絞り込み"
+  ],
+  "Filter screenshots": [
+    "筛选截图",
+    "篩選螢幕截圖",
+    "スクリーンショットを絞り込み"
   ],
   "Filter scripts or enter folder path to register": [
     "筛选脚本或输入要注册的文件夹路径",
@@ -6813,6 +7008,11 @@
     "筛选会话或输入新的设备名称以重命名",
     "篩選工作階段或輸入新的裝置名稱以重新命名",
     "セッションを絞り込むか、変更後の新しいデバイス名を入力"
+  ],
+  "Filter share services": [
+    "筛选共享服务",
+    "篩選分享服務",
+    "共有サービスを絞り込み"
   ],
   "Filter shared items or type invite email / 64-hex token": [
     "筛选共享项目或输入邀请邮箱 / 64 位十六进制令牌",
@@ -6843,6 +7043,21 @@
     "筛选标签",
     "篩選標籤",
     "タグを絞り込む"
+  ],
+  "Filter tile layouts or type custom CxR (e.g. 4x2, 5x2, 3x3)…": [
+    "筛选平铺布局或输入自定义 CxR（如 4x2、5x2、3x3）…",
+    "篩選並排佈局或輸入自訂 CxR（如 4x2、5x2、3x3）…",
+    "タイルレイアウトを絞り込むかカスタム CxR（例：4x2、5x2、3x3）を入力…"
+  ],
+  "Filter translation history": [
+    "筛选翻译历史",
+    "篩選翻譯歷史",
+    "翻訳履歴を絞り込み"
+  ],
+  "Filter upcoming events": [
+    "筛选即将到来的日程",
+    "篩選即將到來的行程",
+    "今後の予定を絞り込み"
   ],
   "Filter: {title}  ▾": [
     "筛选：{title}  ▾",
@@ -7099,6 +7314,11 @@
     "全螢幕",
     "フルスクリーン"
   ],
+  "Fullscreen Skipped": [
+    "已跳过全屏窗口",
+    "已略過全螢幕視窗",
+    "フルスクリーンをスキップ"
+  ],
   "Game": [
     "游戏",
     "遊戲",
@@ -7108,6 +7328,16 @@
     "游戏库已刷新",
     "遊戲庫已重新整理",
     "ゲームライブラリを更新しました"
+  ],
+  "Gaps": [
+    "间距",
+    "間距",
+    "余白"
+  ],
+  "Gather": [
+    "跨屏归集",
+    "跨螢幕歸集",
+    "集約"
   ],
   "General": [
     "通用",
@@ -7274,10 +7504,20 @@
     "已授權",
     "許可済み"
   ],
+  "Grid": [
+    "网格",
+    "網格",
+    "グリッド"
+  ],
   "Grid Columns": [
     "网格列数",
     "網格欄數",
     "グリッド列数"
+  ],
+  "Grid Slot": [
+    "网格格位",
+    "網格格位",
+    "グリッドスロット"
   ],
   "Group Containers": [
     "组容器",
@@ -8314,10 +8554,20 @@
     "正在啟動",
     "起動しています"
   ],
+  "Layout": [
+    "布局",
+    "佈局",
+    "レイアウト"
+  ],
   "Layout Name": [
     "布局名称",
     "佈局名稱",
     "レイアウト名"
+  ],
+  "Layout `{layout}` produced no tile slots": [
+    "布局 `{layout}` 未生成任何平铺槽位",
+    "佈局 `{layout}` 未產生任何並排槽位",
+    "レイアウト `{layout}` のタイルスロットを生成できませんでした"
   ],
   "Leave blank to block overage beyond included requests and prepaid credits. Requires team owner or admin role.": [
     "留空则阻止超出包含请求数和预付额度的超额消费。需要团队所有者或管理员权限。",
@@ -9274,6 +9524,11 @@
     "將目前視窗移至上一個已連接的顯示器",
     "アクティブなウィンドウを前のディスプレイへ移動"
   ],
+  "Move and resize a window into any display grid slot": [
+    "将窗口移动并调整大小至任意显示器网格格位",
+    "將視窗移動並調整大小至任意顯示器網格格位",
+    "ウィンドウを任意のディスプレイグリッドスロットに移動・リサイズ"
+  ],
   "Move extension files to Trash?": [
     "将扩展文件移到废纸篓？",
     "將擴充功能檔案移到垃圾桶？",
@@ -9664,6 +9919,21 @@
     "無操作",
     "アクションなし"
   ],
+  "No active application": [
+    "没有当前活动应用",
+    "沒有目前使用中的應用程式",
+    "アクティブなアプリがありません"
+  ],
+  "No active application window available to position": [
+    "没有可定位的活动应用窗口",
+    "沒有可定位的使用中應用程式視窗",
+    "配置可能なアクティブアプリのウィンドウがありません"
+  ],
+  "No active application window available to tile": [
+    "没有可平铺的活动应用窗口",
+    "沒有可並排的使用中應用程式視窗",
+    "タイル配置可能なアクティブアプリのウィンドウがありません"
+  ],
   "No active browser tab URL found": [
     "未找到当前浏览器标签页 URL",
     "找不到目前瀏覽器分頁 URL",
@@ -9678,6 +9948,11 @@
     "尚未加载活动设备会话",
     "尚未載入使用中裝置工作階段",
     "アクティブなデバイスセッションが読み込まれていません"
+  ],
+  "No active window": [
+    "没有当前活动窗口",
+    "沒有目前使用中的視窗",
+    "アクティブなウィンドウがありません"
   ],
   "No application items found": [
     "未找到相关应用项目",
@@ -9744,6 +10019,11 @@
     "尚未宣告網域",
     "追加されたドメインはありません"
   ],
+  "No eligible external desktop window found": [
+    "未找到符合条件的外部桌面窗口",
+    "找不到符合條件的外部桌面視窗",
+    "対象となる外部デスクトップウィンドウが見つかりません"
+  ],
   "No email or phone": [
     "无邮箱或电话",
     "無電子郵件或電話",
@@ -9763,6 +10043,11 @@
     "尚未加载扩展包",
     "尚未載入擴充套件",
     "拡張パッケージが読み込まれていません"
+  ],
+  "No external desktop windows available": [
+    "没有可用的外部桌面窗口",
+    "沒有可用的外部桌面視窗",
+    "利用可能な外部デスクトップウィンドウがありません"
   ],
   "No fallback commands configured": [
     "未配置回退命令",
@@ -9869,6 +10154,11 @@
     "沒有匹配的擴展",
     "一致する拡張機能がありません"
   ],
+  "No matching grid slots. Try queries like quarters 1, eighths 3, tenths 10, or 4x2 2,3.": [
+    "没有匹配的网格格位。可尝试输入 quarters 1、eighths 3、tenths 10 或 4x2 2,3。",
+    "找不到符合的網格格位。請嘗試輸入 quarters 1、eighths 3、tenths 10 或 4x2 2,3。",
+    "一致するグリッドスロットがありません。quarters 1、eighths 3、tenths 10、4x2 2,3 などを入力してください。"
+  ],
   "No matching items in folder": [
     "文件夹中没有匹配的项目",
     "檔案夾中沒有符合的項目",
@@ -9893,6 +10183,11 @@
     "没有匹配的设置",
     "沒有匹配的設定",
     "一致する設定がありません"
+  ],
+  "No matching tiling layouts. Type a grid such as 4x2, 5x2, or 3x4.": [
+    "没有匹配的平铺布局。可输入自定义网格，如 4x2、5x2 或 3x4。",
+    "找不到符合的並排佈局。請輸入自訂網格，例如 4x2、5x2 或 3x4。",
+    "一致するタイルレイアウトがありません。4x2、5x2、3x4 のようなグリッドを入力してください。"
   ],
   "No matching window layouts": [
     "没有匹配的窗口布局",
@@ -10079,6 +10374,36 @@
     "無文字預覽",
     "テキストプレビューなし"
   ],
+  "No tileable application windows available": [
+    "没有可平铺的应用窗口",
+    "沒有可並排的應用程式視窗",
+    "タイル配置可能なアプリウィンドウがありません"
+  ],
+  "No tileable applications available": [
+    "没有可平铺的应用",
+    "沒有可並排的應用程式",
+    "タイル配置可能なアプリがありません"
+  ],
+  "No tileable windows for {app} ({fullscreen} fullscreen, {unpositionable} unpositionable skipped)": [
+    "{app} 没有可平铺的窗口（已跳过 {fullscreen} 个全屏窗口、{unpositionable} 个不可定位窗口）",
+    "{app} 沒有可並排的視窗（已略過 {fullscreen} 個全螢幕視窗、{unpositionable} 個無法定位視窗）",
+    "{app} にタイル配置可能なウィンドウがありません（フルスクリーン {fullscreen} 件、配置不可 {unpositionable} 件をスキップ）"
+  ],
+  "No tileable windows for {app} on the current display ({other} available across All Displays)": [
+    "当前显示器上没有 {app} 的可平铺窗口（所有显示器上共有 {other} 个可用）",
+    "目前顯示器上沒有 {app} 的可並排視窗（所有顯示器上共有 {other} 個可用）",
+    "現在のディスプレイに {app} のタイル配置可能なウィンドウがありません（すべてのディスプレイで {other} 件利用可能）"
+  ],
+  "No tileable windows found for {app}": [
+    "未找到 {app} 的可平铺窗口",
+    "找不到 {app} 的可並排視窗",
+    "{app} のタイル配置可能なウィンドウが見つかりません"
+  ],
+  "No tiled window batch to restore": [
+    "没有可恢复的平铺窗口批次",
+    "沒有可還原的並排視窗批次",
+    "復元できるタイル配置バッチがありません"
+  ],
   "No tools advertised by this MCP server": [
     "此 MCP 服务器未声明任何工具",
     "此 MCP 伺服器未宣告任何工具",
@@ -10113,6 +10438,16 @@
     "未检测到视频采集摄像头",
     "未偵測到視訊擷取攝影機",
     "ビデオカメラが見つかりません"
+  ],
+  "No windows could be tiled": [
+    "没有任何窗口可被平铺",
+    "沒有任何視窗可被並排",
+    "タイル配置できたウィンドウがありません"
+  ],
+  "No windows from \"{batch}\" are still open": [
+    "“{batch}”中的窗口均已关闭",
+    "「{batch}」中的視窗均已關閉",
+    "「{batch}」のウィンドウはすべて閉じられています"
   ],
   "None": [
     "无",
@@ -10503,6 +10838,11 @@
     "当前仅有一个可用显示器",
     "目前只有一個可用顯示器",
     "利用可能なディスプレイは 1 台のみです"
+  ],
+  "Only one user desktop Space is available on this display": [
+    "此显示器上仅有一个用户桌面空间",
+    "此顯示器上只有一個使用者桌面空間",
+    "このディスプレイにはユーザーデスクトップスペースが 1 つしかありません"
   ],
   "Only selected local items are exported. Secrets, API keys, cloud/OAuth tokens, clipboard history, and AI conversation history are never included.": [
     "仅导出所选本地项目。绝不包含密钥、API Key、云端/OAuth 令牌、剪贴板历史或 AI 对话记录。",
@@ -11529,6 +11869,11 @@
     "主搜尋釘選的最愛項目",
     "ルート検索で固定されたお気に入り"
   ],
+  "Place a window in any grid cell (halves, quarters, sixths, eighths, tenths, or custom CxR)": [
+    "将窗口放置到任意网格单元格（二分屏、四分屏、六分屏、八分屏、十分屏或自定义 CxR）",
+    "將視窗放置到任意網格儲存格（二分、四分、六分、八分、十分或自訂 CxR）",
+    "ウィンドウを任意のグリッドセル（2・4・6・8・10 分割またはカスタム CxR）に配置"
+  ],
   "Plain Text": [
     "纯文本",
     "純文字",
@@ -11543,6 +11888,11 @@
     "方案、用量和权益",
     "方案、用量和權益",
     "プラン、使用量、利用権限"
+  ],
+  "Planned Slot Assignments": [
+    "预计槽位分配",
+    "預計槽位分配",
+    "割り当て予定のスロット"
   ],
   "Play / Pause Media": [
     "播放 / 暂停媒体",
@@ -11603,6 +11953,21 @@
     "葡萄牙语",
     "葡萄牙語",
     "ポルトガル語"
+  ],
+  "Position": [
+    "位置",
+    "位置",
+    "位置"
+  ],
+  "Position Window": [
+    "定位窗口",
+    "定位視窗",
+    "ウィンドウを配置"
+  ],
+  "Position Window on Display": [
+    "在显示器上定位窗口",
+    "在顯示器上定位視窗",
+    "ディスプレイ上にウィンドウを配置"
   ],
   "Position active window across the first two thirds": [
     "将当前窗口置于横向左侧三分之二区域",
@@ -11668,6 +12033,11 @@
     "将当前窗口置于屏幕上半部分",
     "將目前視窗置於螢幕上半部分",
     "アクティブなウィンドウを画面の上半分に配置"
+  ],
+  "Position on Grid…": [
+    "按网格定位…",
+    "依網格定位…",
+    "グリッドに配置…"
   ],
   "Power off the operating system immediately": [
     "立即关闭操作系统电源",
@@ -12669,6 +13039,11 @@
     "重新整理視窗列表",
     "ウィンドウ一覧を更新"
   ],
+  "Refresh Windows": [
+    "刷新窗口",
+    "重新整理視窗",
+    "ウィンドウを更新"
+  ],
   "Refresh invitations": [
     "刷新邀请列表",
     "重新整理邀請列表",
@@ -12683,6 +13058,11 @@
     "刷新团队资产",
     "重新整理團隊資產",
     "チームアセットを更新"
+  ],
+  "Refreshed open windows": [
+    "已刷新已打开窗口",
+    "已重新整理開啟的視窗",
+    "開いているウィンドウを更新しました"
   ],
   "Refreshing applications…": [
     "正在刷新应用列表…",
@@ -13174,6 +13554,11 @@
     "還原預設值",
     "デフォルトに戻す"
   ],
+  "Restore Last Tiled Windows": [
+    "恢复上次平铺的窗口",
+    "還原上次並排的視窗",
+    "前回タイル配置したウィンドウを復元"
+  ],
   "Restore Last Window": [
     "恢复上一个窗口位置",
     "還原上一個視窗位置",
@@ -13213,6 +13598,16 @@
     "已恢复上次窗口位置与大小",
     "已還原上次視窗位置與大小",
     "直前のウィンドウ位置とサイズを復元しました"
+  ],
+  "Restored {count} window ({detail}": [
+    "已恢复 {count} 个窗口 ({detail}",
+    "已還原 {count} 個視窗 ({detail}",
+    "{count} 個のウィンドウを復元しました ({detail}"
+  ],
+  "Restored {count} windows ({detail}": [
+    "已恢复 {count} 个窗口 ({detail}",
+    "已還原 {count} 個視窗 ({detail}",
+    "{count} 個のウィンドウを復元しました ({detail}"
   ],
   "Restored {snippets} snippets, {quicklinks} quicklinks, {notes} notes, {prefs} preferences, {favs} favorites": [
     "已恢复 {snippets} 个片段、{quicklinks} 个快速链接、{notes} 条笔记、{prefs} 项偏好、{favs} 个收藏",
@@ -13384,6 +13779,11 @@
     "預覽片段",
     "スニペットを確認"
   ],
+  "Review each item · Confirm Import or Cancel": [
+    "逐项检查 · 确认导入或取消",
+    "逐項檢視 · 確認匯入或取消",
+    "各項目を確認 · インポート確定またはキャンセル"
+  ],
   "Review quicklinks from a JSON file": [
     "从 JSON 文件预览快速链接",
     "從 JSON 檔案預覽快速連結",
@@ -13408,6 +13808,11 @@
     "发送前请核对完整提示词。",
     "傳送前請核對完整提示詞。",
     "送信前に正確なプロンプトを確認してください。"
+  ],
+  "Review untrusted manifest before installing": [
+    "安装前请审查不受信任的扩展清单",
+    "安裝前請檢視不受信任的擴充功能清單",
+    "インストール前に信頼されていないマニフェストを確認"
   ],
   "Review, add, delete or disable AI memory and instructions": [
     "查看、添加、删除或禁用 AI 记忆与指令",
@@ -14349,6 +14754,11 @@
     "排程本機備份",
     "スケジュールローカルバックアップ"
   ],
+  "Scope": [
+    "范围",
+    "範圍",
+    "範囲"
+  ],
   "Scope: Configured Folders": [
     "范围：已配置文件夹",
     "範圍：已設定資料夾",
@@ -14594,6 +15004,11 @@
     "搜尋應用和命令",
     "アプリとコマンドを検索"
   ],
+  "Search browser bookmarks": [
+    "搜索浏览器书签",
+    "搜尋瀏覽器書籤",
+    "ブラウザのブックマークを検索"
+  ],
   "Search calculations": [
     "搜索计算记录",
     "搜尋計算記錄",
@@ -14628,6 +15043,11 @@
     "搜索命令、扩展和应用…",
     "搜尋指令、擴展與應用程式…",
     "コマンド、拡張機能、アプリを検索…"
+  ],
+  "Search contacts by name": [
+    "按姓名搜索联系人",
+    "依姓名搜尋聯絡人",
+    "名前で連絡先を検索"
   ],
   "Search conversations": [
     "搜索对话",
@@ -14769,6 +15189,21 @@
     "搜尋系統指令",
     "システムコマンドを検索"
   ],
+  "Search tagged items": [
+    "搜索带标签的项目",
+    "搜尋已加標籤的項目",
+    "タグ付き項目を検索"
+  ],
+  "Search tags": [
+    "搜索标签",
+    "搜尋標籤",
+    "タグを検索"
+  ],
+  "Search themes": [
+    "搜索主题",
+    "搜尋主題",
+    "テーマを検索"
+  ],
   "Search, focus, or tile open windows across applications": [
     "跨应用搜索、切换聚焦或平铺当前打开的窗口",
     "跨應用程式搜尋、切換焦點或並排已開啟的視窗",
@@ -14888,6 +15323,11 @@
     "所选文件",
     "所選檔案",
     "選択したファイル"
+  ],
+  "Selected Grid:": [
+    "已选网格：",
+    "已選網格：",
+    "選択したグリッド："
   ],
   "Selected Item": [
     "所选项目",
@@ -15539,6 +15979,11 @@
     "跳至下一首媒體曲目",
     "次のメディアトラックへスキップ"
   ],
+  "Skipped": [
+    "已跳过",
+    "已略過",
+    "スキップ"
+  ],
   "Sleep": [
     "睡眠",
     "睡眠",
@@ -15568,6 +16013,16 @@
     "正在进入睡眠…",
     "正在進入睡眠…",
     "Mac をスリープ中…"
+  ],
+  "Slot": [
+    "槽位",
+    "槽位",
+    "スロット"
+  ],
+  "Slot Assignments": [
+    "槽位分配",
+    "槽位分配",
+    "スロット割り当て"
   ],
   "Snippet": [
     "文本片段",
@@ -16049,15 +16504,40 @@
     "切換目前團隊",
     "アクティブなチームを切り替え"
   ],
+  "Switch Application": [
+    "切换应用",
+    "切換應用程式",
+    "アプリを切り替え"
+  ],
   "Switch Audio Device": [
     "切换音频设备",
     "切換音訊裝置",
     "オーディオデバイスを切り替え"
   ],
+  "Switch Display": [
+    "切换显示器",
+    "切換顯示器",
+    "ディスプレイを切り替え"
+  ],
+  "Switch Target Display": [
+    "切换目标显示器",
+    "切換目標顯示器",
+    "対象ディスプレイを切り替え"
+  ],
+  "Switch Target Window": [
+    "切换目标窗口",
+    "切換目標視窗",
+    "対象ウィンドウを切り替え"
+  ],
   "Switch Team": [
     "切换团队",
     "切換團隊",
     "チームを切り替え"
+  ],
+  "Switch Window": [
+    "切换窗口",
+    "切換視窗",
+    "ウィンドウを切り替え"
   ],
   "Switch Windows": [
     "切换窗口",
@@ -16329,10 +16809,40 @@
     "標籤已更新",
     "タグを更新しました"
   ],
+  "Target Bounds": [
+    "目标位置与大小",
+    "目標位置與大小",
+    "配置先の位置とサイズ"
+  ],
   "Target Language": [
     "目标语言",
     "目標語言",
     "ターゲット言語"
+  ],
+  "Target Window": [
+    "目标窗口",
+    "目標視窗",
+    "対象ウィンドウ"
+  ],
+  "Target desktop `{tid}` is a fullscreen Space": [
+    "目标桌面 `{tid}` 是全屏空间",
+    "目標桌面 `{tid}` 是全螢幕空間",
+    "対象デスクトップ `{tid}` はフルスクリーンスペースです"
+  ],
+  "Target desktop `{tid}` is an inactive Space": [
+    "目标桌面 `{tid}` 是非活动空间",
+    "目標桌面 `{tid}` 是非使用中的空間",
+    "対象デスクトップ `{tid}` は非アクティブなスペースです"
+  ],
+  "Target desktop `{tid}` is not a usable display": [
+    "目标桌面 `{tid}` 不是可用显示器",
+    "目標桌面 `{tid}` 不是可用顯示器",
+    "対象デスクトップ `{tid}` は利用可能なディスプレイではありません"
+  ],
+  "Target desktop `{tid}` is unavailable": [
+    "目标桌面 `{tid}` 不可用",
+    "目標桌面 `{tid}` 無法使用",
+    "対象デスクトップ `{tid}` は利用できません"
   ],
   "Team": [
     "团队",
@@ -16559,6 +17069,136 @@
     "此腳本執行前需要明確確認。",
     "このスクリプトを実行するには明示的な確認が必要です。"
   ],
+  "Tile All": [
+    "平铺所有",
+    "並排所有",
+    "すべての"
+  ],
+  "Tile All App Windows…": [
+    "平铺该应用所有窗口…",
+    "並排該應用程式所有視窗…",
+    "このアプリのすべてのウィンドウをタイル配置…"
+  ],
+  "Tile App Windows": [
+    "平铺应用窗口",
+    "並排應用程式視窗",
+    "アプリウィンドウをタイル配置"
+  ],
+  "Tile App Windows: Auto Grid": [
+    "平铺应用窗口：自动网格",
+    "並排應用程式視窗：自動網格",
+    "アプリウィンドウをタイル配置：自動グリッド"
+  ],
+  "Tile App Windows: Eighths": [
+    "平铺应用窗口：八分屏",
+    "並排應用程式視窗：八分格",
+    "アプリウィンドウをタイル配置：8 分割"
+  ],
+  "Tile App Windows: Halves": [
+    "平铺应用窗口：二分屏",
+    "並排應用程式視窗：二分格",
+    "アプリウィンドウをタイル配置：2 分割"
+  ],
+  "Tile App Windows: Quarters": [
+    "平铺应用窗口：四分屏",
+    "並排應用程式視窗：四分格",
+    "アプリウィンドウをタイル配置：4 分割"
+  ],
+  "Tile App Windows: Sixths": [
+    "平铺应用窗口：六分屏",
+    "並排應用程式視窗：六分格",
+    "アプリウィンドウをタイル配置：6 分割"
+  ],
+  "Tile App Windows: Tenths": [
+    "平铺应用窗口：十分屏",
+    "並排應用程式視窗：十分格",
+    "アプリウィンドウをタイル配置：10 分割"
+  ],
+  "Tile App Windows: Thirds": [
+    "平铺应用窗口：三分屏",
+    "並排應用程式視窗：三分格",
+    "アプリウィンドウをタイル配置：3 分割"
+  ],
+  "Tile Windows": [
+    "平铺窗口",
+    "並排視窗",
+    "ウィンドウをタイル配置"
+  ],
+  "Tile active app windows into 2 side-by-side columns": [
+    "将当前应用的窗口平铺为左右 2 列",
+    "將目前應用程式的視窗並排為左右 2 欄",
+    "アクティブなアプリのウィンドウを左右 2 列にタイル配置"
+  ],
+  "Tile active app windows into 3 columns": [
+    "将当前应用的窗口平铺为 3 列",
+    "將目前應用程式的視窗並排為 3 欄",
+    "アクティブなアプリのウィンドウを 3 列にタイル配置"
+  ],
+  "Tile active app windows into a 2×2 grid": [
+    "将当前应用的窗口平铺为 2×2 网格",
+    "將目前應用程式的視窗並排為 2×2 網格",
+    "アクティブなアプリのウィンドウを 2×2 グリッドにタイル配置"
+  ],
+  "Tile active app windows into a 3×2 grid": [
+    "将当前应用的窗口平铺为 3×2 网格",
+    "將目前應用程式的視窗並排為 3×2 網格",
+    "アクティブなアプリのウィンドウを 3×2 グリッドにタイル配置"
+  ],
+  "Tile active app windows into a 4×2 grid": [
+    "将当前应用的窗口平铺为 4×2 网格",
+    "將目前應用程式的視窗並排為 4×2 網格",
+    "アクティブなアプリのウィンドウを 4×2 グリッドにタイル配置"
+  ],
+  "Tile active app windows into a 5×2 grid": [
+    "将当前应用的窗口平铺为 5×2 网格",
+    "將目前應用程式的視窗並排為 5×2 網格",
+    "アクティブなアプリのウィンドウを 5×2 グリッドにタイル配置"
+  ],
+  "Tile active application windows into 10 tiles (5×2)": [
+    "将当前应用程序的窗口平铺为 10 格（5×2）",
+    "將目前應用程式的視窗並排為 10 格（5×2）",
+    "アクティブなアプリのウィンドウを 10 タイル（5×2）に配置"
+  ],
+  "Tile active application windows into 3 side-by-side columns (3×1)": [
+    "将当前应用程序的窗口平铺为并排 3 列（3×1）",
+    "將目前應用程式的視窗並排為橫向 3 欄（3×1）",
+    "アクティブなアプリのウィンドウを横並び 3 列（3×1）に配置"
+  ],
+  "Tile active application windows into 4 equal quarters (2×2)": [
+    "将当前应用程序的窗口平铺为 4 等分格（2×2）",
+    "將目前應用程式的視窗並排為 4 等分格（2×2）",
+    "アクティブなアプリのウィンドウを 4 等分（2×2）に配置"
+  ],
+  "Tile active application windows into 6 tiles (3×2)": [
+    "将当前应用程序的窗口平铺为 6 格（3×2）",
+    "將目前應用程式的視窗並排為 6 格（3×2）",
+    "アクティブなアプリのウィンドウを 6 タイル（3×2）に配置"
+  ],
+  "Tile active application windows into 8 tiles (4×2)": [
+    "将当前应用程序的窗口平铺为 8 格（4×2）",
+    "將目前應用程式的視窗並排為 8 格（4×2）",
+    "アクティブなアプリのウィンドウを 8 タイル（4×2）に配置"
+  ],
+  "Tile active application windows into left and right halves (2×1)": [
+    "将当前应用程序的窗口平铺为左右二分屏（2×1）",
+    "將目前應用程式的視窗並排為左右二分格（2×1）",
+    "アクティブなアプリのウィンドウを左右半分（2×1）に配置"
+  ],
+  "Tile all windows of an application into a grid, master+stack, or cascade": [
+    "将应用的所有窗口平铺为网格、主窗口+堆叠或层叠布局",
+    "將應用程式的所有視窗並排為網格、主視窗+堆疊或層疊佈局",
+    "アプリのすべてのウィンドウをグリッド・マスター+スタック・カスケードで配置"
+  ],
+  "Tiled {count} window of {detail}": [
+    "已平铺 {count} 个窗口：{detail}",
+    "已並排 {count} 個視窗：{detail}",
+    "{count} 個のウィンドウをタイル配置しました：{detail}"
+  ],
+  "Tiled {count} windows of {detail}": [
+    "已平铺 {count} 个窗口：{detail}",
+    "已並排 {count} 個視窗：{detail}",
+    "{count} 個のウィンドウをタイル配置しました：{detail}"
+  ],
   "Timed out": [
     "已超时",
     "已逾時",
@@ -16603,6 +17243,11 @@
     "切换命令启用状态",
     "切換指令啟用狀態",
     "コマンドの有効／無効を切り替え"
+  ],
+  "Toggle Display Scope": [
+    "切换显示器范围",
+    "切換顯示器範圍",
+    "ディスプレイ範囲を切り替え"
   ],
   "Toggle Extension": [
     "切换扩展状态",
@@ -16658,6 +17303,16 @@
     "切换规则状态",
     "切換規則狀態",
     "ルールを切り替え"
+  ],
+  "Toggle Scope: Active Display": [
+    "切换范围：当前显示器",
+    "切換範圍：目前顯示器",
+    "範囲を切り替え：アクティブディスプレイ"
+  ],
+  "Toggle Scope: Gather All Displays": [
+    "切换范围：归集所有显示器",
+    "切換範圍：歸集所有顯示器",
+    "範囲を切り替え：すべてのディスプレイから集約"
   ],
   "Toggle Search Scope": [
     "切换搜索范围",
@@ -17029,10 +17684,20 @@
     "輸入草稿文字以格式化並複製",
     "整形してコピーする下書きテキストを入力"
   ],
+  "Type grid slot (e.g. quarters 1, eighths 3, tenths 10, 4x2 2,3)": [
+    "输入网格格位（如 quarters 1、eighths 3、tenths 10、4x2 2,3）",
+    "輸入網格格位（如 quarters 1、eighths 3、tenths 10、4x2 2,3）",
+    "グリッドスロットを入力（例：quarters 1、eighths 3、tenths 10、4x2 2,3）"
+  ],
   "Type prompt above and press Enter to generate via OpenAI-compatible profile": [
     "在上方输入提示词后按 Enter 通过 OpenAI 兼容配置生成图片",
     "在上方輸入提示詞後按 Enter 透過 OpenAI 相容設定檔生成圖片",
     "上にプロンプトを入力して Enter で OpenAI 互換画像を生成"
+  ],
+  "Type slot (e.g. eighths 3, tenths 10, 4x2 2,3) or filter grid cells…": [
+    "输入格位（如 eighths 3、tenths 10、4x2 2,3）或筛选网格单元格…",
+    "輸入格位（如 eighths 3、tenths 10、4x2 2,3）或篩選網格儲存格…",
+    "スロット（例：eighths 3、tenths 10、4x2 2,3）を入力するかグリッドセルを絞り込み…"
   ],
   "Type your hosted team AI prompt and press Enter or Ctrl+Enter": [
     "输入托管团队 AI 提示词，然后按 Enter 或 Ctrl+Enter",
@@ -17053,6 +17718,11 @@
     "URL 模板（必须包含 {query}）",
     "URL 範本（必須包含 {query}）",
     "URL テンプレート（{query} を含める必要があります）"
+  ],
+  "USD amount or blank": [
+    "美元金额或留空",
+    "美元金額或留空",
+    "USD 金額または空欄"
   ],
   "Unable to inspect open windows": [
     "无法读取已打开的窗口",
@@ -17099,10 +17769,20 @@
     "復原上次 XCast 視窗大小調整或移動",
     "直前の XCast ウィンドウサイズ変更や移動を元に戻す"
   ],
+  "Undo the last multi-window tiling operation": [
+    "撤销上一次多窗口平铺操作",
+    "復原上一次多視窗並排操作",
+    "直前の複数ウィンドウのタイル配置を元に戻す"
+  ],
   "Undo the last window move or resize": [
     "撤销上次窗口移动或调整大小操作",
     "還原上次視窗移動或調整大小操作",
     "直前のウィンドウ移動・サイズ変更を取り消す"
+  ],
+  "Undo the most recent same-app window tiling batch": [
+    "撤销最近一次同应用多窗口平铺操作",
+    "復原最近一次同應用程式多視窗並排操作",
+    "直前の同一アプリ複数ウィンドウのタイル配置を元に戻す"
   ],
   "Unfavorite": [
     "取消收藏",
@@ -17214,6 +17894,11 @@
     "已取消釘選顏色",
     "カラーのピン留めを解除しました"
   ],
+  "Unpositionable Skipped": [
+    "已跳过不可定位窗口",
+    "已略過無法定位視窗",
+    "配置不可をスキップ"
+  ],
   "Unqueue": [
     "出队",
     "移出佇列",
@@ -17228,6 +17913,16 @@
     "不支持的共享资产类型",
     "不支援的共用資產類型",
     "未対応の共有アセット種別です"
+  ],
+  "Unsupported tiling layout": [
+    "不支持的平铺布局",
+    "不支援的並排佈局",
+    "未対応のタイルレイアウトです"
+  ],
+  "Untitled Window": [
+    "未命名窗口",
+    "未命名視窗",
+    "名称未設定ウィンドウ"
   ],
   "Untrusted extension declaration — review exact command/URL before approving. Never auto-started.": [
     "不受信任的扩展声明 — 批准前请审查确切的命令/URL，绝不会自动启动。",
@@ -17519,6 +18214,11 @@
     "正在等待瀏覽器 SSO 登入完成…",
     "ブラウザでの SSO サインインを待機中…"
   ],
+  "Wayland compositor blocks native window management; X11 or XWayland session required": [
+    "Wayland 合成器禁止原生窗口管理；需要 X11 或 XWayland 会话",
+    "Wayland 合成器封鎖原生視窗管理；需要 X11 或 XWayland 工作階段",
+    "Wayland コンポジタではネイティブウィンドウ管理が制限されています（X11 または XWayland セッションが必要です）"
+  ],
   "Weather, distance, flight, and BYO stock quotes": [
     "天气、距离、航班与自备股票行情",
     "天氣、距離、航班與自備股票報價",
@@ -17614,6 +18314,16 @@
     "視窗行為已更新",
     "ウィンドウ動作を更新しました"
   ],
+  "Window cannot be moved via Accessibility": [
+    "窗口无法通过辅助功能移动",
+    "視窗無法透過輔助功能移動",
+    "アクセシビリティ経由でウィンドウを移動できません"
+  ],
+  "Window cannot be resized": [
+    "窗口无法调整大小",
+    "視窗無法調整大小",
+    "ウィンドウのサイズを変更できません"
+  ],
   "Window gaps saved": [
     "窗口间距已保存",
     "視窗間距已儲存",
@@ -17633,6 +18343,11 @@
     "窗口大小已更新",
     "視窗大小已更新",
     "ウィンドウサイズを更新しました"
+  ],
+  "Window undo history lock poisoned": [
+    "窗口撤销历史锁异常",
+    "視窗復原歷史鎖定異常",
+    "ウィンドウ履歴ロックに異常が発生しました"
   ],
   "Window unpinned": [
     "已取消窗口置顶",
@@ -17729,10 +18444,20 @@
     "視窗：還原上次位置",
     "ウィンドウ：前回の位置を復元"
   ],
+  "Window: Restore Last Tiled Windows": [
+    "窗口：恢复上次平铺的窗口",
+    "視窗：還原上次並排的視窗",
+    "ウィンドウ：前回タイル配置したウィンドウを復元"
+  ],
   "Window: Restore Previous Size & Position": [
     "窗口：恢复上次大小与位置",
     "視窗：還原上次大小與位置",
     "ウィンドウ：直前のサイズと位置に戻す"
+  ],
+  "Window: Restore Tiled Windows": [
+    "窗口：恢复平铺的窗口",
+    "視窗：還原並排的視窗",
+    "ウィンドウ：タイル配置したウィンドウを復元"
   ],
   "Window: Right Half": [
     "窗口：右半屏",
@@ -17758,6 +18483,11 @@
     "窗口",
     "視窗",
     "ウィンドウ"
+  ],
+  "Windows…": [
+    "窗口…",
+    "視窗…",
+    "ウィンドウをタイル配置…"
   ],
   "Wipe Cloud Data…": [
     "擦除云端数据…",
@@ -17793,6 +18523,11 @@
     "工作区 / MCP",
     "工作區 / MCP",
     "ワークスペース / MCP"
+  ],
+  "Wrapped": [
+    "槽位回绕",
+    "槽位循環",
+    "折り返し"
   ],
   "Writable": [
     "可写",
@@ -17944,6 +18679,11 @@
     "（直接從磁碟刪除）？此操作會略過垃圾桶且無法復原。",
     "をディスクから削除しますか？ゴミ箱を経由せず、元に戻すことはできません。"
   ],
+  "fullscreen": [
+    "全屏",
+    "全螢幕",
+    "フルスクリーン"
+  ],
   "https://example.com/search?q={query}": [
     "https://example.com/search?q={query}",
     "https://example.com/search?q={query}",
@@ -17999,6 +18739,16 @@
     "成員",
     "メンバー"
   ],
+  "more": [
+    "更多",
+    "更多",
+    "件"
+  ],
+  "move display": [
+    "移动显示器",
+    "移動顯示器",
+    "ディスプレイ移動"
+  ],
   "moving the listed paths to Trash": [
     "将列出的路径移到废纸篓",
     "將列出的路徑移到垃圾桶",
@@ -18028,6 +18778,16 @@
     "个项目文件已附加",
     "個專案檔案已附加",
     "件のプロジェクトファイルを添付しました"
+  ],
+  "quarters 1, 4x2 2,3…": [
+    "quarters 1、4x2 2,3…",
+    "quarters 1、4x2 2,3…",
+    "quarters 1、4x2 2,3…"
+  ],
+  "quarters, 4x2, auto…": [
+    "quarters、4x2、auto…",
+    "quarters、4x2、auto…",
+    "quarters、4x2、auto…"
   ],
   "read content from your active or specified browser tab": [
     "读取当前或指定浏览器标签页的内容",
@@ -18114,6 +18874,11 @@
     "筆未釘選項目已移除",
     "件のピン留め外項目を削除しました"
   ],
+  "unpositionable": [
+    "不可定位",
+    "無法定位",
+    "配置不可"
+  ],
   "unread": [
     "未读",
     "未讀",
@@ -18138,6 +18903,11 @@
     "工作, 开发, 模板",
     "工作, 開發, 範本",
     "仕事, 開発, テンプレート"
+  ],
+  "wrapped": [
+    "已回绕",
+    "已循環",
+    "折り返し"
   ],
   "{apps} apps / {sites} sites blocked": [
     "已拦截 {apps} 次应用 / {sites} 次网页",
