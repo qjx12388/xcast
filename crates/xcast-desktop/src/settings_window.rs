@@ -1,22 +1,28 @@
 use anyhow::Result;
 use gpui::{
-    div, prelude::*, px, rgb, size, App, Bounds, Context, Entity, Focusable, KeyDownEvent,
-    PathPromptOptions, ScrollHandle, WeakEntity, Window, WindowBounds, WindowHandle, WindowKind,
-    WindowOptions,
+    div, prelude::*, px, rgb, size, App, Bounds, ClipboardItem, Context, Entity, Focusable,
+    KeyDownEvent, PathPromptOptions, ScrollHandle, WeakEntity, Window, WindowBounds, WindowHandle,
+    WindowKind, WindowOptions,
 };
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use xcast_core::{
     ai as core_ai, ai_cli_providers, auto_quit::AutoQuitConfig,
+    calculator_online::OnlineCalculatorSettings,
+    dictation::{self as core_dictation, DictationSettings},
+    enterprise_policy,
     fallback_commands::FallbackCommand,
+    mcp_server::{self as core_mcp_server, IssuedClientToken, McpClientTarget, McpServerConfig},
     sync_config::{SyncCategory, SyncCategorySettings},
-    window_layouts::WindowGaps, Entry, EntryKind, LauncherPreference, Store,
+    window_layouts::WindowGaps, Entry, EntryKind, GeneralSettings, LauncherPreference, Store,
+    SUPPORTED_REGIONS,
 };
 
 use crate::{
-    cloud, file_search, i18n, input::TextInput, launcher_hotkey, native_apple, saas, session,
-    system_settings, theme, updater, Launcher, PopToRootPolicy,
+    browser_bridge, cloud, extension, file_search, i18n, input::TextInput, launcher_hotkey,
+    native_apple, saas, session, system_settings, theme, updater, Launcher, PopToRootPolicy,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -418,6 +424,343 @@ pub fn filter_extension_rows(
         .collect()
 }
 
+pub(crate) const SUGGESTED_HOTKEY_CHIPS: [(&str, &str); 6] = [
+    ("⌃⌥←", "Control+Alt+ArrowLeft"),
+    ("⌃⌥→", "Control+Alt+ArrowRight"),
+    ("⌃⌥↩", "Control+Alt+Enter"),
+    ("⌃⌥C", "Control+Alt+C"),
+    ("⌃⌥N", "Control+Alt+N"),
+    ("⌃⌥S", "Control+Alt+S"),
+];
+
+pub(crate) fn hotkey_matches_chip(current_hotkey: &str, chip_hotkey: &str) -> bool {
+    let cur = current_hotkey.trim();
+    if cur.is_empty() {
+        return false;
+    }
+    match (launcher_hotkey::parse(cur), launcher_hotkey::parse(chip_hotkey)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => cur.eq_ignore_ascii_case(chip_hotkey),
+    }
+}
+
+pub(crate) fn format_region_defaults_summary(settings: &GeneralSettings) -> String {
+    let defaults = settings.region_defaults();
+    let date_order = if defaults.day_first {
+        "DD/MM/YYYY"
+    } else {
+        "MM/DD/YYYY"
+    };
+    let units = if defaults.metric { "Metric" } else { "Imperial" };
+    match settings.region.as_deref() {
+        Some(code) => {
+            let name = SUPPORTED_REGIONS
+                .iter()
+                .find(|r| r.code == code)
+                .map(|r| r.name)
+                .unwrap_or(code);
+            format!(
+                "{code} — {name} · Date: {date_order} · Units: {units} · Currency: {}",
+                defaults.currency
+            )
+        }
+        None => format!(
+            "{} · Date: {date_order} · Units: {units} · Currency: {}",
+            i18n::text("Auto (System)"),
+            defaults.currency
+        ),
+    }
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn data_dir_path() -> Option<PathBuf> {
+    xcast_core::default_db_path().parent().map(Path::to_path_buf)
+}
+
+pub(crate) fn format_pairing_countdown(expires_at_unix: i64, now_unix: i64) -> Option<String> {
+    let remaining = expires_at_unix - now_unix;
+    if remaining <= 0 {
+        return None;
+    }
+    let mins = remaining / 60;
+    let secs = remaining % 60;
+    if mins > 0 {
+        Some(format!("{mins}:{secs:02}"))
+    } else {
+        Some(format!("{secs}s"))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ExtensionBrowserConsentItem {
+    pub name: String,
+    pub directory: PathBuf,
+    pub allowed: bool,
+}
+
+pub(crate) fn collect_extension_browser_consents(
+    data_dir: &Path,
+    commands: &[(Entry, LauncherPreference)],
+    store: Option<&Store>,
+) -> Vec<ExtensionBrowserConsentItem> {
+    let mut dirs = Vec::new();
+    let mut seen = HashSet::new();
+
+    let mut push_dir = |candidate: PathBuf| {
+        let canonical = candidate.canonicalize().unwrap_or(candidate);
+        if seen.insert(canonical.clone()) {
+            dirs.push(canonical);
+        }
+    };
+
+    for (entry, _) in commands {
+        if entry.kind == EntryKind::Extension && !entry.id.starts_with("remote-extension:") {
+            if let Ok(target) = serde_json::from_str::<extension::ExtensionTarget>(&entry.target) {
+                push_dir(target.directory);
+            }
+        }
+    }
+
+    if let Some(store) = store {
+        for dir in extension::discover_installed_extension_directories(store, data_dir) {
+            push_dir(dir);
+        }
+    }
+
+    let mut items = Vec::new();
+    for dir in dirs {
+        if let Ok(Some(allowed)) = extension::browser_extension_consent(data_dir, &dir) {
+            let name = extension::load_extension_manifest(&dir)
+                .ok()
+                .map(|m| {
+                    if !m.title.trim().is_empty() {
+                        m.title
+                    } else {
+                        m.name
+                    }
+                })
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| {
+                    dir.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| dir.display().to_string())
+                });
+            items.push(ExtensionBrowserConsentItem {
+                name,
+                directory: dir,
+                allowed,
+            });
+        }
+    }
+    items.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.directory.cmp(&b.directory))
+    });
+    items
+}
+
+fn load_enterprise_blocked_websites() -> (Vec<String>, bool) {
+    let Ok(Some(envelope)) = enterprise_policy::load_effective_managed_policy() else {
+        return (Vec::new(), false);
+    };
+    let stale = envelope.is_stale(unix_now());
+    let mut domains = Vec::new();
+    for raw in &envelope.policy.blocked_websites {
+        let normalized = enterprise_policy::normalize_blocked_website(raw)
+            .unwrap_or_else(|_| raw.trim().to_ascii_lowercase());
+        if !normalized.is_empty() && !domains.contains(&normalized) {
+            domains.push(normalized);
+        }
+    }
+    (domains, stale)
+}
+
+pub(crate) fn update_dictation_always_start_new_chat(
+    existing: &DictationSettings,
+    always_start_new_chat: bool,
+) -> DictationSettings {
+    let mut next = existing.clone();
+    next.always_start_new_chat = always_start_new_chat;
+    next.vocabulary = core_dictation::normalize_vocabulary(&next.vocabulary);
+    next
+}
+
+pub(crate) fn add_dictation_vocabulary_terms(
+    existing: &DictationSettings,
+    raw_input: &str,
+) -> DictationSettings {
+    let mut combined = existing.vocabulary.clone();
+    combined.extend(
+        raw_input
+            .split(['\n', '\r', ',', ';', '，', '、'])
+            .map(str::to_owned),
+    );
+    let mut next = existing.clone();
+    next.vocabulary = core_dictation::normalize_vocabulary(combined);
+    next
+}
+
+pub(crate) fn remove_dictation_vocabulary_term(
+    existing: &DictationSettings,
+    term_to_remove: &str,
+) -> DictationSettings {
+    let target = term_to_remove.trim().to_lowercase();
+    let mut next = existing.clone();
+    next.vocabulary = core_dictation::normalize_vocabulary(
+        existing
+            .vocabulary
+            .iter()
+            .filter(|t| t.trim().to_lowercase() != target),
+    );
+    next
+}
+
+pub(crate) fn build_online_calculator_stock_settings(
+    existing: &OnlineCalculatorSettings,
+    enable_stock_quotes: bool,
+    raw_stock_url: &str,
+    entered_stock_key: &str,
+    clear_saved_key: bool,
+) -> OnlineCalculatorSettings {
+    let trimmed_url = raw_stock_url.trim();
+    let trimmed_key = entered_stock_key.trim();
+    let stock_api_key = if clear_saved_key && trimmed_key.is_empty() {
+        None
+    } else if !trimmed_key.is_empty() {
+        Some(trimmed_key.to_owned())
+    } else {
+        existing.stock_api_key.clone()
+    };
+    OnlineCalculatorSettings {
+        enabled: existing.enabled,
+        metric: existing.metric,
+        flight_api_url: existing.flight_api_url.clone(),
+        enable_stock_quotes,
+        stock_api_url: (!trimmed_url.is_empty()).then(|| trimmed_url.to_owned()),
+        stock_api_key,
+    }
+}
+
+pub(crate) fn extension_group_key(entry: &Entry) -> Option<String> {
+    if entry.kind != EntryKind::Extension {
+        return None;
+    }
+    if entry.id.starts_with("remote-extension:") {
+        let parts: Vec<&str> = entry.id.split(':').collect();
+        if parts.len() >= 3 {
+            return Some(format!("{}:{}:{}", parts[0], parts[1], parts[2]));
+        }
+        return Some(entry.id.clone());
+    }
+    if let Ok(target) = serde_json::from_str::<extension::ExtensionTarget>(&entry.target) {
+        return Some(format!("local:{}", target.directory.display()));
+    }
+    if entry.id.starts_with("extension:") {
+        let parts: Vec<&str> = entry.id.split(':').collect();
+        if parts.len() >= 2 {
+            return Some(format!("{}:{}", parts[0], parts[1]));
+        }
+    }
+    if let Some((prefix, _)) = entry.id.rsplit_once('/') {
+        return Some(prefix.to_owned());
+    }
+    Some(entry.id.clone())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ExtensionGroupSummary {
+    pub group_key: String,
+    pub total_commands: usize,
+    pub enabled_commands: usize,
+    pub disabled_commands: usize,
+}
+
+pub(crate) fn summarize_extension_group(
+    commands: &[(Entry, LauncherPreference)],
+    selected: &Entry,
+) -> Option<ExtensionGroupSummary> {
+    let group_key = extension_group_key(selected)?;
+    let mut total_commands = 0usize;
+    let mut enabled_commands = 0usize;
+    let mut disabled_commands = 0usize;
+    for (entry, pref) in commands {
+        if extension_group_key(entry).as_deref() == Some(group_key.as_str()) {
+            total_commands += 1;
+            if pref.disabled {
+                disabled_commands += 1;
+            } else {
+                enabled_commands += 1;
+            }
+        }
+    }
+    (total_commands > 0).then_some(ExtensionGroupSummary {
+        group_key,
+        total_commands,
+        enabled_commands,
+        disabled_commands,
+    })
+}
+
+pub(crate) fn plan_extension_bulk_toggle(
+    commands: &[(Entry, LauncherPreference)],
+    group_key: &str,
+    disable: bool,
+) -> Vec<(String, LauncherPreference)> {
+    let mut updates = Vec::new();
+    for (entry, pref) in commands {
+        if entry.id == "xcast:settings" {
+            continue;
+        }
+        if extension_group_key(entry).as_deref() != Some(group_key) {
+            continue;
+        }
+        if pref.disabled == disable {
+            continue;
+        }
+        let mut next = pref.clone();
+        next.disabled = disable;
+        updates.push((entry.id.clone(), next));
+    }
+    updates
+}
+
+pub(crate) const LOCAL_MCP_SNIPPET_TOKEN_PLACEHOLDER: &str = "YOUR_XCAST_MCP_TOKEN";
+
+pub(crate) fn parse_local_mcp_port(raw: &str) -> Result<u16> {
+    let trimmed = raw.trim();
+    let port: u16 = trimmed
+        .parse()
+        .map_err(|_| anyhow::anyhow!("Port must be a number between 1024 and 65535"))?;
+    anyhow::ensure!(
+        port >= 1024,
+        "Port must be between 1024 and 65535 (loopback unprivileged port)"
+    );
+    Ok(port)
+}
+
+pub(crate) fn local_mcp_snippet_token(newly_issued: Option<&IssuedClientToken>) -> &str {
+    newly_issued
+        .map(|issued| issued.plaintext_token.as_str())
+        .unwrap_or(LOCAL_MCP_SNIPPET_TOKEN_PLACEHOLDER)
+}
+
+fn local_mcp_target_label(target: McpClientTarget) -> &'static str {
+    match target {
+        McpClientTarget::ClaudeCode => "Claude Code",
+        McpClientTarget::Codex => "Codex",
+        McpClientTarget::Cursor => "Cursor",
+        McpClientTarget::GeminiCli => "Gemini CLI",
+    }
+}
+
 pub struct SettingsWindow {
     launcher: WeakEntity<Launcher>,
     main_window: Option<WindowHandle<Launcher>>,
@@ -425,6 +768,7 @@ pub struct SettingsWindow {
     focus: gpui::FocusHandle,
     body_scroll: ScrollHandle,
     extensions_scroll: ScrollHandle,
+    inspector_scroll: ScrollHandle,
     fallbacks_scroll: ScrollHandle,
     extensions_query_input: Entity<TextInput>,
     alias_input: Entity<TextInput>,
@@ -434,6 +778,12 @@ pub struct SettingsWindow {
     ai_base_url_input: Entity<TextInput>,
     ai_model_input: Entity<TextInput>,
     ai_key_input: Entity<TextInput>,
+    browser_blocked_input: Entity<TextInput>,
+    dictation_vocab_input: Entity<TextInput>,
+    stock_api_url_input: Entity<TextInput>,
+    stock_api_key_input: Entity<TextInput>,
+    local_mcp_port_input: Entity<TextInput>,
+    local_mcp_token_label_input: Entity<TextInput>,
     extension_filter: ExtensionFilter,
     selected_ext_row: usize,
     selected_command_id: Option<String>,
@@ -446,6 +796,7 @@ pub struct SettingsWindow {
     compact_mode: bool,
     pop_to_root_policy: PopToRootPolicy,
     layout: theme::Layout,
+    general_settings: GeneralSettings,
     ai_usage_menubar_enabled: bool,
     schedule_menubar_enabled: bool,
     ai_active_summary: String,
@@ -467,6 +818,19 @@ pub struct SettingsWindow {
     window_gaps: WindowGaps,
     text_expansion_enabled: bool,
     online_calc_enabled: bool,
+    online_calc_settings: OnlineCalculatorSettings,
+    stock_clear_saved_key: bool,
+    dictation_settings: DictationSettings,
+    browser_pairing: Option<browser_bridge::PairingChallenge>,
+    browser_pairing_poll_active: bool,
+    browser_paired_clients: Vec<browser_bridge::PairedClientInfo>,
+    browser_personal_blocked: Vec<String>,
+    browser_enterprise_blocked: Vec<String>,
+    browser_enterprise_policy_stale: bool,
+    browser_extension_consents: Vec<ExtensionBrowserConsentItem>,
+    local_mcp_config: McpServerConfig,
+    local_mcp_newly_issued: Option<IssuedClientToken>,
+    local_mcp_snippet_target: McpClientTarget,
     fallback_enabled: bool,
     fallback_commands: Vec<FallbackCommand>,
     commands: Vec<(Entry, LauncherPreference)>,
@@ -477,8 +841,14 @@ pub struct SettingsWindow {
     macos_permissions: Option<native_apple::MacOsPermissionsStatus>,
     macos_permissions_loading: bool,
     sign_out_pending: bool,
+    confirm_disable_ext: Option<String>,
     confirm_uninstall_ext: Option<(String, PathBuf)>,
     ext_uninstall_pending: bool,
+    selected_ext_dir: Option<PathBuf>,
+    selected_ext_help_md: Option<String>,
+    selected_ext_help_expanded: bool,
+    selected_ext_mcp_reviews: Vec<extension::DeclaredMcpReview>,
+    selected_ext_mcp_error: Option<String>,
 }
 
 impl SettingsWindow {
@@ -582,6 +952,62 @@ impl SettingsWindow {
             input.set_placeholder(&i18n::text("API Key (leave empty for local Ollama)"), cx);
             input
         });
+        let initial_online_calc =
+            OnlineCalculatorSettings::load_from(&OnlineCalculatorSettings::default_path())
+                .unwrap_or(OnlineCalculatorSettings {
+                    enabled: init.online_calc_enabled,
+                    ..OnlineCalculatorSettings::default()
+                });
+        let initial_local_mcp = core_mcp_server::load_config().unwrap_or_default();
+        let browser_blocked_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_placeholder(&i18n::text("e.g. bank.com or *.internal.corp"), cx);
+            input
+        });
+        let dictation_vocab_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_placeholder(
+                &i18n::text("Add terms separated by commas (max 50 terms, 20 chars each)"),
+                cx,
+            );
+            input
+        });
+        let stock_api_url_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_placeholder("https://quotes.example.com/quote", cx);
+            if let Some(url) = initial_online_calc.stock_api_url.as_deref() {
+                if !url.trim().is_empty() {
+                    input.set_text(url, cx);
+                }
+            }
+            input
+        });
+        let stock_api_key_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_masked(true, cx);
+            input.set_placeholder(
+                &i18n::text("Optional API key (leave empty to keep saved key)"),
+                cx,
+            );
+            input
+        });
+        let local_mcp_port_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_placeholder("8268", cx);
+            input.set_text(&initial_local_mcp.port.to_string(), cx);
+            input
+        });
+        let local_mcp_token_label_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_placeholder(&i18n::text("Client name (e.g. Claude Code, Cursor)"), cx);
+            input
+        });
 
         cx.observe(&extensions_query_input, |this, _, cx| {
             this.selected_ext_row = 0;
@@ -603,6 +1029,7 @@ impl SettingsWindow {
             focus: focus.clone(),
             body_scroll: ScrollHandle::new(),
             extensions_scroll: ScrollHandle::new(),
+            inspector_scroll: ScrollHandle::new(),
             fallbacks_scroll: ScrollHandle::new(),
             extensions_query_input,
             alias_input,
@@ -612,6 +1039,12 @@ impl SettingsWindow {
             ai_base_url_input,
             ai_model_input,
             ai_key_input,
+            browser_blocked_input,
+            dictation_vocab_input,
+            stock_api_url_input,
+            stock_api_key_input,
+            local_mcp_port_input,
+            local_mcp_token_label_input,
             extension_filter: ExtensionFilter::All,
             selected_ext_row: 0,
             selected_command_id: None,
@@ -623,6 +1056,7 @@ impl SettingsWindow {
             compact_mode: init.compact_mode,
             pop_to_root_policy: init.pop_to_root_policy,
             layout: theme::Layout::Standard,
+            general_settings: GeneralSettings::default(),
             ai_usage_menubar_enabled: init.ai_usage_menubar_enabled,
             schedule_menubar_enabled: init.schedule_menubar_enabled,
             ai_active_summary: String::new(),
@@ -644,6 +1078,19 @@ impl SettingsWindow {
             window_gaps: init.window_gaps,
             text_expansion_enabled: init.text_expansion_enabled,
             online_calc_enabled: init.online_calc_enabled,
+            online_calc_settings: initial_online_calc,
+            stock_clear_saved_key: false,
+            dictation_settings: DictationSettings::default(),
+            browser_pairing: None,
+            browser_pairing_poll_active: false,
+            browser_paired_clients: Vec::new(),
+            browser_personal_blocked: Vec::new(),
+            browser_enterprise_blocked: Vec::new(),
+            browser_enterprise_policy_stale: false,
+            browser_extension_consents: Vec::new(),
+            local_mcp_config: initial_local_mcp,
+            local_mcp_newly_issued: None,
+            local_mcp_snippet_target: McpClientTarget::ClaudeCode,
             fallback_enabled: init.fallback_enabled,
             fallback_commands: init.fallback_commands,
             commands: init.commands,
@@ -654,12 +1101,21 @@ impl SettingsWindow {
             macos_permissions: None,
             macos_permissions_loading: false,
             sign_out_pending: false,
+            confirm_disable_ext: None,
             confirm_uninstall_ext: None,
             ext_uninstall_pending: false,
+            selected_ext_dir: None,
+            selected_ext_help_md: None,
+            selected_ext_help_expanded: false,
+            selected_ext_mcp_reviews: Vec::new(),
+            selected_ext_mcp_error: None,
         };
         this.refresh_disk_state();
         this.prefill_active_ai_profile_if_blank(cx);
         this.sync_selected_alias(cx);
+        if this.browser_pairing.is_some() {
+            this.ensure_pairing_timer(cx);
+        }
         if tab == SettingsTab::Ai {
             this.start_cli_scan(cx);
         } else if tab == SettingsTab::Advanced {
@@ -713,7 +1169,9 @@ impl SettingsWindow {
     fn set_tab(&mut self, tab: SettingsTab, refresh_launcher: bool, cx: &mut Context<Self>) {
         self.active_tab = tab;
         self.recording = None;
+        self.confirm_disable_ext = None;
         self.confirm_uninstall_ext = None;
+        self.local_mcp_newly_issued = None;
         self.status = None;
         if refresh_launcher {
             self.refresh_all(cx);
@@ -731,6 +1189,9 @@ impl SettingsWindow {
             }
         } else if tab == SettingsTab::Advanced {
             self.refresh_macos_permissions(cx);
+            if self.browser_pairing.is_some() {
+                self.ensure_pairing_timer(cx);
+            }
         }
     }
 
@@ -743,6 +1204,8 @@ impl SettingsWindow {
 
     fn refresh_disk_state(&mut self) {
         self.layout = theme::Layout::load();
+        self.general_settings =
+            GeneralSettings::load_from(&GeneralSettings::default_path()).unwrap_or_default();
         self.ai_active_summary = match core_ai::resolve_active_settings() {
             Ok((settings, profile)) => {
                 let provider = profile
@@ -773,6 +1236,28 @@ impl SettingsWindow {
         self.auto_quit_rules_count = AutoQuitConfig::load_from(&AutoQuitConfig::default_path())
             .map(|c| c.rules.len())
             .unwrap_or(0);
+        if let Ok(online) =
+            OnlineCalculatorSettings::load_from(&OnlineCalculatorSettings::default_path())
+        {
+            self.online_calc_enabled = online.enabled;
+            self.online_calc_settings = online;
+        }
+        self.dictation_settings = core_dictation::load_dictation_settings().unwrap_or_default();
+        self.browser_pairing = browser_bridge::current_pairing();
+        self.browser_paired_clients = browser_bridge::paired_clients().unwrap_or_default();
+        self.browser_personal_blocked =
+            browser_bridge::personal_blocked_websites().unwrap_or_default();
+        let (enterprise_blocked, enterprise_stale) = load_enterprise_blocked_websites();
+        self.browser_enterprise_blocked = enterprise_blocked;
+        self.browser_enterprise_policy_stale = enterprise_stale;
+        self.browser_extension_consents = if let Some(data_dir) = data_dir_path() {
+            let store = Store::open(&xcast_core::default_db_path()).ok();
+            collect_extension_browser_consents(&data_dir, &self.commands, store.as_ref())
+        } else {
+            Vec::new()
+        };
+        self.local_mcp_config = core_mcp_server::load_config().unwrap_or_default();
+        self.sync_selected_extension_details();
     }
 
     fn set_ok(&mut self, message: &str) {
@@ -805,6 +1290,7 @@ impl SettingsWindow {
             .map(|settings| settings.enabled)
             .unwrap_or(self.text_expansion_enabled);
         self.online_calc_enabled = launcher.online_calc_settings.enabled;
+        self.online_calc_settings = launcher.online_calc_settings.clone();
         self.fallback_enabled = launcher.fallback_config.enabled;
         self.fallback_commands = launcher.fallback_config.commands.clone();
         self.commands = launcher.settings_command_entries();
@@ -820,7 +1306,10 @@ impl SettingsWindow {
             self.selected_ext_row = 0;
             if self.selected_command_id.take().is_some() {
                 self.alias_input.update(cx, |input, cx| input.set_text("", cx));
+                self.confirm_disable_ext = None;
+                self.confirm_uninstall_ext = None;
             }
+            self.sync_selected_extension_details();
             return;
         }
         if self.selected_ext_row >= indices.len() {
@@ -829,9 +1318,50 @@ impl SettingsWindow {
         let (entry, pref) = &self.commands[indices[self.selected_ext_row]];
         if self.selected_command_id.as_deref() != Some(&entry.id) {
             self.selected_command_id = Some(entry.id.clone());
+            self.confirm_disable_ext = None;
             self.confirm_uninstall_ext = None;
+            self.selected_ext_help_expanded = false;
             let alias = pref.alias.clone();
             self.alias_input.update(cx, |input, cx| input.set_text(&alias, cx));
+        }
+        self.sync_selected_extension_details();
+    }
+
+    fn sync_selected_extension_details(&mut self) {
+        let ext_dir = self
+            .selected_command_id
+            .as_deref()
+            .and_then(|id| self.commands.iter().find(|(entry, _)| entry.id == id))
+            .and_then(|(entry, _)| {
+                if entry.kind == EntryKind::Extension && !entry.id.starts_with("remote-extension:")
+                {
+                    serde_json::from_str::<extension::ExtensionTarget>(&entry.target)
+                        .ok()
+                        .map(|t| t.directory)
+                } else {
+                    None
+                }
+            });
+        self.selected_ext_dir = ext_dir.clone();
+        self.selected_ext_help_md = ext_dir
+            .as_deref()
+            .and_then(extension::load_extension_help_markdown);
+        self.selected_ext_mcp_reviews.clear();
+        self.selected_ext_mcp_error = None;
+        if let (Some(dir), Some(data_dir)) = (ext_dir.as_deref(), data_dir_path()) {
+            match extension::review_declared_mcp_servers(&data_dir, dir) {
+                Ok(reviews) => self.selected_ext_mcp_reviews = reviews,
+                Err(err) => self.selected_ext_mcp_error = Some(err.to_string()),
+            }
+        }
+    }
+
+    fn notify_launcher_refresh(&mut self, cx: &mut Context<Self>) {
+        if self.launcher.upgrade().is_some() {
+            let _ = self.update_launcher(cx, |launcher, _| {
+                launcher.refresh();
+                Ok(())
+            });
         }
     }
 
@@ -894,6 +1424,23 @@ impl SettingsWindow {
         }
     }
 
+    fn apply_command_hotkey(&mut self, id: &str, raw: String, cx: &mut Context<Self>) {
+        self.recording = None;
+        let alias = self.alias_input.read(cx).text().to_owned();
+        let disabled = self
+            .commands
+            .iter()
+            .find(|(entry, _)| entry.id == id)
+            .is_some_and(|(_, pref)| pref.disabled);
+        let cmd_id = id.to_owned();
+        if self.update_launcher(cx, move |launcher, _| {
+            launcher.set_command_preference(&cmd_id, alias, raw, disabled)
+        }) {
+            self.set_ok("Command settings saved on this Mac");
+        }
+        cx.notify();
+    }
+
     fn apply_recorded_hotkey(&mut self, raw: String, cx: &mut Context<Self>) {
         let Some(target) = self.recording.take() else {
             return;
@@ -907,18 +1454,535 @@ impl SettingsWindow {
                 }
             }
             RecordingTarget::Command(id) => {
-                let alias = self.alias_input.read(cx).text().to_owned();
-                let disabled = self
-                    .commands
-                    .iter()
-                    .find(|(entry, _)| entry.id == id)
-                    .is_some_and(|(_, pref)| pref.disabled);
-                if self.update_launcher(cx, move |launcher, _| {
-                    launcher.set_command_preference(&id, alias, raw, disabled)
-                }) {
-                    self.set_ok("Command settings saved on this Mac");
+                self.apply_command_hotkey(&id, raw, cx);
+                return;
+            }
+        }
+        cx.notify();
+    }
+
+    fn apply_extension_bulk_toggle(
+        &mut self,
+        group_key: &str,
+        disable: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let plan = plan_extension_bulk_toggle(&self.commands, group_key, disable);
+        self.confirm_disable_ext = None;
+        if plan.is_empty() {
+            self.set_ok(if disable {
+                "Extension commands already disabled"
+            } else {
+                "Extension commands already enabled"
+            });
+            cx.notify();
+            return;
+        }
+        let count = plan.len();
+        let mut errors = Vec::new();
+        let applied = self.update_launcher(cx, |launcher, _| {
+            for (id, pref) in plan {
+                if let Err(err) =
+                    launcher.set_command_preference(&id, pref.alias, pref.hotkey, pref.disabled)
+                {
+                    errors.push(format!("{id}: {err}"));
                 }
             }
+            if errors.is_empty() {
+                Ok(())
+            } else {
+                anyhow::bail!("{}", errors.join("; "))
+            }
+        });
+        if applied {
+            self.status = Some((
+                format!(
+                    "{} ({count})",
+                    i18n::text(if disable {
+                        "Extension disabled"
+                    } else {
+                        "Extension enabled"
+                    })
+                ),
+                false,
+            ));
+        }
+        cx.notify();
+    }
+
+    fn approve_declared_mcp_inline(
+        &mut self,
+        ext_dir: PathBuf,
+        server_name: String,
+        expected_fingerprint: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(data_dir) = data_dir_path() else {
+            self.set_err("Data folder unavailable");
+            cx.notify();
+            return;
+        };
+        match extension::approve_declared_mcp_server_pinned(
+            &data_dir,
+            &ext_dir,
+            &server_name,
+            &expected_fingerprint,
+        ) {
+            Ok(_) => {
+                self.sync_selected_extension_details();
+                self.notify_launcher_refresh(cx);
+                self.set_ok("Declared MCP server approved and registered (not auto-started)");
+            }
+            Err(error) => {
+                self.sync_selected_extension_details();
+                self.set_err(error);
+            }
+        }
+        cx.notify();
+    }
+
+    fn deny_declared_mcp_inline(
+        &mut self,
+        ext_dir: PathBuf,
+        server_name: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(data_dir) = data_dir_path() else {
+            self.set_err("Data folder unavailable");
+            cx.notify();
+            return;
+        };
+        match extension::deny_declared_mcp_server(&data_dir, &ext_dir, &server_name) {
+            Ok(()) => {
+                self.sync_selected_extension_details();
+                self.notify_launcher_refresh(cx);
+                self.set_ok("Declared MCP server denied");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn revoke_declared_mcp_inline(
+        &mut self,
+        ext_dir: PathBuf,
+        server_name: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(data_dir) = data_dir_path() else {
+            self.set_err("Data folder unavailable");
+            cx.notify();
+            return;
+        };
+        match extension::revoke_declared_mcp_server(&data_dir, &ext_dir, &server_name) {
+            Ok(_) => {
+                self.sync_selected_extension_details();
+                self.notify_launcher_refresh(cx);
+                self.set_ok("Declared MCP server approval revoked");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn save_region_setting(&mut self, region: Option<String>, cx: &mut Context<Self>) {
+        let next = GeneralSettings { region };
+        match next.save_to(&GeneralSettings::default_path()) {
+            Ok(()) => {
+                self.general_settings =
+                    GeneralSettings::load_from(&GeneralSettings::default_path()).unwrap_or(next);
+                self.notify_launcher_refresh(cx);
+                self.set_ok("Region updated");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn ensure_pairing_timer(&mut self, cx: &mut Context<Self>) {
+        if self.browser_pairing_poll_active || self.browser_pairing.is_none() {
+            return;
+        }
+        self.browser_pairing_poll_active = true;
+        cx.spawn(async move |this, cx| {
+            loop {
+                gpui::Timer::after(Duration::from_secs(1)).await;
+                let keep_going = this.update(cx, |win, cx| {
+                    let active = browser_bridge::current_pairing();
+                    win.browser_paired_clients =
+                        browser_bridge::paired_clients().unwrap_or_default();
+                    if active.is_none() {
+                        win.browser_pairing = None;
+                        win.browser_pairing_poll_active = false;
+                        cx.notify();
+                        false
+                    } else {
+                        win.browser_pairing = active;
+                        cx.notify();
+                        true
+                    }
+                });
+                match keep_going {
+                    Ok(true) => continue,
+                    _ => break,
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn start_browser_pairing(&mut self, cx: &mut Context<Self>) {
+        match browser_bridge::begin_pairing() {
+            Ok(challenge) => {
+                self.browser_pairing = Some(challenge);
+                self.ensure_pairing_timer(cx);
+                self.set_ok("Enter the 6-digit code in the XCast browser extension");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn cancel_browser_pairing(&mut self, cx: &mut Context<Self>) {
+        browser_bridge::cancel_pairing();
+        self.browser_pairing = None;
+        self.set_ok("Browser pairing cancelled");
+        cx.notify();
+    }
+
+    fn revoke_browser_client(&mut self, client_id: &str, cx: &mut Context<Self>) {
+        match browser_bridge::revoke_paired_client(client_id) {
+            Ok(_) => {
+                self.browser_paired_clients = browser_bridge::paired_clients().unwrap_or_default();
+                self.set_ok("Paired browser client revoked");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn add_blocked_website(&mut self, cx: &mut Context<Self>) {
+        let raw = self.browser_blocked_input.read(cx).text().trim().to_owned();
+        if raw.is_empty() {
+            self.set_err("Enter a domain name to block (e.g. bank.com)");
+            cx.notify();
+            return;
+        }
+        match browser_bridge::add_personal_blocked_website(&raw) {
+            Ok(updated) => {
+                self.browser_personal_blocked = updated;
+                self.browser_blocked_input
+                    .update(cx, |input, cx| input.set_text("", cx));
+                self.set_ok("Blocked website added");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn remove_blocked_website(&mut self, domain: &str, cx: &mut Context<Self>) {
+        match browser_bridge::remove_personal_blocked_website(domain) {
+            Ok(updated) => {
+                self.browser_personal_blocked = updated;
+                self.set_ok("Blocked website removed");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn revoke_extension_browser_consent(&mut self, directory: &Path, cx: &mut Context<Self>) {
+        let Some(data_dir) = data_dir_path() else {
+            self.set_err("Data folder unavailable");
+            cx.notify();
+            return;
+        };
+        match extension::clear_browser_extension_consent(&data_dir, directory) {
+            Ok(()) => {
+                self.refresh_disk_state();
+                self.set_ok("Extension browser consent revoked");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn set_dictation_always_new_chat(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let existing = core_dictation::load_dictation_settings()
+            .unwrap_or_else(|_| self.dictation_settings.clone());
+        let next = update_dictation_always_start_new_chat(&existing, enabled);
+        match core_dictation::save_dictation_settings(&next) {
+            Ok(()) => {
+                self.dictation_settings = next;
+                self.notify_launcher_refresh(cx);
+                self.set_ok(if enabled {
+                    "Dictate to AI will always start a new chat"
+                } else {
+                    "Dictate to AI will continue active chat"
+                });
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn add_dictation_vocab(&mut self, cx: &mut Context<Self>) {
+        let raw = self.dictation_vocab_input.read(cx).text().to_owned();
+        if raw.trim().is_empty() {
+            self.set_err("Enter one or more vocabulary terms first");
+            cx.notify();
+            return;
+        }
+        let existing = core_dictation::load_dictation_settings()
+            .unwrap_or_else(|_| self.dictation_settings.clone());
+        let next = add_dictation_vocabulary_terms(&existing, &raw);
+        match core_dictation::save_dictation_settings(&next) {
+            Ok(()) => {
+                self.dictation_settings = next;
+                self.dictation_vocab_input
+                    .update(cx, |input, cx| input.set_text("", cx));
+                self.notify_launcher_refresh(cx);
+                self.set_ok("Dictation custom vocabulary updated");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn remove_dictation_vocab(&mut self, term: &str, cx: &mut Context<Self>) {
+        let existing = core_dictation::load_dictation_settings()
+            .unwrap_or_else(|_| self.dictation_settings.clone());
+        let next = remove_dictation_vocabulary_term(&existing, term);
+        match core_dictation::save_dictation_settings(&next) {
+            Ok(()) => {
+                self.dictation_settings = next;
+                self.notify_launcher_refresh(cx);
+                self.set_ok("Vocabulary term removed");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn clear_dictation_vocab(&mut self, cx: &mut Context<Self>) {
+        let existing = core_dictation::load_dictation_settings()
+            .unwrap_or_else(|_| self.dictation_settings.clone());
+        let mut next = existing;
+        next.vocabulary.clear();
+        match core_dictation::save_dictation_settings(&next) {
+            Ok(()) => {
+                self.dictation_settings = next;
+                self.notify_launcher_refresh(cx);
+                self.set_ok("Custom vocabulary cleared");
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn current_online_calc_settings(&self) -> OnlineCalculatorSettings {
+        let path = OnlineCalculatorSettings::default_path();
+        if path.exists() {
+            OnlineCalculatorSettings::load_from(&path)
+                .unwrap_or_else(|_| self.online_calc_settings.clone())
+        } else {
+            self.online_calc_settings.clone()
+        }
+    }
+
+    fn persist_online_calc_settings(
+        &mut self,
+        next: OnlineCalculatorSettings,
+        clear_key_input: bool,
+        ok_msg: &str,
+        cx: &mut Context<Self>,
+    ) {
+        match next.save_to(&OnlineCalculatorSettings::default_path()) {
+            Ok(()) => {
+                self.online_calc_settings = next.clone();
+                self.online_calc_enabled = next.enabled;
+                if clear_key_input {
+                    self.stock_clear_saved_key = false;
+                    self.stock_api_key_input
+                        .update(cx, |input, cx| input.set_text("", cx));
+                }
+                if self.launcher.upgrade().is_some() {
+                    let next_for_launcher = next;
+                    let _ = self.update_launcher(cx, move |launcher, _| {
+                        launcher.online_calc_settings = next_for_launcher;
+                        launcher.online_calc_cache.clear();
+                        launcher.refresh();
+                        Ok(())
+                    });
+                }
+                self.set_ok(ok_msg);
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn disable_online_calc_stock_quotes(&mut self, cx: &mut Context<Self>) {
+        let mut next = self.current_online_calc_settings();
+        next.enable_stock_quotes = false;
+        self.persist_online_calc_settings(next, false, "Stock Quotes disabled", cx);
+    }
+
+    fn save_online_calc_stock_settings(
+        &mut self,
+        enable_stock_quotes: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let existing = self.current_online_calc_settings();
+        let raw_url = self.stock_api_url_input.read(cx).text().to_owned();
+        let entered_key = self.stock_api_key_input.read(cx).text().to_owned();
+        let next = build_online_calculator_stock_settings(
+            &existing,
+            enable_stock_quotes,
+            &raw_url,
+            &entered_key,
+            self.stock_clear_saved_key,
+        );
+        self.persist_online_calc_settings(
+            next,
+            true,
+            "Online Calculator stock quote settings saved",
+            cx,
+        );
+    }
+
+    fn save_local_mcp_config(
+        &mut self,
+        next: McpServerConfig,
+        ok_msg: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match core_mcp_server::save_config(&next) {
+            Ok(()) => {
+                self.local_mcp_config = next;
+                self.notify_launcher_refresh(cx);
+                self.set_ok(ok_msg);
+                cx.notify();
+                true
+            }
+            Err(error) => {
+                self.set_err(error);
+                cx.notify();
+                false
+            }
+        }
+    }
+
+    fn save_local_mcp_port(&mut self, cx: &mut Context<Self>) {
+        let raw = self.local_mcp_port_input.read(cx).text().to_owned();
+        let port = match parse_local_mcp_port(&raw) {
+            Ok(port) => port,
+            Err(error) => {
+                self.set_err(error);
+                cx.notify();
+                return;
+            }
+        };
+        let mut next = core_mcp_server::load_config().unwrap_or_else(|_| self.local_mcp_config.clone());
+        next.port = port;
+        if self.save_local_mcp_config(next, "Local MCP Server port saved", cx) {
+            self.local_mcp_port_input
+                .update(cx, |input, cx| input.set_text(&port.to_string(), cx));
+        }
+    }
+
+    fn create_local_mcp_token(&mut self, cx: &mut Context<Self>) {
+        let label = self.local_mcp_token_label_input.read(cx).text().trim().to_owned();
+        if label.is_empty() {
+            self.set_err("Enter a client name before creating a token");
+            cx.notify();
+            return;
+        }
+        let mut next = core_mcp_server::load_config().unwrap_or_else(|_| self.local_mcp_config.clone());
+        match next.create_client_token(&label) {
+            Ok(issued) => {
+                if self.save_local_mcp_config(
+                    next,
+                    "MCP client token created — copy it now; it will not be shown again",
+                    cx,
+                ) {
+                    self.local_mcp_newly_issued = Some(issued);
+                    self.local_mcp_token_label_input
+                        .update(cx, |input, cx| input.set_text("", cx));
+                }
+            }
+            Err(error) => {
+                self.set_err(error);
+            }
+        }
+        cx.notify();
+    }
+
+    fn revoke_local_mcp_token(&mut self, client_id: &str, cx: &mut Context<Self>) {
+        let mut next = core_mcp_server::load_config().unwrap_or_else(|_| self.local_mcp_config.clone());
+        if !next.revoke_client_token(client_id) {
+            self.set_err("MCP client token not found");
+            cx.notify();
+            return;
+        }
+        if self
+            .local_mcp_newly_issued
+            .as_ref()
+            .is_some_and(|t| t.record.id == client_id)
+        {
+            self.local_mcp_newly_issued = None;
+        }
+        self.save_local_mcp_config(next, "MCP client token revoked", cx);
+    }
+
+    fn remove_local_mcp_token(&mut self, client_id: &str, cx: &mut Context<Self>) {
+        let mut next = core_mcp_server::load_config().unwrap_or_else(|_| self.local_mcp_config.clone());
+        if !next.remove_client_token(client_id) {
+            self.set_err("MCP client token not found");
+            cx.notify();
+            return;
+        }
+        if self
+            .local_mcp_newly_issued
+            .as_ref()
+            .is_some_and(|t| t.record.id == client_id)
+        {
+            self.local_mcp_newly_issued = None;
+        }
+        self.save_local_mcp_config(next, "Revoked MCP client token removed", cx);
+    }
+
+    fn copy_local_mcp_snippet(
+        &mut self,
+        target: McpClientTarget,
+        cli_only: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let token = local_mcp_snippet_token(self.local_mcp_newly_issued.as_ref());
+        let port = self.local_mcp_config.port;
+        match core_mcp_server::generate_client_config(target, port, token) {
+            Ok(snippet) => {
+                let text = if cli_only {
+                    snippet.cli_command.unwrap_or(snippet.snippet)
+                } else {
+                    snippet.snippet
+                };
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                let suffix = if self.local_mcp_newly_issued.is_some() {
+                    "with newly created token"
+                } else {
+                    "(replace YOUR_XCAST_MCP_TOKEN with your token)"
+                };
+                self.status = Some((
+                    format!(
+                        "{} {} {suffix}",
+                        i18n::text("Copied MCP config for"),
+                        snippet.display_name
+                    ),
+                    false,
+                ));
+            }
+            Err(error) => self.set_err(error),
         }
         cx.notify();
     }
@@ -955,6 +2019,8 @@ impl SettingsWindow {
             }
         }
         if key.key == "escape" {
+            self.confirm_disable_ext = None;
+            self.confirm_uninstall_ext = None;
             self.status = None;
             cx.notify();
             return;
@@ -1875,6 +2941,94 @@ impl SettingsWindow {
                     colors,
                 ),
                 setting_row(&i18n::text("Language"), lang_seg, None, colors),
+                setting_row(
+                    &i18n::text("Region"),
+                    {
+                        let active_region = self.general_settings.region.clone();
+                        let mut region_pills = div().flex().flex_wrap().gap_1();
+                        let auto_active = active_region.is_none();
+                        region_pills = region_pills.child(
+                            div()
+                                .id("region-opt-auto")
+                                .px_2()
+                                .h(px(24.))
+                                .rounded(px(6.))
+                                .cursor_pointer()
+                                .border_1()
+                                .border_color(if auto_active { colors.focus } else { colors.border })
+                                .bg(if auto_active { colors.selected } else { colors.surface })
+                                .flex()
+                                .items_center()
+                                .text_size(px(11.))
+                                .font_weight(if auto_active {
+                                    gpui::FontWeight::SEMIBOLD
+                                } else {
+                                    gpui::FontWeight::MEDIUM
+                                })
+                                .text_color(if auto_active { colors.text } else { colors.secondary })
+                                .when(!auto_active, |el| {
+                                    el.hover(|h| h.bg(colors.hover).text_color(colors.text))
+                                })
+                                .child(i18n::text("Auto (System)"))
+                                .on_mouse_down(
+                                    gpui::MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.save_region_setting(None, cx);
+                                    }),
+                                ),
+                        );
+                        for (idx, opt) in SUPPORTED_REGIONS.iter().enumerate() {
+                            let is_active = active_region.as_deref() == Some(opt.code);
+                            let code = opt.code.to_owned();
+                            region_pills = region_pills.child(
+                                div()
+                                    .id(("region-opt", idx))
+                                    .px_2()
+                                    .h(px(24.))
+                                    .rounded(px(6.))
+                                    .cursor_pointer()
+                                    .border_1()
+                                    .border_color(if is_active { colors.focus } else { colors.border })
+                                    .bg(if is_active { colors.selected } else { colors.surface })
+                                    .flex()
+                                    .items_center()
+                                    .text_size(px(11.))
+                                    .font_weight(if is_active {
+                                        gpui::FontWeight::SEMIBOLD
+                                    } else {
+                                        gpui::FontWeight::NORMAL
+                                    })
+                                    .text_color(if is_active { colors.text } else { colors.secondary })
+                                    .when(!is_active, |el| {
+                                        el.hover(|h| h.bg(colors.hover).text_color(colors.text))
+                                    })
+                                    .child(format!("{} · {}", opt.code, opt.name))
+                                    .on_mouse_down(
+                                        gpui::MouseButton::Left,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.save_region_setting(Some(code.clone()), cx);
+                                        }),
+                                    ),
+                            );
+                        }
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(colors.text)
+                                    .child(format_region_defaults_summary(&self.general_settings)),
+                            )
+                            .child(region_pills)
+                    },
+                    Some(i18n::text(
+                        "Sets calculator date order (DD/MM vs MM/DD), default units, and currency hint",
+                    )),
+                    colors,
+                ),
             ],
             colors,
         );
@@ -2215,20 +3369,52 @@ impl SettingsWindow {
             } else {
                 None
             };
+            let ext_group = summarize_extension_group(&self.commands, &entry);
+            let ext_disable_confirming = ext_group.as_ref().is_some_and(|g| {
+                self.confirm_disable_ext.as_deref() == Some(g.group_key.as_str())
+            });
             let uninstall_confirming = self
                 .confirm_uninstall_ext
                 .as_ref()
                 .is_some_and(|(id, _)| id == &cmd_id);
             let cmd_id_uninstall = cmd_id.clone();
 
-            div()
-                .w(px(290.))
-                .flex_shrink_0()
-                .rounded(px(12.))
-                .border_1()
-                .border_color(colors.divider)
-                .bg(colors.card)
-                .p_3()
+            let mut suggested_chips = div().flex().flex_wrap().gap_1();
+            for (chip_idx, (chip_label, chip_raw)) in SUGGESTED_HOTKEY_CHIPS.iter().enumerate() {
+                let active_chip = hotkey_matches_chip(&pref.hotkey, chip_raw);
+                let cmd_id_chip = cmd_id.clone();
+                let raw_hotkey = (*chip_raw).to_owned();
+                suggested_chips = suggested_chips.child(
+                    div()
+                        .id(("suggested-hotkey-chip", chip_idx))
+                        .px_2()
+                        .h(px(22.))
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .bg(if active_chip { colors.selected } else { colors.badge })
+                        .border_1()
+                        .border_color(if active_chip { colors.focus } else { colors.keycap })
+                        .hover(|h| h.bg(colors.selected))
+                        .flex()
+                        .items_center()
+                        .text_size(px(11.))
+                        .font_weight(if active_chip {
+                            gpui::FontWeight::SEMIBOLD
+                        } else {
+                            gpui::FontWeight::MEDIUM
+                        })
+                        .text_color(if active_chip { colors.text } else { colors.secondary })
+                        .child(*chip_label)
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                this.apply_command_hotkey(&cmd_id_chip, raw_hotkey.clone(), cx);
+                            }),
+                        ),
+                );
+            }
+
+            let mut inspector_body = div()
                 .flex()
                 .flex_col()
                 .gap_3()
@@ -2318,6 +3504,141 @@ impl SettingsWindow {
                             .into_any_element()
                         }),
                 )
+                .when_some(ext_group, |el, group| {
+                    let ext_enabled = group.enabled_commands > 0;
+                    let group_key_toggle = group.group_key.clone();
+                    let group_key_confirm = group.group_key.clone();
+                    let status_sub = format!(
+                        "{}/{} {}",
+                        group.enabled_commands,
+                        group.total_commands,
+                        i18n::text("commands enabled")
+                    );
+                    el.child(
+                        div()
+                            .pb_2()
+                            .border_b_1()
+                            .border_color(colors.subtle_divider)
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_0p5()
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.))
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                                    .text_color(colors.text)
+                                                    .child(i18n::text("Enable / Disable Extension")),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(10.))
+                                                    .text_color(colors.muted)
+                                                    .child(status_sub),
+                                            ),
+                                    )
+                                    .child(toggle_switch(
+                                        "toggle-ext-group-enabled",
+                                        ext_enabled,
+                                        colors,
+                                        cx.listener(move |this, _, _, cx| {
+                                            if ext_enabled {
+                                                this.confirm_disable_ext =
+                                                    Some(group_key_toggle.clone());
+                                                this.set_ok(
+                                                    "Confirm disabling all commands of this extension",
+                                                );
+                                                cx.notify();
+                                            } else {
+                                                this.apply_extension_bulk_toggle(
+                                                    &group_key_toggle,
+                                                    false,
+                                                    cx,
+                                                );
+                                            }
+                                        }),
+                                    )),
+                            )
+                            .when(ext_disable_confirming, |box_el| {
+                                box_el.child(
+                                    div()
+                                        .p_2()
+                                        .rounded(px(7.))
+                                        .bg(colors.surface)
+                                        .border_1()
+                                        .border_color(colors.danger)
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .text_color(colors.text)
+                                                .child(format!(
+                                                    "{} ({} {})",
+                                                    i18n::text("Disable all commands in this extension? Aliases and hotkeys will be preserved."),
+                                                    group.enabled_commands,
+                                                    i18n::text("active")
+                                                )),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_wrap()
+                                                .gap_1p5()
+                                                .child(
+                                                    div()
+                                                        .id("confirm-ext-disable-btn")
+                                                        .px_2p5()
+                                                        .h(px(26.))
+                                                        .rounded(px(6.))
+                                                        .cursor_pointer()
+                                                        .bg(colors.surface)
+                                                        .border_1()
+                                                        .border_color(colors.danger)
+                                                        .hover(|h| h.bg(colors.selected))
+                                                        .flex()
+                                                        .items_center()
+                                                        .text_size(px(11.))
+                                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                        .text_color(colors.danger)
+                                                        .child(i18n::text("Confirm Disable"))
+                                                        .on_mouse_down(
+                                                            gpui::MouseButton::Left,
+                                                            cx.listener(move |this, _, _, cx| {
+                                                                this.apply_extension_bulk_toggle(
+                                                                    &group_key_confirm,
+                                                                    true,
+                                                                    cx,
+                                                                );
+                                                            }),
+                                                        ),
+                                                )
+                                                .child(action_button(
+                                                    "cancel-ext-disable-btn",
+                                                    &i18n::text("Cancel"),
+                                                    colors,
+                                                    cx.listener(|this, _, _, cx| {
+                                                        this.confirm_disable_ext = None;
+                                                        this.status = None;
+                                                        cx.notify();
+                                                    }),
+                                                )),
+                                        ),
+                                )
+                            }),
+                    )
+                })
                 .child(
                     div()
                         .flex()
@@ -2417,6 +3738,20 @@ impl SettingsWindow {
                                         cx.notify();
                                     })))
                                 }),
+                        )
+                        .child(
+                            div()
+                                .pt_1()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_size(px(10.))
+                                        .text_color(colors.muted)
+                                        .child(i18n::text("Suggested Shortcuts")),
+                                )
+                                .child(suggested_chips),
                         ),
                 )
                 .when(cmd_id_open.starts_with("xcast:"), |el| {
@@ -2426,52 +3761,345 @@ impl SettingsWindow {
                         colors,
                         cx.listener(move |this, _, _, cx| this.open_in_xcast(&cmd_id_open, cx)),
                     ))
-                })
-                .when_some(ext_dir, |el, dir| {
-                    let btn_label = if uninstall_confirming {
-                        i18n::text("Confirm Uninstall & Delete Data")
-                    } else {
-                        i18n::text("Uninstall Extension…")
-                    };
-                    el.child(
+                });
+
+            if let Some(help_md) = self.selected_ext_help_md.as_deref() {
+                let needs_truncation = help_md.chars().count() > 600;
+                let shown_md: String = if needs_truncation && !self.selected_ext_help_expanded {
+                    format!("{}…", help_md.chars().take(600).collect::<String>())
+                } else {
+                    help_md.chars().take(6000).collect()
+                };
+                let mut help_box = div()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(colors.subtle_divider)
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(
                         div()
-                            .id("ext-uninstall-btn")
-                            .px_2p5()
-                            .h(px(28.))
-                            .rounded(px(7.))
-                            .cursor_pointer()
-                            .bg(colors.surface)
-                            .border_1()
-                            .border_color(if uninstall_confirming { colors.danger } else { colors.border })
-                            .hover(|h| h.bg(colors.selected))
                             .flex()
                             .items_center()
-                            .text_size(px(12.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(colors.danger)
-                            .child(btn_label)
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _, _, cx| {
-                                    if this
-                                        .confirm_uninstall_ext
-                                        .as_ref()
-                                        .is_some_and(|(id, _)| id == &cmd_id_uninstall)
-                                    {
-                                        this.uninstall_extension_inline(dir.clone(), cx);
-                                    } else {
-                                        this.confirm_uninstall_ext =
-                                            Some((cmd_id_uninstall.clone(), dir.clone()));
-                                        this.set_ok("Click Confirm to uninstall this extension and delete its saved data");
-                                        cx.notify();
-                                    }
-                                }),
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(colors.muted)
+                                    .child(i18n::text("Setup Guide (help.md)")),
+                            )
+                            .when(needs_truncation, |hdr| {
+                                let label = if self.selected_ext_help_expanded {
+                                    i18n::text("Show Less")
+                                } else {
+                                    i18n::text("Show More")
+                                };
+                                hdr.child(
+                                    div()
+                                        .id("toggle-ext-help-expand")
+                                        .cursor_pointer()
+                                        .text_size(px(10.))
+                                        .text_color(colors.link)
+                                        .child(label)
+                                        .on_mouse_down(
+                                            gpui::MouseButton::Left,
+                                            cx.listener(|this, _, _, cx| {
+                                                this.selected_ext_help_expanded =
+                                                    !this.selected_ext_help_expanded;
+                                                cx.notify();
+                                            }),
+                                        ),
+                                )
+                            }),
+                    );
+                let mut lines_col = div()
+                    .p_2()
+                    .rounded(px(6.))
+                    .bg(colors.surface)
+                    .border_1()
+                    .border_color(colors.divider)
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .text_size(px(11.))
+                    .text_color(colors.secondary);
+                for line in shown_md.lines().take(120) {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    lines_col = lines_col.child(div().child(trimmed.to_owned()));
+                }
+                help_box = help_box.child(lines_col);
+                inspector_body = inspector_body.child(help_box);
+            }
+
+            if !self.selected_ext_mcp_reviews.is_empty() || self.selected_ext_mcp_error.is_some() {
+                let mut mcp_section = div()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(colors.subtle_divider)
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(colors.muted)
+                                    .child(i18n::text("Declared MCP Servers (ai.mcp)")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(colors.muted)
+                                    .child(i18n::text(
+                                        "Untrusted extension declaration — review exact command/URL before approving. Never auto-started.",
+                                    )),
                             ),
-                    )
-                })
+                    );
+                if let Some(err_msg) = &self.selected_ext_mcp_error {
+                    mcp_section = mcp_section.child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(colors.danger)
+                            .child(err_msg.clone()),
+                    );
+                }
+                for (mcp_idx, review) in self.selected_ext_mcp_reviews.iter().cloned().enumerate() {
+                    let (status_label, status_color, status_bg) = match review.status {
+                        extension::DeclaredMcpApprovalStatus::Approved => (
+                            i18n::text("Approved"),
+                            rgb(0x22c55e),
+                            gpui::rgba(0x22c55e28),
+                        ),
+                        extension::DeclaredMcpApprovalStatus::PendingReview => (
+                            i18n::text("Pending Review"),
+                            rgb(0xf59e0b),
+                            gpui::rgba(0xf59e0b28),
+                        ),
+                        extension::DeclaredMcpApprovalStatus::ChangedNeedsReapproval => (
+                            i18n::text("Changed — Re-review"),
+                            rgb(0xf59e0b),
+                            gpui::rgba(0xf59e0b28),
+                        ),
+                        extension::DeclaredMcpApprovalStatus::Denied => (
+                            i18n::text("Denied"),
+                            colors.danger,
+                            colors.badge,
+                        ),
+                    };
+                    let mut detail_lines = vec![format!(
+                        "{}: {}",
+                        i18n::text("Transport"),
+                        review.server.transport
+                    )];
+                    if review.server.transport == "stdio" {
+                        if let Some(cmd) = &review.server.command {
+                            detail_lines.push(format!("{}: {cmd}", i18n::text("Command")));
+                        }
+                        let args_str = serde_json::to_string(&review.server.args)
+                            .unwrap_or_else(|_| "[]".to_owned());
+                        detail_lines.push(format!("{}: {args_str}", i18n::text("Args")));
+                        if !review.env_keys.is_empty() {
+                            detail_lines.push(format!(
+                                "{}: {}",
+                                i18n::text("Env keys"),
+                                review.env_keys.join(", ")
+                            ));
+                        }
+                    } else {
+                        if let Some(url) = &review.server.url {
+                            detail_lines.push(format!("{}: {url}", i18n::text("URL")));
+                        }
+                        if !review.header_keys.is_empty() {
+                            detail_lines.push(format!(
+                                "{}: {}",
+                                i18n::text("Header keys"),
+                                review.header_keys.join(", ")
+                            ));
+                        }
+                    }
+                    let mut card = div()
+                        .p_2()
+                        .rounded(px(7.))
+                        .bg(colors.surface)
+                        .border_1()
+                        .border_color(colors.border)
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(colors.text)
+                                        .child(review.server.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(px(4.))
+                                        .bg(status_bg)
+                                        .text_size(px(10.))
+                                        .text_color(status_color)
+                                        .child(status_label),
+                                ),
+                        );
+                    for line in detail_lines {
+                        card = card.child(
+                            div()
+                                .text_size(px(10.))
+                                .text_color(colors.secondary)
+                                .child(line),
+                        );
+                    }
+                    let mut btn_row = div().pt_1().flex().flex_wrap().gap_1p5();
+                    if review.status != extension::DeclaredMcpApprovalStatus::Approved {
+                        let dir_approve = review.extension_directory.clone();
+                        let name_approve = review.server.name.clone();
+                        let fp_approve = review.config_fingerprint.clone();
+                        btn_row = btn_row.child(primary_action_button(
+                            ("ext-mcp-approve", mcp_idx),
+                            &i18n::text("Approve & Register"),
+                            colors,
+                            cx.listener(move |this, _, _, cx| {
+                                this.approve_declared_mcp_inline(
+                                    dir_approve.clone(),
+                                    name_approve.clone(),
+                                    fp_approve.clone(),
+                                    cx,
+                                );
+                            }),
+                        ));
+                    }
+                    if matches!(
+                        review.status,
+                        extension::DeclaredMcpApprovalStatus::PendingReview
+                            | extension::DeclaredMcpApprovalStatus::ChangedNeedsReapproval
+                    ) {
+                        let dir_deny = review.extension_directory.clone();
+                        let name_deny = review.server.name.clone();
+                        btn_row = btn_row.child(action_button(
+                            ("ext-mcp-deny", mcp_idx),
+                            &i18n::text("Deny"),
+                            colors,
+                            cx.listener(move |this, _, _, cx| {
+                                this.deny_declared_mcp_inline(
+                                    dir_deny.clone(),
+                                    name_deny.clone(),
+                                    cx,
+                                );
+                            }),
+                        ));
+                    }
+                    if review.status != extension::DeclaredMcpApprovalStatus::PendingReview {
+                        let dir_revoke = review.extension_directory.clone();
+                        let name_revoke = review.server.name.clone();
+                        btn_row = btn_row.child(action_button(
+                            ("ext-mcp-revoke", mcp_idx),
+                            &i18n::text("Revoke"),
+                            colors,
+                            cx.listener(move |this, _, _, cx| {
+                                this.revoke_declared_mcp_inline(
+                                    dir_revoke.clone(),
+                                    name_revoke.clone(),
+                                    cx,
+                                );
+                            }),
+                        ));
+                    }
+                    card = card.child(btn_row);
+                    mcp_section = mcp_section.child(card);
+                }
+                inspector_body = inspector_body.child(mcp_section);
+            }
+
+            if let Some(dir) = ext_dir {
+                let btn_label = if uninstall_confirming {
+                    i18n::text("Confirm Uninstall & Delete Data")
+                } else {
+                    i18n::text("Uninstall Extension…")
+                };
+                inspector_body = inspector_body.child(
+                    div()
+                        .id("ext-uninstall-btn")
+                        .px_2p5()
+                        .h(px(28.))
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .bg(colors.surface)
+                        .border_1()
+                        .border_color(if uninstall_confirming {
+                            colors.danger
+                        } else {
+                            colors.border
+                        })
+                        .hover(|h| h.bg(colors.selected))
+                        .flex()
+                        .items_center()
+                        .text_size(px(12.))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(colors.danger)
+                        .child(btn_label)
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                if this
+                                    .confirm_uninstall_ext
+                                    .as_ref()
+                                    .is_some_and(|(id, _)| id == &cmd_id_uninstall)
+                                {
+                                    this.uninstall_extension_inline(dir.clone(), cx);
+                                } else {
+                                    this.confirm_uninstall_ext =
+                                        Some((cmd_id_uninstall.clone(), dir.clone()));
+                                    this.set_ok("Click Confirm to uninstall this extension and delete its saved data");
+                                    cx.notify();
+                                }
+                            }),
+                        ),
+                );
+            }
+
+            div()
+                .w(px(340.))
+                .flex_shrink_0()
+                .min_h_0()
+                .rounded(px(12.))
+                .border_1()
+                .border_color(colors.divider)
+                .bg(colors.card)
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id("settings-ext-inspector-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .overflow_x_hidden()
+                        .track_scroll(&self.inspector_scroll)
+                        .p_3()
+                        .child(inspector_body),
+                )
         } else {
             div()
-                .w(px(290.))
+                .w(px(340.))
                 .flex_shrink_0()
                 .rounded(px(10.))
                 .border_1()
@@ -2878,6 +4506,8 @@ impl SettingsWindow {
             colors,
         ));
         children.push(section_card(&i18n::text("CLI AI Providers"), cli_rows, colors));
+        children.push(self.render_dictation_card(colors, cx));
+        children.push(self.render_local_mcp_server_card(colors, cx));
 
         let tool_rows = [
             ("xcast:ai-chat", "AI Chat", "Open floating AI Chat window"),
@@ -2909,6 +4539,561 @@ impl SettingsWindow {
             col = col.child(c);
         }
         col
+    }
+
+    fn render_dictation_card(&self, colors: theme::Palette, cx: &mut Context<Self>) -> gpui::Div {
+        let always_new = self.dictation_settings.always_start_new_chat;
+        let vocab = &self.dictation_settings.vocabulary;
+        let vocab_count = vocab.len();
+        let mut vocab_chips = div().flex().flex_wrap().gap_1p5();
+        for (idx, term) in vocab.iter().enumerate() {
+            let term_remove = term.clone();
+            vocab_chips = vocab_chips.child(
+                div()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(5.))
+                    .bg(colors.badge)
+                    .border_1()
+                    .border_color(colors.border)
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .text_size(px(11.))
+                    .text_color(colors.secondary)
+                    .child(term.clone())
+                    .child(
+                        div()
+                            .id(("dictation-vocab-remove", idx))
+                            .cursor_pointer()
+                            .text_color(colors.muted)
+                            .hover(|h| h.text_color(colors.danger))
+                            .child("×")
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.remove_dictation_vocab(&term_remove, cx);
+                                }),
+                            ),
+                    ),
+            );
+        }
+
+        let vocab_control = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .px_2p5()
+                            .py_1p5()
+                            .rounded(px(6.))
+                            .bg(colors.input)
+                            .border_1()
+                            .border_color(colors.border)
+                            .child(self.dictation_vocab_input.clone()),
+                    )
+                    .child(action_button(
+                        "dictation-vocab-add",
+                        &i18n::text("Add Terms"),
+                        colors,
+                        cx.listener(|this, _, _, cx| this.add_dictation_vocab(cx)),
+                    ))
+                    .when(vocab_count > 0, |el| {
+                        el.child(action_button(
+                            "dictation-vocab-clear",
+                            &i18n::text("Clear All"),
+                            colors,
+                            cx.listener(|this, _, _, cx| this.clear_dictation_vocab(cx)),
+                        ))
+                    }),
+            )
+            .when(vocab_count > 0, |el| el.child(vocab_chips));
+
+        section_card(
+            &i18n::text("Dictation"),
+            vec![
+                setting_row(
+                    &i18n::text("Always Start New Chat"),
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(toggle_switch(
+                            "dictation-always-new-chat",
+                            always_new,
+                            colors,
+                            {
+                                let next = !always_new;
+                                cx.listener(move |this, _, _, cx| {
+                                    this.set_dictation_always_new_chat(next, cx);
+                                })
+                            },
+                        ))
+                        .child(action_button(
+                            "dictation-open-cmd",
+                            &i18n::text("Open Dictation…"),
+                            colors,
+                            cx.listener(|this, _, _, cx| this.open_in_xcast("xcast:dictate", cx)),
+                        )),
+                    Some(i18n::text(
+                        "When using Dictate to AI, start a fresh AI Chat conversation instead of appending to the active one",
+                    )),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("Custom Vocabulary"),
+                    vocab_control,
+                    Some(format!(
+                        "{vocab_count}/{} {} (max {} {})",
+                        core_dictation::MAX_DICTATION_VOCABULARY_TERMS,
+                        i18n::text("terms"),
+                        core_dictation::MAX_DICTATION_VOCABULARY_TERM_CHARS,
+                        i18n::text("chars per term · passed to Apple Speech & AI cleanup")
+                    )),
+                    colors,
+                ),
+            ],
+            colors,
+        )
+    }
+
+    fn render_local_mcp_server_card(
+        &self,
+        colors: theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let cfg = &self.local_mcp_config;
+        let enabled = cfg.enabled;
+        let allow_mutations = cfg.allow_mutations;
+        let port = cfg.port;
+        let endpoint = format!(
+            "http://{}:{}{}",
+            core_mcp_server::DEFAULT_MCP_SERVER_HOST,
+            port,
+            core_mcp_server::MCP_ENDPOINT_PATH
+        );
+
+        let port_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(colors.secondary)
+                    .child(format!("{}:", core_mcp_server::DEFAULT_MCP_SERVER_HOST)),
+            )
+            .child(
+                div()
+                    .w(px(96.))
+                    .px_2()
+                    .py_1p5()
+                    .rounded(px(6.))
+                    .bg(colors.input)
+                    .border_1()
+                    .border_color(colors.border)
+                    .child(self.local_mcp_port_input.clone()),
+            )
+            .child(action_button(
+                "local-mcp-port-save",
+                &i18n::text("Save Port"),
+                colors,
+                cx.listener(|this, _, _, cx| this.save_local_mcp_port(cx)),
+            ))
+            .child(action_button(
+                "local-mcp-port-reset",
+                &format!("{} ({})", i18n::text("Default"), core_mcp_server::DEFAULT_MCP_SERVER_PORT),
+                colors,
+                cx.listener(|this, _, _, cx| {
+                    let mut next = core_mcp_server::load_config()
+                        .unwrap_or_else(|_| this.local_mcp_config.clone());
+                    next.port = core_mcp_server::DEFAULT_MCP_SERVER_PORT;
+                    if this.save_local_mcp_config(next, "Reset Local MCP Server port to 8268", cx) {
+                        this.local_mcp_port_input.update(cx, |input, cx| {
+                            input.set_text(
+                                &core_mcp_server::DEFAULT_MCP_SERVER_PORT.to_string(),
+                                cx,
+                            );
+                        });
+                    }
+                }),
+            ));
+
+        let mut tokens_col = div().flex().flex_col().gap_2().child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded(px(6.))
+                        .bg(colors.input)
+                        .border_1()
+                        .border_color(colors.border)
+                        .child(self.local_mcp_token_label_input.clone()),
+                )
+                .child(primary_action_button(
+                    "local-mcp-token-create",
+                    &i18n::text("Create Token"),
+                    colors,
+                    cx.listener(|this, _, _, cx| this.create_local_mcp_token(cx)),
+                )),
+        );
+
+        if let Some(issued) = &self.local_mcp_newly_issued {
+            let token_copy = issued.plaintext_token.clone();
+            tokens_col = tokens_col.child(
+                div()
+                    .p_2p5()
+                    .rounded(px(7.))
+                    .bg(colors.surface)
+                    .border_1()
+                    .border_color(colors.focus)
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(colors.text)
+                            .child(format!(
+                                "{} \"{}\" — {}",
+                                i18n::text("New token for"),
+                                issued.record.label,
+                                i18n::text("shown once only; copy before dismissing")
+                            )),
+                    )
+                    .child(
+                        div()
+                            .p_2()
+                            .rounded(px(5.))
+                            .bg(colors.input)
+                            .border_1()
+                            .border_color(colors.divider)
+                            .text_size(px(11.))
+                            .text_color(colors.text)
+                            .child(issued.plaintext_token.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .child(primary_action_button(
+                                "local-mcp-token-copy",
+                                &i18n::text("Copy Token"),
+                                colors,
+                                cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        token_copy.clone(),
+                                    ));
+                                    this.set_ok("Bearer token copied to clipboard");
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(action_button(
+                                "local-mcp-token-dismiss",
+                                &i18n::text("Dismiss"),
+                                colors,
+                                cx.listener(|this, _, _, cx| {
+                                    this.local_mcp_newly_issued = None;
+                                    this.set_ok("Token hidden (only SHA-256 hash is stored)");
+                                    cx.notify();
+                                }),
+                            )),
+                    ),
+            );
+        }
+
+        if cfg.clients.is_empty() {
+            tokens_col = tokens_col.child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(colors.muted)
+                    .child(i18n::text("No client tokens created yet")),
+            );
+        } else {
+            let mut client_list = div().flex().flex_col().gap_1p5();
+            for (idx, client) in cfg.clients.iter().enumerate() {
+                let cid_revoke = client.id.clone();
+                let cid_remove = client.id.clone();
+                let (badge_label, badge_color, badge_bg) = if client.revoked {
+                    (i18n::text("Revoked"), colors.danger, colors.badge)
+                } else {
+                    (i18n::text("Active"), rgb(0x22c55e), gpui::rgba(0x22c55e28))
+                };
+                client_list = client_list.child(
+                    div()
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded(px(6.))
+                        .bg(colors.surface)
+                        .border_1()
+                        .border_color(colors.divider)
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .font_weight(gpui::FontWeight::MEDIUM)
+                                                .text_color(colors.text)
+                                                .child(client.label.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .px_1p5()
+                                                .py_0p5()
+                                                .rounded(px(4.))
+                                                .bg(badge_bg)
+                                                .text_size(px(10.))
+                                                .text_color(badge_color)
+                                                .child(badge_label),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(10.))
+                                        .text_color(colors.muted)
+                                        .child(format!("{}…", client.token_prefix)),
+                                ),
+                        )
+                        .child(if client.revoked {
+                            action_button(
+                                ("local-mcp-client-remove", idx),
+                                &i18n::text("Remove"),
+                                colors,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.remove_local_mcp_token(&cid_remove, cx);
+                                }),
+                            )
+                        } else {
+                            action_button(
+                                ("local-mcp-client-revoke", idx),
+                                &i18n::text("Revoke"),
+                                colors,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.revoke_local_mcp_token(&cid_revoke, cx);
+                                }),
+                            )
+                        }),
+                );
+            }
+            tokens_col = tokens_col.child(client_list);
+        }
+
+        let mut copy_btns = div().flex().flex_wrap().gap_1p5();
+        let mut preview_tabs = div().flex().flex_wrap().gap_1();
+        for (idx, target) in McpClientTarget::ALL.into_iter().enumerate() {
+            let label = local_mcp_target_label(target);
+            let selected = self.local_mcp_snippet_target == target;
+            copy_btns = copy_btns.child(action_button(
+                ("local-mcp-copy-snippet", idx),
+                &format!("{} {label}", i18n::text("Copy")),
+                colors,
+                cx.listener(move |this, _, _, cx| {
+                    this.local_mcp_snippet_target = target;
+                    this.copy_local_mcp_snippet(target, false, cx);
+                }),
+            ));
+            preview_tabs = preview_tabs.child(
+                div()
+                    .id(("local-mcp-preview-tab", idx))
+                    .px_2()
+                    .h(px(22.))
+                    .rounded(px(5.))
+                    .cursor_pointer()
+                    .bg(if selected { colors.selected } else { colors.surface })
+                    .border_1()
+                    .border_color(if selected { colors.focus } else { colors.border })
+                    .flex()
+                    .items_center()
+                    .text_size(px(10.))
+                    .font_weight(if selected {
+                        gpui::FontWeight::SEMIBOLD
+                    } else {
+                        gpui::FontWeight::MEDIUM
+                    })
+                    .text_color(if selected { colors.text } else { colors.muted })
+                    .child(label)
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            this.local_mcp_snippet_target = target;
+                            cx.notify();
+                        }),
+                    ),
+            );
+        }
+
+        let snippet_token = local_mcp_snippet_token(self.local_mcp_newly_issued.as_ref());
+        let selected_snippet = core_mcp_server::generate_client_config(
+            self.local_mcp_snippet_target,
+            port.max(1),
+            snippet_token,
+        )
+        .ok();
+        let mut snippets_col = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(copy_btns)
+            .child(preview_tabs);
+        if let Some(snippet) = selected_snippet {
+            let has_cli = snippet.cli_command.is_some();
+            let cli_target = snippet.target;
+            let mut snippet_box = div()
+                .p_2()
+                .rounded(px(6.))
+                .bg(colors.surface)
+                .border_1()
+                .border_color(colors.divider)
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .text_color(colors.muted)
+                                .child(format!(
+                                    "{} · {}",
+                                    snippet.display_name, snippet.config_path_hint
+                                )),
+                        )
+                        .when(has_cli, |hdr| {
+                            hdr.child(action_button(
+                                "local-mcp-copy-cli",
+                                &i18n::text("Copy CLI Command"),
+                                colors,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.copy_local_mcp_snippet(cli_target, true, cx);
+                                }),
+                            ))
+                        }),
+                );
+            for line in snippet.snippet.lines() {
+                snippet_box = snippet_box.child(
+                    div()
+                        .text_size(px(10.))
+                        .text_color(colors.secondary)
+                        .child(line.to_owned()),
+                );
+            }
+            snippets_col = snippets_col.child(snippet_box);
+        }
+
+        section_card(
+            &i18n::text("Local MCP Server"),
+            vec![
+                setting_row(
+                    &i18n::text("Enable Local MCP Server"),
+                    toggle_switch("local-mcp-enabled", enabled, colors, {
+                        let next_enabled = !enabled;
+                        cx.listener(move |this, _, _, cx| {
+                            let mut next = core_mcp_server::load_config()
+                                .unwrap_or_else(|_| this.local_mcp_config.clone());
+                            next.enabled = next_enabled;
+                            this.save_local_mcp_config(
+                                next,
+                                if next_enabled {
+                                    "Local MCP Server enabled on 127.0.0.1"
+                                } else {
+                                    "Local MCP Server disabled"
+                                },
+                                cx,
+                            );
+                        })
+                    }),
+                    Some(format!(
+                        "{} {endpoint} ({})",
+                        i18n::text("Off by default · loopback Streamable HTTP at"),
+                        i18n::text("read-only tools by default; never exposes Keychain, OAuth, clipboard, or shell")
+                    )),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("Loopback Port"),
+                    port_row,
+                    Some(i18n::text(
+                        "Strictly bound to 127.0.0.1 with Host checks and zero CORS (Origin rejected)",
+                    )),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("Allow Mutating Tools"),
+                    toggle_switch("local-mcp-mutations", allow_mutations, colors, {
+                        let next_mutations = !allow_mutations;
+                        cx.listener(move |this, _, _, cx| {
+                            let mut next = core_mcp_server::load_config()
+                                .unwrap_or_else(|_| this.local_mcp_config.clone());
+                            next.allow_mutations = next_mutations;
+                            this.save_local_mcp_config(
+                                next,
+                                if next_mutations {
+                                    "Local MCP mutating tools enabled (host confirmation required)"
+                                } else {
+                                    "Local MCP Server restricted to read-only tools"
+                                },
+                                cx,
+                            );
+                        })
+                    }),
+                    Some(i18n::text(
+                        "Off by default — host confirmation required for every notes_create, quicklinks_create, or snippets_create call",
+                    )),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("Client Tokens"),
+                    tokens_col,
+                    Some(i18n::text(
+                        "Per-client 256-bit bearer tokens stored only as SHA-256 hashes and individually revocable",
+                    )),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("Client Config Snippets"),
+                    snippets_col,
+                    Some(i18n::text(
+                        "One-click setup snippets for Claude Code, Codex, Cursor, and Gemini CLI",
+                    )),
+                    colors,
+                ),
+            ],
+            colors,
+        )
     }
 
     fn render_cloud_tab(&mut self, colors: theme::Palette, cx: &mut Context<Self>) -> gpui::Div {
@@ -3220,23 +5405,12 @@ impl SettingsWindow {
                     Some(i18n::text("Requires macOS Accessibility / Input Monitoring permission")),
                     colors,
                 ),
-                setting_row(
-                    &i18n::text("Online Calculator Queries"),
-                    toggle_switch("adv-calc-online", self.online_calc_enabled, colors, {
-                        let next = !self.online_calc_enabled;
-                        cx.listener(move |this, _, _, cx| {
-                            if this.update_launcher(cx, |launcher, _| launcher.set_online_calc_enabled(next)) {
-                                this.set_ok(if next { "Online Calculator enabled" } else { "Online Calculator disabled" });
-                            }
-                            cx.notify();
-                        })
-                    }),
-                    Some(i18n::text("Opt-in weather, forecast, distance and flight lookups")),
-                    colors,
-                ),
             ],
             colors,
         );
+
+        let online_calc_card = self.render_online_calculator_card(colors, cx);
+        let browser_bridge_card = self.render_browser_bridge_card(colors, cx);
 
         let gaps = self.window_gaps;
         let outer_gap_seg = segmented_control(
@@ -3497,10 +5671,533 @@ impl SettingsWindow {
             .gap_4()
             .child(permissions_card)
             .child(features_card)
+            .child(online_calc_card)
+            .child(browser_bridge_card)
             .child(window_card)
             .child(file_card)
             .child(section_card(&i18n::text("Additional Modules & Config"), modules, colors))
             .child(data_card)
+    }
+
+    fn render_online_calculator_card(
+        &self,
+        colors: theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let stocks_enabled = self.online_calc_settings.enable_stock_quotes;
+        let has_saved_key = self
+            .online_calc_settings
+            .stock_api_key
+            .as_deref()
+            .is_some_and(|k| !k.trim().is_empty());
+        let key_desc = if has_saved_key {
+            if self.stock_clear_saved_key {
+                Some(i18n::text("Saved Stock API key will be cleared on Save"))
+            } else {
+                Some(i18n::text(
+                    "Stock API key configured (hidden) — leave empty to keep saved key",
+                ))
+            }
+        } else {
+            Some(i18n::text(
+                "Optional — masked input; sent only via HTTPS auth header (never logged or placed in URLs)",
+            ))
+        };
+
+        let key_control = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded(px(6.))
+                    .bg(colors.input)
+                    .border_1()
+                    .border_color(colors.border)
+                    .child(self.stock_api_key_input.clone()),
+            )
+            .when(has_saved_key, |el| {
+                let clear_label = if self.stock_clear_saved_key {
+                    i18n::text("Keep Saved Key")
+                } else {
+                    i18n::text("Clear Saved Key")
+                };
+                el.child(action_button(
+                    "adv-stock-clear-key",
+                    &clear_label,
+                    colors,
+                    cx.listener(|this, _, _, cx| {
+                        this.stock_clear_saved_key = !this.stock_clear_saved_key;
+                        cx.notify();
+                    }),
+                ))
+            });
+
+        section_card(
+            &i18n::text("Online Calculator & BYO Stock Quotes"),
+            vec![
+                setting_row(
+                    &i18n::text("Online Calculator Queries"),
+                    toggle_switch("adv-calc-online", self.online_calc_enabled, colors, {
+                        let next = !self.online_calc_enabled;
+                        cx.listener(move |this, _, _, cx| {
+                            if this.update_launcher(cx, |launcher, _| {
+                                launcher.set_online_calc_enabled(next)
+                            }) {
+                                this.set_ok(if next {
+                                    "Online Calculator enabled"
+                                } else {
+                                    "Online Calculator disabled"
+                                });
+                            }
+                            cx.notify();
+                        })
+                    }),
+                    Some(i18n::text(
+                        "Opt-in weather, forecast, distance, flight, and stock lookups",
+                    )),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("Enable Stock Quotes"),
+                    toggle_switch("adv-stock-enabled", stocks_enabled, colors, {
+                        let next_enabled = !stocks_enabled;
+                        cx.listener(move |this, _, _, cx| {
+                            if next_enabled {
+                                this.save_online_calc_stock_settings(true, cx);
+                            } else {
+                                this.disable_online_calc_stock_quotes(cx);
+                            }
+                        })
+                    }),
+                    Some(i18n::text(
+                        "Off by default — requires Online Calculator Queries enabled and a user-supplied HTTPS stock endpoint ($AAPL, stock NVDA)",
+                    )),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("Stock API URL"),
+                    div()
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded(px(6.))
+                        .bg(colors.input)
+                        .border_1()
+                        .border_color(colors.border)
+                        .child(self.stock_api_url_input.clone()),
+                    Some(i18n::text("Must use https:// (SSRF-pinned, no redirects, no cloud proxy)")),
+                    colors,
+                ),
+                setting_row(&i18n::text("Stock API Key"), key_control, key_desc, colors),
+                setting_row(
+                    &i18n::text("Save Stock Settings"),
+                    primary_action_button(
+                        "adv-stock-save",
+                        &i18n::text("Save Stock Quote Settings"),
+                        colors,
+                        cx.listener(move |this, _, _, cx| {
+                            let enabled = this.online_calc_settings.enable_stock_quotes;
+                            this.save_online_calc_stock_settings(enabled, cx);
+                        }),
+                    ),
+                    None,
+                    colors,
+                ),
+            ],
+            colors,
+        )
+    }
+
+    fn render_browser_bridge_card(
+        &self,
+        colors: theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let active_pairing = self.browser_pairing.as_ref().and_then(|challenge| {
+            format_pairing_countdown(challenge.expires_at_unix, unix_now())
+                .map(|countdown| (challenge.code.clone(), countdown))
+        });
+
+        let pairing_control = if let Some((code, countdown)) = active_pairing {
+            let code_for_copy = code.clone();
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .p_2p5()
+                        .rounded(px(7.))
+                        .bg(colors.surface)
+                        .border_1()
+                        .border_color(colors.focus)
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .text_size(px(18.))
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .text_color(colors.text)
+                                        .child(code),
+                                )
+                                .child(
+                                    div()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded(px(5.))
+                                        .bg(gpui::rgba(0xf59e0b28))
+                                        .text_size(px(11.))
+                                        .text_color(rgb(0xf59e0b))
+                                        .child(format!(
+                                            "{} {countdown}",
+                                            i18n::text("Expires in")
+                                        )),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_1p5()
+                        .child(action_button(
+                            "browser-pair-copy",
+                            &i18n::text("Copy Code"),
+                            colors,
+                            cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    code_for_copy.clone(),
+                                ));
+                                this.set_ok("6-digit pairing code copied");
+                                cx.notify();
+                            }),
+                        ))
+                        .child(action_button(
+                            "browser-pair-begin",
+                            &i18n::text("Regenerate"),
+                            colors,
+                            cx.listener(|this, _, _, cx| this.start_browser_pairing(cx)),
+                        ))
+                        .child(action_button(
+                            "browser-pair-cancel",
+                            &i18n::text("Cancel"),
+                            colors,
+                            cx.listener(|this, _, _, cx| this.cancel_browser_pairing(cx)),
+                        )),
+                )
+        } else {
+            div().child(primary_action_button(
+                "browser-pair-begin",
+                &i18n::text("Generate Pairing Code"),
+                colors,
+                cx.listener(|this, _, _, cx| this.start_browser_pairing(cx)),
+            ))
+        };
+
+        let paired_clients_control = if self.browser_paired_clients.is_empty() {
+            div()
+                .text_size(px(12.))
+                .text_color(colors.muted)
+                .child(i18n::text("No paired browser clients yet"))
+        } else {
+            let mut list = div().flex().flex_col().gap_1p5();
+            for (idx, client) in self.browser_paired_clients.iter().enumerate() {
+                let cid = client.client_id.clone();
+                let short_id: String = client.client_id.chars().take(8).collect();
+                let (state_text, state_color, state_bg) = if client.connected {
+                    (i18n::text("Connected"), rgb(0x22c55e), gpui::rgba(0x22c55e28))
+                } else {
+                    (i18n::text("Paired"), colors.muted, colors.badge)
+                };
+                list = list.child(
+                    div()
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded(px(6.))
+                        .bg(colors.surface)
+                        .border_1()
+                        .border_color(colors.divider)
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .font_weight(gpui::FontWeight::MEDIUM)
+                                                .text_color(colors.text)
+                                                .child(client.label.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .px_1p5()
+                                                .py_0p5()
+                                                .rounded(px(4.))
+                                                .bg(state_bg)
+                                                .text_size(px(10.))
+                                                .text_color(state_color)
+                                                .child(state_text),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(10.))
+                                        .text_color(colors.muted)
+                                        .child(format!("ID: {short_id}…")),
+                                ),
+                        )
+                        .child(action_button(
+                            ("browser-client-revoke", idx),
+                            &i18n::text("Revoke"),
+                            colors,
+                            cx.listener(move |this, _, _, cx| {
+                                this.revoke_browser_client(&cid, cx);
+                            }),
+                        )),
+                );
+            }
+            list
+        };
+
+        let mut personal_chips = div().flex().flex_wrap().gap_1p5();
+        for (idx, domain) in self.browser_personal_blocked.iter().enumerate() {
+            let remove_domain = domain.clone();
+            personal_chips = personal_chips.child(
+                div()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(5.))
+                    .bg(colors.badge)
+                    .border_1()
+                    .border_color(colors.border)
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .text_size(px(11.))
+                    .text_color(colors.secondary)
+                    .child(domain.clone())
+                    .child(
+                        div()
+                            .id(("browser-blocked-remove", idx))
+                            .cursor_pointer()
+                            .text_color(colors.muted)
+                            .hover(|h| h.text_color(colors.danger))
+                            .child("×")
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.remove_blocked_website(&remove_domain, cx);
+                                }),
+                            ),
+                    ),
+            );
+        }
+
+        let mut blocked_col = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .px_2p5()
+                            .py_1p5()
+                            .rounded(px(6.))
+                            .bg(colors.input)
+                            .border_1()
+                            .border_color(colors.border)
+                            .child(self.browser_blocked_input.clone()),
+                    )
+                    .child(action_button(
+                        "browser-blocked-add",
+                        &i18n::text("Add Domain"),
+                        colors,
+                        cx.listener(|this, _, _, cx| this.add_blocked_website(cx)),
+                    )),
+            )
+            .when(!self.browser_personal_blocked.is_empty(), |el| {
+                el.child(personal_chips)
+            });
+
+        if !self.browser_enterprise_blocked.is_empty() {
+            let mut locked_chips = div().flex().flex_wrap().gap_1p5();
+            for domain in &self.browser_enterprise_blocked {
+                locked_chips = locked_chips.child(
+                    div()
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(5.))
+                        .bg(colors.surface)
+                        .border_1()
+                        .border_color(colors.divider)
+                        .text_size(px(11.))
+                        .text_color(colors.muted)
+                        .child(format!("🔒 {domain}")),
+                );
+            }
+            blocked_col = blocked_col.child(
+                div()
+                    .pt_1()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(colors.muted)
+                            .child(if self.browser_enterprise_policy_stale {
+                                i18n::text("Enterprise Policy Blocked Websites (Locked · Policy Stale)")
+                            } else {
+                                i18n::text("Enterprise Policy Blocked Websites (Locked · Read-Only)")
+                            }),
+                    )
+                    .child(locked_chips),
+            );
+        }
+
+        let consents_control = if self.browser_extension_consents.is_empty() {
+            div()
+                .text_size(px(12.))
+                .text_color(colors.muted)
+                .child(i18n::text("No per-extension browser consent decisions saved"))
+        } else {
+            let mut list = div().flex().flex_col().gap_1p5();
+            for (idx, item) in self.browser_extension_consents.iter().enumerate() {
+                let dir = item.directory.clone();
+                let dir_label = item
+                    .directory
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| item.directory.display().to_string());
+                let (badge_label, badge_color, badge_bg) = if item.allowed {
+                    (i18n::text("Allowed"), rgb(0x22c55e), gpui::rgba(0x22c55e28))
+                } else {
+                    (i18n::text("Denied"), rgb(0xf59e0b), gpui::rgba(0xf59e0b28))
+                };
+                list = list.child(
+                    div()
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded(px(6.))
+                        .bg(colors.surface)
+                        .border_1()
+                        .border_color(colors.divider)
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .font_weight(gpui::FontWeight::MEDIUM)
+                                                .text_color(colors.text)
+                                                .child(item.name.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .px_1p5()
+                                                .py_0p5()
+                                                .rounded(px(4.))
+                                                .bg(badge_bg)
+                                                .text_size(px(10.))
+                                                .text_color(badge_color)
+                                                .child(badge_label),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(10.))
+                                        .text_color(colors.muted)
+                                        .child(dir_label),
+                                ),
+                        )
+                        .child(action_button(
+                            ("browser-consent-revoke", idx),
+                            &i18n::text("Revoke"),
+                            colors,
+                            cx.listener(move |this, _, _, cx| {
+                                this.revoke_extension_browser_consent(&dir, cx);
+                            }),
+                        )),
+                );
+            }
+            list
+        };
+
+        section_card(
+            &i18n::text("Browser Bridge"),
+            vec![
+                setting_row(
+                    &i18n::text("Browser Pairing"),
+                    pairing_control,
+                    Some(i18n::text(
+                        "Generate a one-time 6-digit pairing code (2 min expiry, 5-attempt lockout) to connect the XCast browser extension",
+                    )),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("Paired Browser Clients"),
+                    paired_clients_control,
+                    Some(i18n::text("Revoking immediately disconnects the browser client token")),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("Blocked Websites"),
+                    blocked_col,
+                    Some(i18n::text(
+                        "Tabs matching these domains are never exposed to AI Chat @tab or Raycast extensions",
+                    )),
+                    colors,
+                ),
+                setting_row(
+                    &i18n::text("Extension Browser Consent"),
+                    consents_control,
+                    Some(i18n::text(
+                        "Revoke remembered per-extension browser tab/content access permissions",
+                    )),
+                    colors,
+                ),
+            ],
+            colors,
+        )
     }
 
     fn render_about_tab(&self, colors: theme::Palette, cx: &mut Context<Self>) -> gpui::Div {
@@ -4050,5 +6747,358 @@ mod tests {
             &[PathBuf::from("/tmp"), PathBuf::from("/var")],
         );
         assert_eq!(merged.len(), 2);
+    }
+
+    #[test]
+    fn suggested_hotkey_chips_all_parse_and_match_canonically() {
+        assert_eq!(SUGGESTED_HOTKEY_CHIPS.len(), 6);
+        let expected_labels = ["⌃⌥←", "⌃⌥→", "⌃⌥↩", "⌃⌥C", "⌃⌥N", "⌃⌥S"];
+        for ((label, raw), expected) in SUGGESTED_HOTKEY_CHIPS.iter().zip(expected_labels) {
+            assert_eq!(*label, expected);
+            let parsed = launcher_hotkey::parse(raw)
+                .unwrap_or_else(|e| panic!("suggested chip {label} ({raw}) failed to parse: {e}"));
+            assert!(hotkey_matches_chip(&parsed.to_string(), raw));
+            assert!(hotkey_matches_chip(raw, raw));
+        }
+        assert!(!hotkey_matches_chip("", "Control+Alt+C"));
+        assert!(!hotkey_matches_chip("Command+K", "Control+Alt+C"));
+    }
+
+    #[test]
+    fn region_summary_and_pairing_countdown_format_cleanly() {
+        let auto = GeneralSettings { region: None };
+        let auto_summary = format_region_defaults_summary(&auto);
+        assert!(auto_summary.contains("MM/DD/YYYY"));
+        assert!(auto_summary.contains("Metric"));
+        assert!(auto_summary.contains("USD"));
+
+        let us = GeneralSettings {
+            region: Some("US".into()),
+        };
+        let us_summary = format_region_defaults_summary(&us);
+        assert!(us_summary.contains("United States"));
+        assert!(us_summary.contains("MM/DD/YYYY"));
+        assert!(us_summary.contains("Imperial"));
+        assert!(us_summary.contains("USD"));
+
+        let gb = GeneralSettings {
+            region: Some("GB".into()),
+        };
+        let gb_summary = format_region_defaults_summary(&gb);
+        assert!(gb_summary.contains("United Kingdom"));
+        assert!(gb_summary.contains("DD/MM/YYYY"));
+        assert!(gb_summary.contains("Metric"));
+        assert!(gb_summary.contains("GBP"));
+
+        assert_eq!(format_pairing_countdown(1_120, 1_000), Some("2:00".into()));
+        assert_eq!(format_pairing_countdown(1_065, 1_000), Some("1:05".into()));
+        assert_eq!(format_pairing_countdown(1_042, 1_000), Some("42s".into()));
+        assert_eq!(format_pairing_countdown(1_000, 1_000), None);
+        assert_eq!(format_pairing_countdown(999, 1_000), None);
+    }
+
+    #[test]
+    fn dictation_helpers_normalize_vocabulary_and_preserve_existing_fields() {
+        let existing = DictationSettings {
+            style: core_dictation::DictationStyle::Email,
+            ai_cleanup: true,
+            history_enabled: false,
+            audio_input_id: Some("BuiltInMic".into()),
+            vocabulary: vec!["XCast".into()],
+            always_start_new_chat: false,
+        };
+
+        let toggled = update_dictation_always_start_new_chat(&existing, true);
+        assert!(toggled.always_start_new_chat);
+        assert_eq!(toggled.style, core_dictation::DictationStyle::Email);
+        assert!(toggled.ai_cleanup);
+        assert!(!toggled.history_enabled);
+        assert_eq!(toggled.audio_input_id.as_deref(), Some("BuiltInMic"));
+        assert_eq!(toggled.vocabulary, vec!["XCast"]);
+
+        // Dedupes case-insensitively, caps each term at 20 chars, and caps total at 50 terms.
+        let mut raw_many = String::from("xcast, GPUI, SuperLongCustomVocabularyTermName");
+        for idx in 0..60 {
+            raw_many.push_str(&format!(", Term{idx}"));
+        }
+        let added = add_dictation_vocabulary_terms(&toggled, &raw_many);
+        assert!(added.always_start_new_chat);
+        assert_eq!(added.style, core_dictation::DictationStyle::Email);
+        assert_eq!(added.audio_input_id.as_deref(), Some("BuiltInMic"));
+        assert_eq!(
+            added.vocabulary.len(),
+            core_dictation::MAX_DICTATION_VOCABULARY_TERMS
+        );
+        assert_eq!(added.vocabulary[0], "XCast");
+        assert_eq!(added.vocabulary[1], "GPUI");
+        assert_eq!(
+            added.vocabulary[2].chars().count(),
+            core_dictation::MAX_DICTATION_VOCABULARY_TERM_CHARS
+        );
+
+        let removed = remove_dictation_vocabulary_term(&added, "gpui");
+        assert!(!removed.vocabulary.iter().any(|t| t.eq_ignore_ascii_case("gpui")));
+        assert_eq!(removed.style, core_dictation::DictationStyle::Email);
+        assert_eq!(removed.audio_input_id.as_deref(), Some("BuiltInMic"));
+    }
+
+    #[test]
+    fn masked_stock_quote_settings_preserve_key_and_enforce_https() {
+        let existing = OnlineCalculatorSettings {
+            enabled: true,
+            metric: false,
+            flight_api_url: Some("https://flights.example.com/v1".into()),
+            enable_stock_quotes: false,
+            stock_api_url: Some("https://quotes.example.com/v1".into()),
+            stock_api_key: Some("sk-secret-stock-key".into()),
+        };
+
+        // Leaving key empty with clear_saved_key=false retains the saved secret and other fields.
+        let retained = build_online_calculator_stock_settings(
+            &existing,
+            true,
+            "https://quotes.example.com/v2",
+            "",
+            false,
+        );
+        assert!(retained.enabled);
+        assert!(!retained.metric);
+        assert_eq!(
+            retained.flight_api_url.as_deref(),
+            Some("https://flights.example.com/v1")
+        );
+        assert!(retained.enable_stock_quotes);
+        assert_eq!(
+            retained.stock_api_url.as_deref(),
+            Some("https://quotes.example.com/v2")
+        );
+        assert_eq!(retained.stock_api_key.as_deref(), Some("sk-secret-stock-key"));
+
+        // Explicit clear with empty input removes the saved secret.
+        let cleared = build_online_calculator_stock_settings(
+            &existing,
+            false,
+            "https://quotes.example.com/v1",
+            "",
+            true,
+        );
+        assert!(!cleared.enable_stock_quotes);
+        assert_eq!(cleared.stock_api_key, None);
+
+        // Entering a new key replaces the saved key even if clear_saved_key was toggled.
+        let replaced = build_online_calculator_stock_settings(
+            &existing,
+            true,
+            "https://quotes.example.com/v1",
+            "sk-new-key",
+            true,
+        );
+        assert_eq!(replaced.stock_api_key.as_deref(), Some("sk-new-key"));
+
+        // Persistence rejects plain http:// stock URLs and accepts https://.
+        let dir = std::env::temp_dir().join(format!("xcast-settings-stock-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("online-calculator.json");
+        let insecure = build_online_calculator_stock_settings(
+            &existing,
+            true,
+            "http://insecure.example.com/quote",
+            "",
+            false,
+        );
+        assert!(insecure.save_to(&path).is_err());
+        retained.save_to(&path).unwrap();
+        let reloaded = OnlineCalculatorSettings::load_from(&path).unwrap();
+        assert_eq!(reloaded, retained);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extension_bulk_disable_and_reenable_preserve_aliases_and_hotkeys() {
+        let dir_a = PathBuf::from("/tmp/xcast-test-ext-a");
+        let dir_b = PathBuf::from("/tmp/xcast-test-ext-b");
+        let target_a1 = serde_json::to_string(&extension::ExtensionTarget {
+            directory: dir_a.clone(),
+            command: "search".into(),
+        })
+        .unwrap();
+        let target_a2 = serde_json::to_string(&extension::ExtensionTarget {
+            directory: dir_a.clone(),
+            command: "create".into(),
+        })
+        .unwrap();
+        let target_b1 = serde_json::to_string(&extension::ExtensionTarget {
+            directory: dir_b.clone(),
+            command: "open".into(),
+        })
+        .unwrap();
+
+        let rows = vec![
+            (
+                Entry {
+                    id: "extension:aaa:search".into(),
+                    kind: EntryKind::Extension,
+                    title: "Search Issues".into(),
+                    subtitle: "GitHub".into(),
+                    target: target_a1,
+                },
+                LauncherPreference {
+                    alias: "ghs".into(),
+                    hotkey: "Control+Alt+S".into(),
+                    disabled: false,
+                },
+            ),
+            (
+                Entry {
+                    id: "extension:aaa:create".into(),
+                    kind: EntryKind::Extension,
+                    title: "Create Issue".into(),
+                    subtitle: "GitHub".into(),
+                    target: target_a2,
+                },
+                LauncherPreference {
+                    alias: "ghc".into(),
+                    hotkey: "Control+Alt+N".into(),
+                    disabled: false,
+                },
+            ),
+            (
+                Entry {
+                    id: "extension:bbb:open".into(),
+                    kind: EntryKind::Extension,
+                    title: "Open Linear".into(),
+                    subtitle: "Linear".into(),
+                    target: target_b1,
+                },
+                LauncherPreference {
+                    alias: "lin".into(),
+                    hotkey: "".into(),
+                    disabled: false,
+                },
+            ),
+            (
+                Entry {
+                    id: "xcast:settings".into(),
+                    kind: EntryKind::Command,
+                    title: "XCast Settings".into(),
+                    subtitle: "".into(),
+                    target: "".into(),
+                },
+                LauncherPreference::default(),
+            ),
+        ];
+
+        assert!(summarize_extension_group(&rows, &rows[3].0).is_none());
+        let summary = summarize_extension_group(&rows, &rows[0].0).unwrap();
+        assert_eq!(summary.total_commands, 2);
+        assert_eq!(summary.enabled_commands, 2);
+        assert_eq!(summary.disabled_commands, 0);
+
+        let disable_plan = plan_extension_bulk_toggle(&rows, &summary.group_key, true);
+        assert_eq!(disable_plan.len(), 2);
+        assert_eq!(disable_plan[0].0, "extension:aaa:search");
+        assert!(disable_plan[0].1.disabled);
+        assert_eq!(disable_plan[0].1.alias, "ghs");
+        assert_eq!(disable_plan[0].1.hotkey, "Control+Alt+S");
+        assert_eq!(disable_plan[1].0, "extension:aaa:create");
+        assert!(disable_plan[1].1.disabled);
+        assert_eq!(disable_plan[1].1.alias, "ghc");
+        assert_eq!(disable_plan[1].1.hotkey, "Control+Alt+N");
+
+        // Apply disable plan and verify re-enable restores both commands cleanly.
+        let mut disabled_rows = rows.clone();
+        for (id, pref) in &disable_plan {
+            if let Some((_, existing_pref)) = disabled_rows.iter_mut().find(|(e, _)| &e.id == id) {
+                *existing_pref = pref.clone();
+            }
+        }
+        let after_disable = summarize_extension_group(&disabled_rows, &disabled_rows[0].0).unwrap();
+        assert_eq!(after_disable.enabled_commands, 0);
+        assert_eq!(after_disable.disabled_commands, 2);
+        // Unrelated extension B remains untouched.
+        assert!(!disabled_rows[2].1.disabled);
+
+        let reenable_plan = plan_extension_bulk_toggle(&disabled_rows, &summary.group_key, false);
+        assert_eq!(reenable_plan.len(), 2);
+        assert!(!reenable_plan[0].1.disabled);
+        assert_eq!(reenable_plan[0].1.alias, "ghs");
+        assert_eq!(reenable_plan[0].1.hotkey, "Control+Alt+S");
+        assert!(!reenable_plan[1].1.disabled);
+        assert_eq!(reenable_plan[1].1.alias, "ghc");
+        assert_eq!(reenable_plan[1].1.hotkey, "Control+Alt+N");
+    }
+
+    #[test]
+    fn local_mcp_server_helpers_and_client_snippets_work_offline() {
+        let default_cfg = McpServerConfig::default();
+        assert!(!default_cfg.enabled);
+        assert!(!default_cfg.allow_mutations);
+        assert_eq!(default_cfg.port, core_mcp_server::DEFAULT_MCP_SERVER_PORT);
+
+        assert_eq!(parse_local_mcp_port("8268").unwrap(), 8268);
+        assert_eq!(parse_local_mcp_port(" 18268 ").unwrap(), 18268);
+        assert!(parse_local_mcp_port("0").is_err());
+        assert!(parse_local_mcp_port("80").is_err());
+        assert!(parse_local_mcp_port("70000").is_err());
+        assert!(parse_local_mcp_port("abc").is_err());
+
+        // Placeholder token works with all 4 client snippet generators.
+        let placeholder = local_mcp_snippet_token(None);
+        assert_eq!(placeholder, LOCAL_MCP_SNIPPET_TOKEN_PLACEHOLDER);
+        let snippets = core_mcp_server::generate_all_client_configs(8268, placeholder).unwrap();
+        assert_eq!(snippets.len(), 4);
+        assert!(snippets.iter().all(|s| s.snippet.contains("127.0.0.1:8268/mcp")));
+
+        // Newly issued token populates snippet until dismissed.
+        let mut cfg = McpServerConfig::default();
+        let issued = cfg.create_client_token("Claude Code").unwrap();
+        let live_token = local_mcp_snippet_token(Some(&issued));
+        assert_eq!(live_token, issued.plaintext_token);
+        let live_snippets = core_mcp_server::generate_all_client_configs(9001, live_token).unwrap();
+        assert!(live_snippets
+            .iter()
+            .all(|s| s.snippet.contains(&issued.plaintext_token) && s.snippet.contains("127.0.0.1:9001/mcp")));
+    }
+
+    #[test]
+    fn extension_browser_consent_collector_lists_and_reflects_revocation() {
+        let root = std::env::temp_dir().join(format!("xcast-settings-consent-{}", uuid::Uuid::new_v4()));
+        let data_dir = root.join("data");
+        let ext_dir = root.join("my-browser-ext");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&ext_dir).unwrap();
+        std::fs::write(
+            ext_dir.join("package.json"),
+            r#"{"name":"my-browser-ext","title":"My Browser Helper","commands":[]}"#,
+        )
+        .unwrap();
+
+        let target = serde_json::to_string(&extension::ExtensionTarget {
+            directory: ext_dir.clone(),
+            command: "tabs".into(),
+        })
+        .unwrap();
+        let commands = vec![(
+            Entry {
+                id: "extension:test:tabs".into(),
+                kind: EntryKind::Extension,
+                title: "Tabs".into(),
+                subtitle: "My Browser Helper".into(),
+                target,
+            },
+            LauncherPreference::default(),
+        )];
+
+        assert!(collect_extension_browser_consents(&data_dir, &commands, None).is_empty());
+
+        extension::set_browser_extension_consent(&data_dir, &ext_dir, true).unwrap();
+        let listed = collect_extension_browser_consents(&data_dir, &commands, None);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "My Browser Helper");
+        assert!(listed[0].allowed);
+
+        extension::clear_browser_extension_consent(&data_dir, &ext_dir).unwrap();
+        assert!(collect_extension_browser_consents(&data_dir, &commands, None).is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
