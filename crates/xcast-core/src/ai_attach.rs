@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 const TEXT_EXTENSIONS: &[&str] = &["txt", "md", "csv", "json", "log", "rs", "js", "ts", "py"];
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
+const HEIC_EXTENSIONS: &[&str] = &["heic", "heif"];
 pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
+const MAX_ATTACHMENT_NAME_BYTES: usize = 180;
 pub const MAX_PDF_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_PDF_DECOMPRESSED_STREAM_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_PDF_TOTAL_DECOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
@@ -99,6 +101,77 @@ pub fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+fn clean_display_name(raw: &str) -> String {
+    let base = Path::new(raw)
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| raw.to_owned());
+    let mut cleaned = String::new();
+    for ch in base.chars() {
+        if ch.is_control() || matches!(ch, '/' | '\\') {
+            continue;
+        }
+        if cleaned.len() + ch.len_utf8() > MAX_ATTACHMENT_NAME_BYTES {
+            break;
+        }
+        cleaned.push(ch);
+    }
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "attachment".into()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Returns `true` if `path` has a `.heic` or `.heif` extension (case-insensitive).
+pub fn is_heic_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|ext| {
+            HEIC_EXTENSIONS
+                .iter()
+                .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+        })
+}
+
+/// Validates and encodes transcoded PNG or JPEG image bytes (e.g., from macOS HEIC/HEIF
+/// transcoding) into an `ImageAttachment`, enforcing size and magic-byte bounds.
+pub fn attach_transcoded_image_bytes(
+    display_name: &str,
+    png_or_jpeg_bytes: &[u8],
+    mime: &str,
+) -> Result<ImageAttachment> {
+    ensure!(!png_or_jpeg_bytes.is_empty(), "Transcoded image payload is empty");
+    ensure!(
+        png_or_jpeg_bytes.len() <= MAX_IMAGE_BYTES,
+        "Transcoded image exceeds {} bytes limit",
+        MAX_IMAGE_BYTES
+    );
+    let expected_mime = mime.trim().to_ascii_lowercase();
+    ensure!(
+        matches!(expected_mime.as_str(), "image/png" | "image/jpeg"),
+        "Transcoded image MIME type must be image/png or image/jpeg"
+    );
+    let detected = detect_image_mime(png_or_jpeg_bytes)
+        .context("Transcoded image bytes did not match a valid PNG or JPEG signature")?;
+    ensure!(
+        matches!(detected, "image/png" | "image/jpeg"),
+        "Transcoded image bytes must be PNG or JPEG"
+    );
+    ensure!(
+        detected == expected_mime,
+        "Transcoded image MIME type does not match image header"
+    );
+    let attachment = ImageAttachment {
+        name: clean_display_name(display_name),
+        mime_type: detected.to_owned(),
+        data_base64: STANDARD.encode(png_or_jpeg_bytes),
+    };
+    crate::ai::validate_images(std::slice::from_ref(&attachment))?;
+    Ok(attachment)
 }
 
 pub fn read_image_attachment(path: &Path) -> Result<ImageAttachment> {
@@ -637,5 +710,52 @@ mod tests {
         bomb_pdf.extend_from_slice(&bomb_compressed);
         bomb_pdf.extend_from_slice(b"\nendstream\nendobj\n");
         assert!(extract_pdf_text_bytes(&bomb_pdf).is_err());
+    }
+
+    #[test]
+    fn heic_extension_detection_and_transcoded_image_bytes_validation() {
+        assert!(is_heic_extension(Path::new("IMG_0001.heic")));
+        assert!(is_heic_extension(Path::new("/Users/test/Photo.HEIC")));
+        assert!(is_heic_extension(Path::new("frame.heif")));
+        assert!(is_heic_extension(Path::new("frame.HEIF")));
+        assert!(!is_heic_extension(Path::new("shot.png")));
+        assert!(!is_heic_extension(Path::new("shot.jpg")));
+        assert!(!is_heic_extension(Path::new("heic")));
+        assert!(!is_heic_extension(Path::new("note.heic.txt")));
+
+        let mut png_bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        png_bytes.extend_from_slice(b"IHDR_transcoded_payload");
+        let attached_png =
+            attach_transcoded_image_bytes("IMG_1234.HEIC", &png_bytes, "image/png").unwrap();
+        assert_eq!(attached_png.name, "IMG_1234.HEIC");
+        assert_eq!(attached_png.mime_type, "image/png");
+        assert_eq!(
+            STANDARD.decode(attached_png.data_base64.as_bytes()).unwrap(),
+            png_bytes
+        );
+
+        let mut jpeg_bytes = vec![0xFF, 0xD8, 0xFF, 0xE0];
+        jpeg_bytes.extend_from_slice(b"JFIF_payload");
+        let attached_jpg =
+            attach_transcoded_image_bytes("../dir/photo\x00\n.heif", &jpeg_bytes, "IMAGE/JPEG")
+                .unwrap();
+        assert_eq!(attached_jpg.name, "photo.heif");
+        assert_eq!(attached_jpg.mime_type, "image/jpeg");
+
+        // Multi-byte UTF-8 name exceeding 180 bytes must truncate cleanly on char boundary.
+        let long_cjk_name = format!("{}.heic", "照".repeat(100));
+        let attached_cjk =
+            attach_transcoded_image_bytes(&long_cjk_name, &png_bytes, "image/png").unwrap();
+        assert!(attached_cjk.name.len() <= MAX_ATTACHMENT_NAME_BYTES);
+        assert!(crate::ai::validate_images(&[attached_cjk]).is_ok());
+
+        // Reject empty payload, oversized payload, MIME mismatch, unsupported GIF, and bogus bytes.
+        assert!(attach_transcoded_image_bytes("a.heic", &[], "image/png").is_err());
+        let mut oversized = b"\x89PNG\r\n\x1a\n".to_vec();
+        oversized.resize(MAX_IMAGE_BYTES + 1, 0);
+        assert!(attach_transcoded_image_bytes("big.heic", &oversized, "image/png").is_err());
+        assert!(attach_transcoded_image_bytes("mismatch.heic", &png_bytes, "image/jpeg").is_err());
+        assert!(attach_transcoded_image_bytes("gif.heic", b"GIF89a1234", "image/gif").is_err());
+        assert!(attach_transcoded_image_bytes("bad.heic", b"not-an-image", "image/png").is_err());
     }
 }

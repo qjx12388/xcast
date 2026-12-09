@@ -98,6 +98,7 @@ pub mod script_commands;
 pub mod sync_config;
 pub mod window_layouts;
 pub mod colors;
+pub mod mcp_server;
 pub use sync_config::{SyncCategory, SyncCategorySettings, SYNC_COLLECTIONS};
 pub use content::{
     decode_content_document, encode_content_document, parse_tags_csv, render_snippet_html,
