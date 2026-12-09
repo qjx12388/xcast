@@ -639,7 +639,10 @@ pub(crate) fn quicklink_library_actions(has_selection: bool) -> Vec<ActionItem> 
     }
 }
 
-pub(crate) fn window_switcher_actions(has_selection: bool) -> Vec<ActionItem> {
+pub(crate) fn window_switcher_actions(
+    has_selection: bool,
+    has_undo_batch: bool,
+) -> Vec<ActionItem> {
     let mut items = Vec::new();
     if has_selection {
         items.push(item(
@@ -667,12 +670,14 @@ pub(crate) fn window_switcher_actions(has_selection: bool) -> Vec<ActionItem> {
         "Windows",
         "",
     ));
-    items.push(item(
-        PanelAction::WindowRestoreBatch,
-        "Restore Last Tiled Windows",
-        "Windows",
-        "Ctrl+U",
-    ));
+    if has_undo_batch {
+        items.push(item(
+            PanelAction::WindowRestoreBatch,
+            "Restore Last Tiled Windows",
+            "Windows",
+            "Ctrl+U",
+        ));
+    }
     items
 }
 
@@ -1774,7 +1779,7 @@ mod tests {
         assert_eq!(ql[0].action, PanelAction::QuicklinkInstallPreset);
         assert!(quicklink_library_actions(false).is_empty());
 
-        let ws = window_switcher_actions(true);
+        let ws = window_switcher_actions(true, true);
         assert!(ws.iter().any(|i| i.action == PanelAction::WindowFocus));
         assert!(ws
             .iter()
@@ -1785,9 +1790,10 @@ mod tests {
         assert!(ws.iter().any(|i| i.action == PanelAction::WindowRestore));
         assert!(ws.iter().any(|i| i.action == PanelAction::WindowRestoreBatch));
 
-        let ws_empty = window_switcher_actions(false);
+        let ws_empty = window_switcher_actions(false, false);
         assert!(!ws_empty.iter().any(|i| i.action == PanelAction::WindowPositionOnGrid));
         assert!(!ws_empty.iter().any(|i| i.action == PanelAction::WindowTileApp));
+        assert!(!ws_empty.iter().any(|i| i.action == PanelAction::WindowRestoreBatch));
         assert!(ws_empty.iter().any(|i| i.action == PanelAction::WindowRestore));
 
         let tile_actions = tile_app_windows_actions(true, true);

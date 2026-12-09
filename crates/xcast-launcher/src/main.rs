@@ -42,7 +42,7 @@ mod hotkeys;
 mod popout_windows;
 mod snippet;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
     Link,
     Snippet,
@@ -1827,9 +1827,10 @@ impl Launcher {
                 actions::tag_browser_actions(selected_tag.is_some())
             }
             Some(SubView::QuicklinkLibrary) => actions::quicklink_library_actions(entry.is_some()),
-            Some(SubView::WindowSwitcher) => {
-                actions::window_switcher_actions(entry.is_some_and(|e| e.id.starts_with("winswitch:")))
-            }
+            Some(SubView::WindowSwitcher) => actions::window_switcher_actions(
+                entry.is_some_and(|e| e.id.starts_with("winswitch:")),
+                self.window_undo.batch_count() > 0,
+            ),
             Some(SubView::WindowLayouts) => actions::window_layouts_actions(entry.is_some()),
             Some(SubView::TileAppWindows) => actions::tile_app_windows_actions(
                 entry.is_some(),
@@ -6062,6 +6063,8 @@ impl Launcher {
                 self.window_all_cache.clear();
                 self.desktop_cache.clear();
                 self.tile_picker.app_groups.clear();
+                self.tile_picker.target_desktop_id = None;
+                self.position_picker.target_desktop_id = None;
                 self.window_backend_error = Some(error.to_string());
             }
         }
@@ -10144,6 +10147,27 @@ impl Launcher {
                 }
                 if !(key.key == "t" || (key.key == "l" && key.modifiers.shift)) { return; }
             }
+            if self.editor.is_none() && self.alias_editor.is_none() {
+                if let Some(subview) = &self.subview {
+                    let has_selection = match subview {
+                        SubView::WindowSwitcher => self
+                            .results
+                            .get(self.selected)
+                            .is_some_and(|e| e.id.starts_with("winswitch:")),
+                        _ => self.results.get(self.selected).is_some(),
+                    };
+                    if let Some(win_action) = window_subview_shortcut_action(
+                        subview,
+                        key,
+                        has_selection,
+                        self.window_undo.batch_count() > 0,
+                    ) {
+                        self.action(win_action, window, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                }
+            }
             let action = match key.key.as_str() {
                 "q" => {
                     self.quit_requested.store(true, Ordering::Relaxed);
@@ -13973,6 +13997,40 @@ fn selection_after_refresh(results: &[Entry], selected_id: Option<&str>, fallbac
         .unwrap_or_else(|| fallback.min(results.len().saturating_sub(1)))
 }
 
+fn window_subview_shortcut_action(
+    subview: &SubView,
+    key: &gpui::Keystroke,
+    has_selection: bool,
+    has_undo_batch: bool,
+) -> Option<Action> {
+    if !(key.modifiers.control || key.modifiers.platform)
+        || key.modifiers.alt
+        || key.modifiers.shift
+        || key.modifiers.function
+    {
+        return None;
+    }
+    match (subview, key.key.to_ascii_lowercase().as_str()) {
+        (SubView::WindowSwitcher, "g") if has_selection => Some(Action::WindowPositionOnGrid),
+        (SubView::WindowSwitcher, "m") if has_selection => Some(Action::WindowTileApp),
+        (SubView::WindowSwitcher, "u") if has_undo_batch => Some(Action::WindowRestoreBatch),
+
+        (SubView::TileAppWindows, "e") => Some(Action::WindowTileCycleApp),
+        (SubView::TileAppWindows, "d") => Some(Action::WindowTileCycleDisplay),
+        (SubView::TileAppWindows, "o") => Some(Action::WindowTileToggleScope),
+        (SubView::TileAppWindows, "u") if has_undo_batch => Some(Action::WindowRestoreBatch),
+        (SubView::TileAppWindows, "r") => Some(Action::WindowRefresh),
+
+        (SubView::PositionWindow, "w") => Some(Action::WindowPositionCycleWindow),
+        (SubView::PositionWindow, "d") => Some(Action::WindowPositionCycleDisplay),
+        (SubView::PositionWindow, "g") => Some(Action::WindowPositionCycleFamily),
+        (SubView::PositionWindow, "u") => Some(Action::WindowRestore),
+        (SubView::PositionWindow, "r") => Some(Action::WindowRefresh),
+
+        _ => None,
+    }
+}
+
 fn apply_inline_window_root_entry(
     query: &str,
     results: &mut Vec<Entry>,
@@ -17779,5 +17837,134 @@ mod ai_cli_tests {
         assert_eq!(alias_results.len(), 1);
         assert_eq!(alias_results[0].id, "xcast:tile-app-windows");
         assert_eq!(alias_results[0].target, "5x2");
+    }
+
+    #[test]
+    fn window_subview_keyboard_shortcuts_map_every_advertised_action_and_respect_guards() {
+        let ctrl = |key: &str| gpui::Keystroke {
+            modifiers: gpui::Modifiers {
+                control: true,
+                ..Default::default()
+            },
+            key: key.to_owned(),
+            key_char: None,
+        };
+        let ctrl_shift = |key: &str| gpui::Keystroke {
+            modifiers: gpui::Modifiers {
+                control: true,
+                shift: true,
+                ..Default::default()
+            },
+            key: key.to_owned(),
+            key_char: None,
+        };
+        let ctrl_alt = |key: &str| gpui::Keystroke {
+            modifiers: gpui::Modifiers {
+                control: true,
+                alt: true,
+                ..Default::default()
+            },
+            key: key.to_owned(),
+            key_char: None,
+        };
+
+        // WindowSwitcher shortcuts
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::WindowSwitcher, &ctrl("g"), true, true),
+            Some(Action::WindowPositionOnGrid)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::WindowSwitcher, &ctrl("m"), true, true),
+            Some(Action::WindowTileApp)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::WindowSwitcher, &ctrl("u"), true, true),
+            Some(Action::WindowRestoreBatch)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::WindowSwitcher, &ctrl("g"), false, true),
+            None
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::WindowSwitcher, &ctrl("m"), false, true),
+            None
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::WindowSwitcher, &ctrl("u"), true, false),
+            None
+        );
+
+        // TileAppWindows shortcuts
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::TileAppWindows, &ctrl("e"), true, true),
+            Some(Action::WindowTileCycleApp)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::TileAppWindows, &ctrl("d"), true, true),
+            Some(Action::WindowTileCycleDisplay)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::TileAppWindows, &ctrl("o"), true, true),
+            Some(Action::WindowTileToggleScope)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::TileAppWindows, &ctrl("u"), true, true),
+            Some(Action::WindowRestoreBatch)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::TileAppWindows, &ctrl("u"), true, false),
+            None
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::TileAppWindows, &ctrl("r"), true, true),
+            Some(Action::WindowRefresh)
+        );
+
+        // PositionWindow shortcuts
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::PositionWindow, &ctrl("w"), true, true),
+            Some(Action::WindowPositionCycleWindow)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::PositionWindow, &ctrl("d"), true, true),
+            Some(Action::WindowPositionCycleDisplay)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::PositionWindow, &ctrl("g"), true, true),
+            Some(Action::WindowPositionCycleFamily)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::PositionWindow, &ctrl("u"), true, false),
+            Some(Action::WindowRestore)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::PositionWindow, &ctrl("r"), true, false),
+            Some(Action::WindowRefresh)
+        );
+
+        // Shift/Alt modifiers and unrelated subviews are never intercepted.
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::TileAppWindows, &ctrl_shift("d"), true, true),
+            None
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::PositionWindow, &ctrl_alt("g"), true, true),
+            None
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::Games, &ctrl("r"), true, true),
+            None
+        );
+        assert_eq!(
+            window_subview_shortcut_action(
+                &SubView::ClipboardHistory {
+                    filter: xcast_core::ClipboardFilter::All
+                },
+                &ctrl("d"),
+                true,
+                true,
+            ),
+            None
+        );
     }
 }
