@@ -7230,7 +7230,9 @@ impl Launcher {
                 let current = matches!(launcher.mode, Mode::EmojiSearch) && launcher.emoji_generation == generation;
                 match result {
                     Ok(()) => {
-                        if current { cx.hide(); }
+                        if current {
+                            window_lifecycle::hide_main_window(cx);
+                        }
                         launcher.show_notification(serde_json::json!({"type":"hud", "title":i18n::text("Copied to clipboard")}), cx);
                     }
                     Err(error) if current => launcher.status = Some(format!("Clipboard write failed: {error}")),
@@ -7426,7 +7428,9 @@ impl Launcher {
                     }
                 }
                 if succeeded && action == EmojiAction::Copy {
-                    if matches!(launcher.mode, Mode::EmojiSearch) && launcher.emoji_generation == generation && launcher.query == query { cx.hide(); }
+                    if matches!(launcher.mode, Mode::EmojiSearch) && launcher.emoji_generation == generation && launcher.query == query {
+                        window_lifecycle::hide_main_window(cx);
+                    }
                     launcher.show_notification(serde_json::json!({"type":"hud", "title":i18n::text("Copied to clipboard")}), cx);
                 }
                 cx.notify();
@@ -11596,6 +11600,7 @@ impl Launcher {
                 })
                 .is_ok()
             {
+                window_lifecycle::order_notification_front();
                 return;
             }
             self.notification_window = None;
@@ -14848,7 +14853,7 @@ impl Launcher {
                         launcher.status = Some(translated.clone());
                         if hide_on_success {
                             launcher.set_mode(Mode::Search, "", "Search apps and commands", cx);
-                            cx.hide();
+                            window_lifecycle::hide_main_window(cx);
                         }
                         launcher.show_notification(serde_json::json!({"type":"hud", "title":translated}), cx);
                     }
@@ -31180,6 +31185,11 @@ impl Render for Launcher {
                         .inline_args
                         .as_ref()
                         .map(|session| {
+                            let pill_width = match session.inputs.len() {
+                                1 => px(196.),
+                                2 => px(156.),
+                                _ => px(148.),
+                            };
                             session
                                 .inputs
                                 .iter()
@@ -31189,8 +31199,10 @@ impl Render for Launcher {
                                     div()
                                         .id(("inline-arg-pill", idx))
                                         .flex_shrink_0()
-                                        .w(px(124.))
-                                        .h(px(30.))
+                                        .w(pill_width)
+                                        .min_w(px(148.))
+                                        .max_w(px(220.))
+                                        .h(px(32.))
                                         .px_2()
                                         .rounded(px(7.))
                                         .bg(colors.surface)
@@ -31208,7 +31220,13 @@ impl Render for Launcher {
                                                 cx.notify();
                                             }),
                                         )
-                                        .child(pill.clone())
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .overflow_hidden()
+                                                .child(pill.clone()),
+                                        )
                                 })
                                 .collect()
                         })

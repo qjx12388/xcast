@@ -2839,7 +2839,8 @@ pub struct AppTilePlan {
 
 pub fn is_xcast_self_window(window: &WindowInfo) -> bool {
     let bundle = window.bundle_id.trim();
-    if bundle.eq_ignore_ascii_case("dev.xcast.desktop")
+    if bundle.eq_ignore_ascii_case("dev.xcast.xcast")
+        || bundle.eq_ignore_ascii_case("dev.xcast.desktop")
         || bundle.eq_ignore_ascii_case("com.xcast.desktop")
         || bundle.eq_ignore_ascii_case("dev.xcast.launcher")
         || bundle.eq_ignore_ascii_case("com.xcast.launcher")
@@ -4705,6 +4706,10 @@ mod tests {
             },
         );
         assert!(is_xcast_self_window(&xcast_win));
+        let mut xcast_bundle_prod = xcast_win.clone();
+        xcast_bundle_prod.bundle_id = "dev.xcast.XCast".to_owned();
+        xcast_bundle_prod.app_name = "Other".to_owned();
+        assert!(is_xcast_self_window(&xcast_bundle_prod));
         let mut xcast_by_name = xcast_win.clone();
         xcast_by_name.bundle_id.clear();
         assert!(is_xcast_self_window(&xcast_by_name));

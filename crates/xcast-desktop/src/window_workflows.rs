@@ -71,6 +71,7 @@ fn build_set_payload(
         json!({
             "id": window.id,
             "bounds": target.rect.to_json_bounds(),
+            "allowAppClamping": true,
         })
     } else {
         json!({
@@ -78,6 +79,7 @@ fn build_set_payload(
             "bounds": {
                 "position": { "x": target.rect.x, "y": target.rect.y },
             },
+            "allowAppClamping": true,
         })
     };
     if let Some(desktop_id) = &target.desktop_id {
@@ -154,6 +156,7 @@ pub fn restore_window(undo: &std::sync::Mutex<WindowUndoHistory>) -> Result<Stri
     let mut payload = json!({
         "id": window_id,
         "bounds": snapshot.bounds.to_json_bounds(),
+        "allowAppClamping": true,
     });
     if let Some((windows, desktops)) = live.as_ref() {
         let current_desktop_id = windows
@@ -262,6 +265,7 @@ fn build_bounds_payload(window_id: &str, rect: WindowRect, resizable: bool) -> s
         json!({
             "id": window_id,
             "bounds": rect.to_json_bounds(),
+            "allowAppClamping": true,
         })
     } else {
         json!({
@@ -269,6 +273,7 @@ fn build_bounds_payload(window_id: &str, rect: WindowRect, resizable: bool) -> s
             "bounds": {
                 "position": { "x": rect.x, "y": rect.y },
             },
+            "allowAppClamping": true,
         })
     }
 }
@@ -604,6 +609,7 @@ pub fn apply_layout(
         let mut payload = json!({
             "id": item.window_id,
             "bounds": item.target.to_json_bounds(),
+            "allowAppClamping": true,
         });
         if let Some(desktop_id) = &item.desktop_id {
             payload["desktopId"] = json!(desktop_id);
@@ -977,6 +983,7 @@ mod tests {
         assert_eq!(space_payload["id"], "10:1");
         assert_eq!(space_payload["desktopId"], "space:2");
         assert!(space_payload.get("bounds").is_none());
+        assert!(space_payload.get("allowAppClamping").is_none());
 
         win.resizable = false;
         let nudge_target = PresetTarget {
@@ -991,6 +998,7 @@ mod tests {
         let nudge_payload = build_set_payload(WindowPreset::MoveRight, &win, &nudge_target);
         assert_eq!(nudge_payload["bounds"]["position"]["x"], 180.0);
         assert!(nudge_payload["bounds"].get("size").is_none());
+        assert_eq!(nudge_payload["allowAppClamping"], true);
     }
 
     #[test]
@@ -1123,6 +1131,7 @@ mod tests {
         let same_payload = build_tile_assignment_payload(&same_space_assignment, Some("space:1"));
         assert_eq!(same_payload["id"], "10:1");
         assert_eq!(same_payload["bounds"]["size"]["width"], 700.0);
+        assert_eq!(same_payload["allowAppClamping"], true);
         assert!(same_payload.get("desktopId").is_none());
 
         let mut cross_display = same_space_assignment;
@@ -1206,6 +1215,7 @@ mod tests {
             build_batch_restore_payload("5:1", &active_snap, Some(&live_win), Some(&desktops));
         assert_eq!(active_payload["desktopId"], "space:2");
         assert_eq!(active_payload["bounds"]["size"]["width"], 800.0);
+        assert_eq!(active_payload["allowAppClamping"], true);
 
         // Inactive Space must NOT emit desktopId
         let inactive_snap = UndoSnapshot {

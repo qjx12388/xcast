@@ -11,8 +11,8 @@ use cocoa::{
         },
         NSWindow, NSWindowButton, NSWindowStyleMask,
     },
-    base::{id, nil, NO, YES},
-    foundation::{NSPoint, NSRect, NSSize},
+    base::{id, nil, BOOL, NO, YES},
+    foundation::{NSPoint, NSRect, NSSize, NSString},
 };
 use gpui::{actions, App, Focusable, KeyBinding, Menu, MenuItem, SystemMenuType, WindowHandle};
 #[cfg(target_os = "macos")]
@@ -146,6 +146,29 @@ pub fn frontmost_app_pid() -> Option<u32> {
     }
 }
 
+pub fn hide_main_window(cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        // Order the main launcher NSWindow out before NSApp.hide so AppKit does
+        // not record it for restoration if a non-activating HUD popup calls orderFront:.
+        let native = main_window();
+        if native != nil {
+            let _: () = msg_send![native, orderOut: nil];
+        }
+    }
+    cx.hide();
+}
+
+pub fn order_notification_front() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        let notification = window_by_title(b"XCast Notification");
+        if notification != nil {
+            let _: () = msg_send![notification, orderFront: nil];
+        }
+    }
+}
+
 pub fn show(view: WindowHandle<Launcher>, cx: &mut App) {
     let _ = view.update(cx, |launcher, window, cx| {
         let focus = window.focused(cx).unwrap_or_else(|| {
@@ -192,6 +215,7 @@ pub fn install(view: WindowHandle<Launcher>, cx: &mut App) {
                 }
             }
         }
+        install_activation_observer();
     }
     cx.bind_keys([
         KeyBinding::new("cmd-w", CloseWindow, None),
@@ -254,19 +278,111 @@ pub fn install(view: WindowHandle<Launcher>, cx: &mut App) {
 }
 
 #[cfg(target_os = "macos")]
-unsafe fn main_window() -> id {
+unsafe fn is_window_titled(window: id, expected: &[u8]) -> bool {
+    if window == nil {
+        return false;
+    }
+    let title: id = msg_send![window, title];
+    if title == nil {
+        return false;
+    }
+    let text: *const std::ffi::c_char = msg_send![title, UTF8String];
+    !text.is_null() && std::ffi::CStr::from_ptr(text).to_bytes() == expected
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn window_by_title(expected: &[u8]) -> id {
     let app = NSApplication::sharedApplication(nil);
     let windows: id = msg_send![app, windows];
     let count: usize = msg_send![windows, count];
     for index in 0..count {
         let window: id = msg_send![windows, objectAtIndex: index];
-        let title: id = msg_send![window, title];
-        let text: *const std::ffi::c_char = msg_send![title, UTF8String];
-        if !text.is_null() && std::ffi::CStr::from_ptr(text).to_bytes() == b"XCast" {
+        if is_window_titled(window, expected) {
             return window;
         }
     }
     nil
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn main_window() -> id {
+    window_by_title(b"XCast")
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn restore_main_window_if_no_normal_window_visible() {
+    let app = NSApplication::sharedApplication(nil);
+    let windows: id = msg_send![app, windows];
+    let count: usize = msg_send![windows, count];
+    let mut main = nil;
+    for index in 0..count {
+        let window: id = msg_send![windows, objectAtIndex: index];
+        if is_window_titled(window, b"XCast") {
+            main = window;
+        }
+        let visible: BOOL = msg_send![window, isVisible];
+        if visible != YES {
+            continue;
+        }
+        let level: isize = msg_send![window, level];
+        // NSNormalWindowLevel is 0; ignore floating HUD popups so direct app
+        // activation (Cmd+Tab / AppleScript activate) restores the ordered-out launcher.
+        if level == 0 && !is_window_titled(window, b"XCast Notification") {
+            return;
+        }
+    }
+    if main != nil {
+        let minimized: BOOL = msg_send![main, isMiniaturized];
+        if minimized != YES {
+            let _: () = msg_send![main, makeKeyAndOrderFront: nil];
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn install_activation_observer() {
+    use objc::{
+        declare::ClassDecl,
+        runtime::{Class, Object, Sel},
+    };
+    use std::sync::Once;
+
+    static INSTALL: Once = Once::new();
+    INSTALL.call_once(|| {
+        extern "C" fn did_become_active(_: &Object, _: Sel, _: id) {
+            unsafe {
+                restore_main_window_if_no_normal_window_visible();
+            }
+        }
+
+        let cls: *const Class = if let Some(existing) = Class::get("XCastActivationObserver") {
+            existing
+        } else if let Some(mut decl) = ClassDecl::new("XCastActivationObserver", class!(NSObject)) {
+            decl.add_method(
+                sel!(applicationDidBecomeActive:),
+                did_become_active as extern "C" fn(&Object, Sel, id),
+            );
+            decl.register()
+        } else {
+            return;
+        };
+
+        let observer: id = msg_send![cls, new];
+        if observer == nil {
+            return;
+        }
+        let center: id = msg_send![class!(NSNotificationCenter), defaultCenter];
+        let app = NSApplication::sharedApplication(nil);
+        let name = NSString::alloc(nil).init_str("NSApplicationDidBecomeActiveNotification");
+        let _: () = msg_send![
+            center,
+            addObserver: observer
+            selector: sel!(applicationDidBecomeActive:)
+            name: name
+            object: app
+        ];
+        let _: () = msg_send![name, release];
+    });
 }
 
 pub fn reserved(key: &gpui::Keystroke) -> bool {

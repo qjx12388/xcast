@@ -2536,6 +2536,38 @@ pub fn tile_app_windows_view(
     })
 }
 
+fn position_slot_row_title(slot: &GridPositionSlot) -> String {
+    let slot_num = slot.index + 1;
+    let r = slot.cell.row + 1;
+    let c = slot.cell.col + 1;
+    match slot.layout {
+        AppTileLayout::FourthsHorizontal => format!("Fourth #{slot_num} · C{c}"),
+        AppTileLayout::FifthsHorizontal => format!("Fifth #{slot_num} · C{c}"),
+        AppTileLayout::SixthsVertical => format!("Sixth #{slot_num} · R{r} C{c}"),
+        AppTileLayout::Eighths | AppTileLayout::EighthsVertical => {
+            format!("Eighth #{slot_num} · R{r} C{c}")
+        }
+        AppTileLayout::Tenths | AppTileLayout::TenthsVertical => {
+            format!("Tenth #{slot_num} · R{r} C{c}")
+        }
+        AppTileLayout::Twelfths | AppTileLayout::TwelfthsVertical => {
+            format!("Twelfth #{slot_num} · R{r} C{c}")
+        }
+        AppTileLayout::CustomGrid { cols, rows } => {
+            if cols == 1 && rows == 1 {
+                slot.label.clone()
+            } else if rows == 1 {
+                format!("{cols}×1 #{slot_num} · C{c}")
+            } else if cols == 1 {
+                format!("1×{rows} #{slot_num} · R{r}")
+            } else {
+                format!("{cols}×{rows} #{slot_num} · R{r} C{c}")
+            }
+        }
+        _ => slot.label.clone(),
+    }
+}
+
 pub fn position_window_view(
     windows: &[WindowInfo],
     desktops: &[DesktopInfo],
@@ -2688,10 +2720,17 @@ pub fn position_window_view(
             ),
             Err(err) => err.to_string(),
         };
+        let row_title = position_slot_row_title(slot);
         let row_subtitle = match &computed_rect {
+            Ok(rect) if exact_match => format!(
+                "{}×{} · {}×{}",
+                slot.cell.cols,
+                slot.cell.rows,
+                rect.width.round() as i64,
+                rect.height.round() as i64
+            ),
             Ok(rect) => format!(
-                "{} · {}×{}",
-                slot.layout.title(),
+                "{}×{}",
                 rect.width.round() as i64,
                 rect.height.round() as i64
             ),
@@ -2732,7 +2771,7 @@ pub fn position_window_view(
             "id": slot.id,
             "section": section_idx,
             "sectionTitle": section_title,
-            "title": slot.label,
+            "title": row_title,
             "subtitle": row_subtitle,
             "exactMatch": exact_match,
             "slotLabel": slot.label,
@@ -2801,8 +2840,9 @@ pub fn position_window_view(
             }
             if !trimmed_query.is_empty() {
                 let haystack = format!(
-                    "{} {} {} {} {}x{} {},{} #{}",
+                    "{} {} {} {} {} {}x{} {},{} #{}",
                     layout_title,
+                    position_slot_row_title(slot),
                     slot.label,
                     slot.short_label,
                     slot.keywords.join(" "),
@@ -3618,6 +3658,33 @@ mod tests {
         let tenths_cell: GridCellSpec =
             serde_json::from_value(tenths["items"][0]["cell"].clone()).unwrap();
         assert_eq!((tenths_cell.cols, tenths_cell.rows, tenths_cell.row, tenths_cell.col), (5, 2, 1, 4));
+        assert_eq!(tenths["items"][0]["title"], "Tenth #10 · R2 C5");
+
+        // Concise row titles put the distinct slot name first so narrow detail-list panes never
+        // truncate consecutive rows to identical "Top Row · Col" prefixes.
+        let all_items = all_view["items"].as_array().unwrap();
+        let tenth_titles: Vec<&str> = all_items
+            .iter()
+            .filter(|item| item["sectionTitle"] == "Tenths (5×2)")
+            .filter_map(|item| item["title"].as_str())
+            .collect();
+        assert_eq!(tenth_titles.first().copied(), Some("Tenth #1 · R1 C1"));
+        assert_eq!(tenth_titles.get(1).copied(), Some("Tenth #2 · R1 C2"));
+        assert!(tenth_titles.iter().all(|t| !t.starts_with("Top Row")));
+
+        let eighth_titles: Vec<&str> = all_items
+            .iter()
+            .filter(|item| item["sectionTitle"] == "Eighths (4×2)")
+            .filter_map(|item| item["title"].as_str())
+            .collect();
+        assert_eq!(eighth_titles.get(2).copied(), Some("Eighth #3 · R1 C3"));
+
+        let quarter_titles: Vec<&str> = all_items
+            .iter()
+            .filter(|item| item["sectionTitle"] == "Quarters (2×2)")
+            .filter_map(|item| item["title"].as_str())
+            .collect();
+        assert_eq!(quarter_titles.first().copied(), Some("Top-Left Quarter"));
     }
 
     #[test]
