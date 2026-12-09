@@ -664,6 +664,11 @@ enum SnippetTransfer {
     ChoosingExport(u64),
     Exporting(u64),
 }
+type ClipboardFileCheckMsg = (
+    u64,
+    Vec<String>,
+    HashMap<String, ClipboardFileAvailability>,
+);
 type ImageGenRx = std::sync::mpsc::Receiver<Result<(String, Option<String>)>>;
 type ScriptRunRx = std::sync::mpsc::Receiver<(
     u64,
@@ -694,11 +699,10 @@ struct Launcher {
     subview: Option<SubView>,
     clipboard_cache: Vec<xcast_core::ClipboardItem>,
     clipboard_file_status: HashMap<String, ClipboardFileAvailability>,
-    clipboard_file_checked_ids: HashSet<String>,
+    clipboard_file_inflight_ids: HashSet<String>,
     clipboard_file_check_gen: u64,
-    clipboard_file_check_rx: Option<
-        std::sync::mpsc::Receiver<(u64, HashMap<String, ClipboardFileAvailability>)>,
-    >,
+    clipboard_file_check_tx: Option<std::sync::mpsc::Sender<ClipboardFileCheckMsg>>,
+    clipboard_file_check_rx: Option<std::sync::mpsc::Receiver<ClipboardFileCheckMsg>>,
     clipboard_last_hash: Option<String>,
     clipboard_last_poll: Instant,
     clipboard_capture_enabled: bool,
@@ -1538,8 +1542,9 @@ impl Launcher {
             subview: None,
             clipboard_cache: vec![],
             clipboard_file_status: HashMap::new(),
-            clipboard_file_checked_ids: HashSet::new(),
+            clipboard_file_inflight_ids: HashSet::new(),
             clipboard_file_check_gen: 0,
+            clipboard_file_check_tx: None,
             clipboard_file_check_rx: None,
             clipboard_last_hash: None,
             clipboard_last_poll: Instant::now() - Duration::from_secs(5),
@@ -2429,7 +2434,8 @@ impl Launcher {
                                 .iter()
                                 .filter(|item| {
                                     item.is_file()
-                                        && !self.clipboard_file_checked_ids.contains(&item.id)
+                                        && !self.clipboard_file_status.contains_key(&item.id)
+                                        && !self.clipboard_file_inflight_ids.contains(&item.id)
                                 })
                                 .take(MAX_CLIPBOARD_FILE_CHECKS)
                                 .filter_map(|item| {
@@ -2439,23 +2445,32 @@ impl Launcher {
                                 .collect();
                             self.clipboard_cache = items;
                             if !pending_checks.is_empty() {
-                                for (id, _) in &pending_checks {
-                                    self.clipboard_file_checked_ids.insert(id.clone());
+                                let requested_ids: Vec<String> = pending_checks
+                                    .iter()
+                                    .map(|(id, _)| id.clone())
+                                    .collect();
+                                for id in &requested_ids {
+                                    self.clipboard_file_inflight_ids.insert(id.clone());
                                 }
-                                self.clipboard_file_check_gen =
-                                    self.clipboard_file_check_gen.wrapping_add(1);
-                                let gen = self.clipboard_file_check_gen;
-                                let (tx, rx) = std::sync::mpsc::channel();
-                                self.clipboard_file_check_rx = Some(rx);
-                                cx.background_executor()
-                                    .spawn(async move {
-                                        let checked = check_clipboard_file_batch(
-                                            pending_checks,
-                                            CLIPBOARD_FILE_CHECK_BUDGET,
-                                        );
-                                        let _ = tx.send((gen, checked));
-                                    })
-                                    .detach();
+                                if self.clipboard_file_check_tx.is_none()
+                                    || self.clipboard_file_check_rx.is_none()
+                                {
+                                    let (tx, rx) = std::sync::mpsc::channel();
+                                    self.clipboard_file_check_tx = Some(tx);
+                                    self.clipboard_file_check_rx = Some(rx);
+                                }
+                                if let Some(tx) = self.clipboard_file_check_tx.clone() {
+                                    let gen = self.clipboard_file_check_gen;
+                                    cx.background_executor()
+                                        .spawn(async move {
+                                            let checked = check_clipboard_file_batch(
+                                                pending_checks,
+                                                CLIPBOARD_FILE_CHECK_BUDGET,
+                                            );
+                                            let _ = tx.send((gen, requested_ids, checked));
+                                        })
+                                        .detach();
+                                }
                             }
                         }
                         Err(error) => {
@@ -5746,7 +5761,9 @@ impl Launcher {
         self.subview = None;
         self.clipboard_cache.clear();
         self.clipboard_file_status.clear();
-        self.clipboard_file_checked_ids.clear();
+        self.clipboard_file_inflight_ids.clear();
+        self.clipboard_file_check_gen = self.clipboard_file_check_gen.wrapping_add(1);
+        self.clipboard_file_check_tx = None;
         self.clipboard_file_check_rx = None;
         self.calculator_pinned_ids.clear();
         self.file_search_results.clear();
@@ -6474,7 +6491,7 @@ impl Launcher {
                         .collect();
                     self.clipboard_queue.retain(|id| remaining.contains(id));
                     self.clipboard_file_status.retain(|id, _| remaining.contains(id));
-                    self.clipboard_file_checked_ids
+                    self.clipboard_file_inflight_ids
                         .retain(|id| remaining.contains(id));
                     self.status = format!("{removed} {}", i18n::text("unpinned items removed"));
                 }
@@ -7163,6 +7180,7 @@ impl Launcher {
                     });
                     let stock_api_key = cx.new(TextInput::new);
                     stock_api_key.update(cx, |input, cx| {
+                        input.set_masked(true, cx);
                         input.set_placeholder(
                             &i18n::text(if self.online_calc_settings.stock_api_key.is_some() {
                                 "API key configured (enter new key, or type CLEAR to remove)"
@@ -9526,6 +9544,8 @@ impl Launcher {
             } else if self.emoji_picker {
                 self.status.clear();
                 self.leave_emoji_picker(window, cx);
+            } else if self.pending_extension_disable.is_some() {
+                self.action(Action::Cancel, window, cx);
             } else if matches!(self.subview, Some(SubView::TagBrowser { selected_tag: Some(_) })) {
                 self.action(Action::TagBack, window, cx);
             } else if matches!(
@@ -9535,8 +9555,6 @@ impl Launcher {
                 })
             ) {
                 self.action(Action::ExtensionBack, window, cx);
-            } else if self.pending_extension_disable.is_some() {
-                self.action(Action::Cancel, window, cx);
             } else if self.subview.is_some() {
                 self.status.clear();
                 self.leave_subview(window, cx);
@@ -9544,7 +9562,6 @@ impl Launcher {
                 || self.alias_editor.is_some()
                 || self.pending_delete.is_some()
                 || self.pending_system_command.is_some()
-                || self.pending_extension_disable.is_some()
             {
                 self.action(Action::Cancel, window, cx);
             } else if !self.input.read(cx).text().is_empty() {
@@ -13681,16 +13698,22 @@ fn main() -> Result<()> {
                             }
                         }
                         if let Some(rx) = &this.clipboard_file_check_rx {
-                            if let Ok((gen, updates)) = rx.try_recv() {
-                                this.clipboard_file_check_rx = None;
-                                if gen == this.clipboard_file_check_gen && !updates.is_empty() {
-                                    this.clipboard_file_status.extend(updates);
-                                    if matches!(this.subview, Some(SubView::ClipboardHistory { .. }))
-                                    {
-                                        this.refresh(cx);
-                                    } else {
-                                        cx.notify();
-                                    }
+                            let mut any_updated = false;
+                            while let Ok((gen, requested_ids, updates)) = rx.try_recv() {
+                                any_updated |= apply_clipboard_file_check_result(
+                                    this.clipboard_file_check_gen,
+                                    gen,
+                                    requested_ids,
+                                    updates,
+                                    &mut this.clipboard_file_inflight_ids,
+                                    &mut this.clipboard_file_status,
+                                );
+                            }
+                            if any_updated {
+                                if matches!(this.subview, Some(SubView::ClipboardHistory { .. })) {
+                                    this.refresh(cx);
+                                } else {
+                                    cx.notify();
                                 }
                             }
                         }
@@ -14474,34 +14497,69 @@ fn read_snippets_for_import(
     path: &Path,
     source: SnippetImportSource,
 ) -> Result<(String, Vec<xcast_core::snippet_json::SnippetJson>)> {
+    const MAX_SNIPPET_IMPORT_BYTES: usize = 8 * 1024 * 1024;
+    let read_regular_bounded = |p: &Path| -> Result<Vec<u8>> {
+        let meta = std::fs::symlink_metadata(p)?;
+        anyhow::ensure!(
+            !meta.file_type().is_symlink(),
+            "Refusing to follow symlink when importing snippets"
+        );
+        anyhow::ensure!(
+            meta.is_file(),
+            "Snippet import path must be a regular file"
+        );
+        use std::io::Read as _;
+        let mut bytes = Vec::new();
+        std::fs::File::open(p)?
+            .take((MAX_SNIPPET_IMPORT_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)?;
+        anyhow::ensure!(
+            bytes.len() <= MAX_SNIPPET_IMPORT_BYTES,
+            "Snippet import file exceeds 8 MiB limit"
+        );
+        Ok(bytes)
+    };
     match source {
         SnippetImportSource::Alfred => {
             let items = xcast_core::snippet_json::read_alfred_snippets(path)?;
             Ok(("Alfred Snippets".to_owned(), items))
         }
         SnippetImportSource::MacosTextReplacements => {
+            let meta = std::fs::symlink_metadata(path)?;
+            anyhow::ensure!(
+                !meta.file_type().is_symlink(),
+                "Refusing to follow symlink when importing snippets"
+            );
+            anyhow::ensure!(
+                meta.is_file(),
+                "Snippet import path must be a regular file"
+            );
             let items = xcast_core::snippet_json::read_macos_text_replacements_plist(path)?;
             Ok(("macOS Text Replacements".to_owned(), items))
         }
         SnippetImportSource::Auto => {
             let meta = std::fs::symlink_metadata(path)?;
+            anyhow::ensure!(
+                !meta.file_type().is_symlink(),
+                "Refusing to follow symlink when importing snippets"
+            );
             if meta.is_dir() {
                 let items = xcast_core::snippet_json::read_alfred_snippets(path)?;
                 return Ok(("Alfred Snippets".to_owned(), items));
             }
+            anyhow::ensure!(
+                meta.is_file(),
+                "Snippet import path must be a regular file or Alfred snippet directory"
+            );
+            let bytes = read_regular_bounded(path)?;
             if path
                 .extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| e.eq_ignore_ascii_case("plist"))
             {
-                let items = xcast_core::snippet_json::read_macos_text_replacements_plist(path)?;
+                let items = xcast_core::snippet_json::parse_macos_text_replacements_plist(&bytes)?;
                 return Ok(("macOS Text Replacements".to_owned(), items));
             }
-            use std::io::Read as _;
-            let mut bytes = Vec::new();
-            std::fs::File::open(path)?
-                .take(8 * 1024 * 1024 + 1)
-                .read_to_end(&mut bytes)?;
             let trimmed = bytes
                 .iter()
                 .copied()
@@ -14853,6 +14911,27 @@ fn check_clipboard_file_batch(
         out.insert(id, state);
     }
     out
+}
+
+fn apply_clipboard_file_check_result(
+    current_gen: u64,
+    msg_gen: u64,
+    requested_ids: Vec<String>,
+    updates: HashMap<String, ClipboardFileAvailability>,
+    inflight: &mut HashSet<String>,
+    status: &mut HashMap<String, ClipboardFileAvailability>,
+) -> bool {
+    if msg_gen != current_gen {
+        return false;
+    }
+    for id in requested_ids {
+        inflight.remove(&id);
+    }
+    if updates.is_empty() {
+        return false;
+    }
+    status.extend(updates);
+    true
 }
 
 fn clipboard_file_badge_label(availability: ClipboardFileAvailability) -> Option<String> {
@@ -15981,6 +16060,53 @@ mod ai_cli_tests {
             Some(ClipboardFileAvailability::Missing),
         );
         assert!(missing_row.subtitle.contains("File Missing"));
+
+        // Concurrent batches over persistent channel never drop batch 1, and budget-skipped IDs leave inflight.
+        let mut inflight: HashSet<String> = ["c-ok", "c-missing", "c-skipped"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let mut status = HashMap::new();
+        let mut batch1 = HashMap::new();
+        batch1.insert("c-ok".to_owned(), ClipboardFileAvailability::Available);
+        assert!(apply_clipboard_file_check_result(
+            1,
+            1,
+            vec!["c-ok".into(), "c-skipped".into()],
+            batch1,
+            &mut inflight,
+            &mut status,
+        ));
+        assert!(!inflight.contains("c-ok"));
+        assert!(!inflight.contains("c-skipped"));
+        assert!(inflight.contains("c-missing"));
+        assert!(!status.contains_key("c-skipped"));
+
+        let mut batch2 = HashMap::new();
+        batch2.insert("c-missing".to_owned(), ClipboardFileAvailability::Missing);
+        assert!(apply_clipboard_file_check_result(
+            1,
+            1,
+            vec!["c-missing".into()],
+            batch2,
+            &mut inflight,
+            &mut status,
+        ));
+        assert!(inflight.is_empty());
+        assert_eq!(status.get("c-ok"), Some(&ClipboardFileAvailability::Available));
+        assert_eq!(
+            status.get("c-missing"),
+            Some(&ClipboardFileAvailability::Missing)
+        );
+        // Stale generation messages are ignored cleanly.
+        assert!(!apply_clipboard_file_check_result(
+            2,
+            1,
+            vec!["c-ok".into()],
+            HashMap::new(),
+            &mut inflight,
+            &mut status,
+        ));
     }
 
     #[test]
@@ -16071,6 +16197,40 @@ mod ai_cli_tests {
         assert_eq!(plist_items.len(), 1);
         assert_eq!(plist_items[0].text, "On my way!");
         assert_eq!(plist_items[0].keyword.as_deref(), Some("omw"));
+
+        // Oversized (>8 MiB) snippet file is rejected cleanly.
+        let oversized_path = dir.path().join("oversized.json");
+        std::fs::write(&oversized_path, vec![b' '; 8 * 1024 * 1024 + 16]).unwrap();
+        let oversized_err = read_snippets_for_import(&oversized_path, SnippetImportSource::Auto)
+            .expect_err("oversized snippet import must fail");
+        assert!(oversized_err.to_string().contains("8 MiB"));
+
+        // Symlinks (file and directory) are strictly rejected in Auto and explicit modes.
+        #[cfg(unix)]
+        {
+            let file_link = dir.path().join("link-alfred.json");
+            std::os::unix::fs::symlink(&alfred_path, &file_link).unwrap();
+            let link_err = read_snippets_for_import(&file_link, SnippetImportSource::Auto)
+                .expect_err("file symlink must be rejected");
+            assert!(link_err.to_string().to_lowercase().contains("symlink"));
+
+            let plist_link = dir.path().join("link-replacements.plist");
+            std::os::unix::fs::symlink(&plist_path, &plist_link).unwrap();
+            let plist_link_err = read_snippets_for_import(
+                &plist_link,
+                SnippetImportSource::MacosTextReplacements,
+            )
+            .expect_err("plist symlink must be rejected");
+            assert!(plist_link_err.to_string().to_lowercase().contains("symlink"));
+
+            let sub_dir = dir.path().join("alfred-dir");
+            std::fs::create_dir(&sub_dir).unwrap();
+            let dir_link = dir.path().join("link-alfred-dir");
+            std::os::unix::fs::symlink(&sub_dir, &dir_link).unwrap();
+            let dir_link_err = read_snippets_for_import(&dir_link, SnippetImportSource::Auto)
+                .expect_err("directory symlink must be rejected");
+            assert!(dir_link_err.to_string().to_lowercase().contains("symlink"));
+        }
 
         // Extension-level bulk disable/enable preserves aliases/hotkeys and skips always-enabled commands.
         let store = Store::open(&dir.path().join("ext.db")).unwrap();
