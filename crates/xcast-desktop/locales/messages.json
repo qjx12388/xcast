@@ -5044,6 +5044,16 @@
     "語音提問 AI",
     "音声で AI に質問"
   ],
+  "Dictate to AI will always start a new chat": [
+    "语音提问 AI 将始终开启新对话",
+    "語音提問 AI 將一律開啟新對話",
+    "「音声で AI に質問」は常に新しいチャットを開始します"
+  ],
+  "Dictate to AI will continue active chat": [
+    "语音提问 AI 将继续当前活跃对话",
+    "語音提問 AI 將繼續目前作用中的對話",
+    "「音声で AI に質問」は現在のアクティブなチャットを継続します"
+  ],
   "Dictate voice capture": [
     "听写语音采集",
     "聽寫語音擷取",
@@ -6393,6 +6403,16 @@
     "扩展更改失败：{error}",
     "擴展更改失敗：{error}",
     "拡張機能の変更に失敗しました：{error}"
+  ],
+  "Extension commands already disabled": [
+    "扩展命令已全部禁用",
+    "擴充功能指令已全部停用",
+    "拡張機能のコマンドはすでに無効です"
+  ],
+  "Extension commands already enabled": [
+    "扩展命令已全部启用",
+    "擴充功能指令已全部啟用",
+    "拡張機能のコマンドはすでに有効です"
   ],
   "Extension completed": [
     "扩展执行完成",
@@ -8604,6 +8624,31 @@
     "本機 MCP 伺服器",
     "ローカル MCP サーバー"
   ],
+  "Local MCP Server disabled": [
+    "已禁用本地 MCP 服务器",
+    "已停用本機 MCP 伺服器",
+    "ローカル MCP サーバーを無効にしました"
+  ],
+  "Local MCP Server enabled on 127.0.0.1": [
+    "已在 127.0.0.1 启用本地 MCP 服务器",
+    "已在 127.0.0.1 啟用本機 MCP 伺服器",
+    "127.0.0.1 でローカル MCP サーバーを有効にしました"
+  ],
+  "Local MCP Server port saved": [
+    "本地 MCP 服务器端口已保存",
+    "本機 MCP 伺服器連接埠已儲存",
+    "ローカル MCP サーバーのポートを保存しました"
+  ],
+  "Local MCP Server restricted to read-only tools": [
+    "本地 MCP 服务器已限制为仅只读工具",
+    "本機 MCP 伺服器已限制為僅唯讀工具",
+    "ローカル MCP サーバーを読み取り専用ツールのみに制限しました"
+  ],
+  "Local MCP mutating tools enabled (host confirmation required)": [
+    "已启用本地 MCP 写入类工具（需要宿主确认）",
+    "已啟用本機 MCP 寫入類工具（需要主機確認）",
+    "ローカル MCP の変更系ツールを有効にしました（ホスト確認が必要）"
+  ],
   "Local Markdown skills invoked via @skill mentions": [
     "通过 @skill 提及调用的本地 Markdown 技能",
     "透過 @skill 提及呼叫的本機 Markdown 技能",
@@ -8863,6 +8908,16 @@
     "MCP 工具",
     "MCP 工具",
     "MCP ツール"
+  ],
+  "MCP client token created — copy it now; it will not be shown again": [
+    "已创建 MCP 客户端令牌 — 请立即复制，之后不会再次显示",
+    "已建立 MCP 用戶端權杖 — 請立即複製，之後不會再次顯示",
+    "MCP クライアントトークンを作成しました — 今すぐコピーしてください。再表示はできません"
+  ],
+  "MCP client token revoked": [
+    "已撤销 MCP 客户端令牌",
+    "已撤銷 MCP 用戶端權杖",
+    "MCP クライアントトークンを取り消しました"
   ],
   "MCP server saved": [
     "已保存 MCP 服务器",
@@ -10378,6 +10433,11 @@
     "在线计算器已启用",
     "線上計算器已啟用",
     "オンライン計算を有効にしました"
+  ],
+  "Online Calculator stock quote settings saved": [
+    "在线计算器股票行情设置已保存",
+    "線上計算機股票報價設定已儲存",
+    "オンライン電卓の株価設定を保存しました"
   ],
   "Online calculator disabled (offline only)": [
     "已关闭在线计算器（仅本地离线）",
@@ -12974,6 +13034,11 @@
     "重設自訂主題",
     "カスタムテーマをリセット"
   ],
+  "Reset Local MCP Server port to 8268": [
+    "已将本地 MCP 服务器端口重置为 8268",
+    "已將本機 MCP 伺服器連接埠重設為 8268",
+    "ローカル MCP サーバーのポートを 8268 にリセットしました"
+  ],
   "Reset Local Sync Binding": [
     "重置本地同步绑定",
     "重設本機同步繫結",
@@ -13423,6 +13488,11 @@
     "已撤销 MCP 授权",
     "已撤銷 MCP 授權",
     "MCP 承認を取り消しました"
+  ],
+  "Revoked MCP client token removed": [
+    "已移除已撤销的 MCP 客户端令牌",
+    "已移除已撤銷的 MCP 用戶端權杖",
+    "取り消し済みの MCP クライアントトークンを削除しました"
   ],
   "Revoked all other device sessions": [
     "已吊销所有其他设备会话",
@@ -15828,6 +15898,11 @@
     "已配置股票 API 密钥（已隐藏）— 留空保留已保存的密钥",
     "已設定股票 API 金鑰（已隱藏）— 留空保留已儲存的金鑰",
     "株価 API キー設定済み（非表示）— 空欄で保存済みキーを維持"
+  ],
+  "Stock Quotes disabled": [
+    "已禁用股票行情",
+    "已停用股票報價",
+    "株価を無効にしました"
   ],
   "Stop": [
     "停止",
