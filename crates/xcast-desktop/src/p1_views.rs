@@ -2059,10 +2059,16 @@ pub fn window_switcher_view(
     selected_tile_ids: &[String],
 ) -> Value {
     let active_desktops = usable_active_desktops(desktops);
-    let selected_count = selected_tile_ids
+    let selectable_selected_ids: Vec<&str> = selected_tile_ids
         .iter()
-        .filter(|id| windows.iter().any(|w| w.id == **id && !is_xcast_self_window(w)))
-        .count();
+        .map(String::as_str)
+        .filter(|id| {
+            windows.iter().any(|w| {
+                w.id == *id && window_is_selectable_for_tiling(w, desktops, &active_desktops)
+            })
+        })
+        .collect();
+    let selected_count = selectable_selected_ids.len();
     let tile_selected_title = format!(
         "{} ({selected_count})…",
         i18n::text("Tile Selected Windows")
@@ -2106,23 +2112,27 @@ pub fn window_switcher_view(
             } else {
                 window.bundle_id.trim()
             };
-            let tile_pos = selected_tile_ids.iter().position(|id| id == &window.id);
+            let can_select_for_tile =
+                window_is_selectable_for_tiling(window, desktops, &active_desktops);
+            let tile_pos = can_select_for_tile
+                .then(|| selectable_selected_ids.iter().position(|id| *id == window.id))
+                .flatten();
 
             let mut actions = vec![
                 json!({"id": "focus", "title": i18n::text("Switch to Window")}),
                 json!({"id": "position-grid", "title": i18n::text("Position on Grid…")}),
             ];
-            if !is_xcast_self_window(window) {
+            if can_select_for_tile {
                 actions.push(json!({
                     "id": "toggle-tile-select",
                     "title": i18n::text("Toggle Tile Selection"),
                 }));
-                if selected_count > 0 {
-                    actions.push(json!({
-                        "id": "tile-selected",
-                        "title": tile_selected_title,
-                    }));
-                }
+            }
+            if !is_xcast_self_window(window) && selected_count > 0 {
+                actions.push(json!({
+                    "id": "tile-selected",
+                    "title": tile_selected_title,
+                }));
             }
             if !is_xcast_self_window(window) && !app_label.is_empty() {
                 let tile_title = format!(
@@ -2149,6 +2159,7 @@ pub fn window_switcher_view(
                 "desktopId": window.desktop_id,
                 "title": title,
                 "subtitle": subtitle,
+                "canSelectForTile": can_select_for_tile,
                 "isSelectedForTile": tile_pos.is_some(),
                 "keywords": [window.app_name, window.bundle_id, window.title],
                 "actions": actions,
@@ -4318,6 +4329,7 @@ mod tests {
         let windows = vec![
             sample_window("2:1", "Safari", "com.apple.Safari", "Docs", "space:1", true, false),
             sample_window("1:1", "XCast", "dev.xcast.desktop", "XCast", "space:1", false, false),
+            sample_window("2:2", "Safari", "com.apple.Safari", "Fullscreen", "space:1", false, true),
         ];
 
         let view = window_switcher_view(&windows, &desktops, &[]);
@@ -4338,8 +4350,19 @@ mod tests {
         assert_eq!(tile_action["title"], "Tile All \"Safari\" Windows…");
 
         // Marked window shows "✓ Tile" badge and exposes "Tile Selected Windows (1)…"
-        let marked_view = window_switcher_view(&windows, &desktops, &["2:1".to_owned()]);
+        let marked_view =
+            window_switcher_view(&windows, &desktops, &["2:1".to_owned(), "2:2".to_owned()]);
         assert_eq!(marked_view["items"][0]["accessories"][0]["text"], "✓ Tile");
+        // Fullscreen window cannot be toggled for tiling and does not get a tile badge
+        assert_eq!(marked_view["items"][2]["canSelectForTile"], false);
+        assert!(marked_view["items"][2].get("accessories").is_none());
+        let fs_actions: Vec<&str> = marked_view["items"][2]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(!fs_actions.contains(&"toggle-tile-select"));
         let marked_actions: Vec<&str> = marked_view["items"][0]["actions"]
             .as_array()
             .unwrap()

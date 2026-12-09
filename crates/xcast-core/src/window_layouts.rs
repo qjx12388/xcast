@@ -3720,8 +3720,18 @@ pub fn reflow_clamped_tile_assignments(
     // Attempt 2: reduce columns to what fits with the app's observed minimum width/height
     // and partition display_frame into clean non-overlapping grid cells.
     let n = plan.assignments.len();
+    let min_planned_w = plan
+        .assignments
+        .iter()
+        .map(|a| a.target.width)
+        .filter(|w| w.is_finite() && *w > 0.0)
+        .fold(f64::INFINITY, f64::min);
     let max_cols = if min_clamped_w > 0.0 {
         ((usable_w + inner) / (min_clamped_w + inner))
+            .floor()
+            .max(1.0) as usize
+    } else if min_planned_w.is_finite() && min_planned_w > 0.0 {
+        ((usable_w + inner) / (min_planned_w + inner))
             .floor()
             .max(1.0) as usize
     } else {
@@ -6037,5 +6047,47 @@ mod tests {
                 assert!(!rects_overlap_beyond_tolerance(a.target, b.target, 0.0));
             }
         }
+
+        // Case C: Height-only clamping (4 windows in Quarters 640×400 on 1280×800 where height
+        // clamps to 420px, min_clamped_w == 0) must NOT squeeze width narrower than planned 640px.
+        let h_frame = WindowRect {
+            x: 0.0,
+            y: 0.0,
+            width: 1280.0,
+            height: 800.0,
+        };
+        let h_desktops = vec![desktop("space:9", "disp-9", true, "user", h_frame)];
+        let h_windows = vec![
+            app_window("9:1", "App", "com.example.App", "space:9", false, WindowRect { x: 0.0, y: 0.0, width: 640.0, height: 420.0 }),
+            app_window("9:2", "App", "com.example.App", "space:9", false, WindowRect { x: 640.0, y: 0.0, width: 640.0, height: 420.0 }),
+            app_window("9:3", "App", "com.example.App", "space:9", false, WindowRect { x: 0.0, y: 400.0, width: 640.0, height: 420.0 }),
+            app_window("9:4", "App", "com.example.App", "space:9", false, WindowRect { x: 640.0, y: 400.0, width: 640.0, height: 420.0 }),
+        ];
+        let plan_h = plan_app_window_tiling(
+            &h_windows,
+            &h_desktops,
+            &AppMatch::from_window(&h_windows[0]),
+            Some("space:9"),
+            TileScope::ActiveDisplay,
+            AppTileLayout::Quarters,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        let mut settled_h = HashMap::new();
+        for a in &plan_h.assignments {
+            settled_h.insert(
+                a.window_id.clone(),
+                WindowRect {
+                    x: a.target.x,
+                    y: a.target.y,
+                    width: a.target.width,
+                    height: 420.0,
+                },
+            );
+        }
+        let reflowed_h =
+            reflow_clamped_tile_assignments(&plan_h, &settled_h, h_frame, WindowGaps::default())
+                .expect("height-only clamping should reflow");
+        assert!(reflowed_h.iter().all(|a| a.target.width >= 640.0));
     }
 }

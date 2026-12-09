@@ -14569,6 +14569,15 @@ impl Launcher {
     }
 
     fn restore_tile_app_picker_mode(&mut self, query: &str, cx: &mut Context<Self>) {
+        if let Some(state) = self.tile_app_picker.as_mut() {
+            if state
+                .selected_window_ids
+                .as_ref()
+                .is_some_and(Vec::is_empty)
+            {
+                state.selected_window_ids = None;
+            }
+        }
         let Some(state) = self.tile_app_picker.as_ref() else {
             self.open_tile_app_windows_view(
                 None,
@@ -21059,6 +21068,9 @@ impl Launcher {
                         .filter(|s| !s.is_empty())
                         .map(str::to_owned);
                     if action_id == "toggle-tile-select" {
+                        if value["canSelectForTile"] != true {
+                            return Ok(());
+                        }
                         if let Some(pos) = self
                             .window_switcher_selected_ids
                             .iter()
@@ -21222,6 +21234,8 @@ impl Launcher {
                     let Some(window_id) = item["windowId"].as_str().map(str::to_owned) else {
                         return Ok(());
                     };
+                    let follow_window_id =
+                        matches!(action_id.as_str(), "move-up" | "move-down").then(|| window_id.clone());
                     if let Some(state) = self.tile_app_picker.as_mut() {
                         let ids = state.selected_window_ids.get_or_insert_with(Vec::new);
                         match action_id.as_str() {
@@ -21229,7 +21243,6 @@ impl Launcher {
                                 if let Some(pos) = ids.iter().position(|id| id == &window_id) {
                                     if pos > 0 {
                                         ids.swap(pos, pos - 1);
-                                        self.selected = self.selected.saturating_sub(1);
                                     }
                                 }
                             }
@@ -21237,7 +21250,6 @@ impl Launcher {
                                 if let Some(pos) = ids.iter().position(|id| id == &window_id) {
                                     if pos + 1 < ids.len() {
                                         ids.swap(pos, pos + 1);
-                                        self.selected += 1;
                                     }
                                 }
                             }
@@ -21252,6 +21264,18 @@ impl Launcher {
                     }
                     let query = self.input.read(cx).text().to_owned();
                     self.rebuild_select_tile_windows_view(&query, false);
+                    if let Some(target_wid) = follow_window_id {
+                        if let Mode::ExtensionView { view, .. } = &self.mode {
+                            if let Some(pos) = view["items"].as_array().and_then(|items| {
+                                items
+                                    .iter()
+                                    .position(|it| it["windowId"].as_str() == Some(target_wid.as_str()))
+                            }) {
+                                self.selected = pos;
+                                self.results_scroll.scroll_to_item(self.selected);
+                            }
+                        }
+                    }
                     return Ok(());
                 }
                 if self.extension_control.is_none() && view["xcastTileAppWindows"] == true {

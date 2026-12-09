@@ -434,7 +434,14 @@ private func frameMatchesWithinTolerance(_ a: CGRect, _ b: CGRect, tolerance: CG
         abs(a.height - b.height) <= tolerance
 }
 
-func setBounds(_ request: [String: Any]) throws -> Any {
+private func resolveAllowAppClamping(operation: String, request: [String: Any]) -> Bool {
+    // Untrusted extensions only reach "set"; only the host-only "set-clamped" operation
+    // may opt into best-effort app-clamping acceptance.
+    guard operation == "set-clamped" else { return false }
+    return (request["allowAppClamping"] as? Bool) == true
+}
+
+func setBounds(_ request: [String: Any], allowHostClamping: Bool = false) throws -> Any {
     let (pid, number, _, window) = try targetWindow(request)
     let process = configureAXTimeout(AXUIElementCreateApplication(pid))
     // AX omits inactive-Space windows; retain a handle when available, or resolve after moving.
@@ -553,7 +560,7 @@ func setBounds(_ request: [String: Any]) throws -> Any {
     if let width = sizeFields["width"] { targetSize.width = width }
     if let height = sizeFields["height"] { targetSize.height = height }
     let requestedFields = Set(position.keys).union(sizeFields.keys)
-    let allowAppClamping = (request["allowAppClamping"] as? Bool) == true
+    let allowAppClamping = allowHostClamping && (request["allowAppClamping"] as? Bool) == true
     let targetFrame = CGRect(origin: targetPosition, size: targetSize)
     let targetScreenUUID: String? = {
         if let expected = expectedDisplayUUID,
@@ -719,11 +726,7 @@ func raiseWindow(_ request: [String: Any]) throws {
     }
     AXUIElementPerformAction(element, kAXRaiseAction as CFString)
     if (request["activateApp"] as? Bool) == true {
-        if #available(macOS 14.0, *) {
-            app.activate()
-        } else {
-            app.activate(options: [.activateIgnoringOtherApps])
-        }
+        app.activate(options: [.activateIgnoringOtherApps])
     }
 }
 
@@ -852,7 +855,11 @@ do {
         // Same display -> must NOT skip.
         precondition(!shouldSkipSpaceMoveForActiveCrossDisplay(targetSpaceID: 5, currentSpaceIDs: [5], fallbackCurrentDisplay: nil, spaces: mockSpaces, bounds: rectBounds))
         precondition(!shouldSkipSpaceMoveForActiveCrossDisplay(targetSpaceID: 6, currentSpaceIDs: [5], fallbackCurrentDisplay: nil, spaces: mockSpaces, bounds: rectBounds))
-        result = ["passed": 15, "hasAXWindowIDSymbol": axUIElementGetWindow != nil]
+        // Untrusted "set" must NEVER honor allowAppClamping; only host-only "set-clamped" may.
+        precondition(!resolveAllowAppClamping(operation: "set", request: ["allowAppClamping": true]))
+        precondition(resolveAllowAppClamping(operation: "set-clamped", request: ["allowAppClamping": true]))
+        precondition(!resolveAllowAppClamping(operation: "set-clamped", request: [:]))
+        result = ["passed": 18, "hasAXWindowIDSymbol": axUIElementGetWindow != nil]
     case "windows":
         try requireAccessibilityPermission()
         result = windows()
@@ -895,7 +902,14 @@ do {
               let request = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw NSError(domain: "XCast", code: 10, userInfo: [NSLocalizedDescriptionKey: "invalid request"])
         }
-        result = try setBounds(request)
+        result = try setBounds(request, allowHostClamping: false)
+    case "set-clamped":
+        guard CommandLine.arguments.count == 4,
+              let data = CommandLine.arguments[3].data(using: .utf8),
+              let request = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw NSError(domain: "XCast", code: 10, userInfo: [NSLocalizedDescriptionKey: "invalid request"])
+        }
+        result = try setBounds(request, allowHostClamping: resolveAllowAppClamping(operation: operation, request: request))
     case "focus":
         guard CommandLine.arguments.count == 4,
               let data = CommandLine.arguments[3].data(using: .utf8),

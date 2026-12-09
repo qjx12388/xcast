@@ -3,6 +3,37 @@ use serde_json::json;
 use std::path::Path;
 pub use xcast_core::window_layouts::*;
 
+fn set_window_bounds_request(payload: &serde_json::Value) -> Result<serde_json::Value> {
+    let op = if payload.get("allowAppClamping").and_then(|v| v.as_bool()) == Some(true) {
+        "set-clamped"
+    } else {
+        "set"
+    };
+    crate::extension::window_management_request(op, payload)
+}
+
+fn reconcile_clamped_pinned_rect(locked: WindowRect, settled: WindowRect) -> Option<WindowRect> {
+    let width_clamped = settled.width > locked.width + PINNED_TILE_DRIFT_TOLERANCE_PX;
+    let height_clamped = settled.height > locked.height + PINNED_TILE_DRIFT_TOLERANCE_PX;
+    if !width_clamped && !height_clamped {
+        return None;
+    }
+    let mut updated = locked;
+    if width_clamped {
+        updated.width = settled.width;
+        if (settled.x - locked.x).abs() > PINNED_TILE_DRIFT_TOLERANCE_PX {
+            updated.x = settled.x;
+        }
+    }
+    if height_clamped {
+        updated.height = settled.height;
+        if (settled.y - locked.y).abs() > PINNED_TILE_DRIFT_TOLERANCE_PX {
+            updated.y = settled.y;
+        }
+    }
+    Some(updated)
+}
+
 pub fn format_window_error(error: anyhow::Error) -> String {
     let text = error.to_string();
     if text.contains("Accessibility permission") {
@@ -124,7 +155,7 @@ fn apply_preset_on_window(
         }
     }
     let payload = build_set_payload(effective_preset, window, &target);
-    crate::extension::window_management_request("set", &payload)?;
+    set_window_bounds_request(&payload)?;
     if let (Some(cycle_lock), Some(updated_cycle)) = (cycle, next_cycle) {
         if let Ok(mut guard) = cycle_lock.lock() {
             *guard = updated_cycle;
@@ -182,7 +213,7 @@ pub fn restore_window(
             payload["desktopId"] = json!(snapshot.desktop_id);
         }
     }
-    if let Err(error) = crate::extension::window_management_request("set", &payload) {
+    if let Err(error) = set_window_bounds_request(&payload) {
         if let Ok(mut guard) = undo.lock() {
             guard.record(&window_id, snapshot);
         }
@@ -411,7 +442,7 @@ fn execute_tile_plan(
             .find(|w| w.id == assignment.window_id)
             .map(|w| w.desktop_id.as_str());
         let payload = build_tile_assignment_payload(assignment, current_desktop_id);
-        match crate::extension::window_management_request("set", &payload) {
+        match set_window_bounds_request(&payload) {
             Ok(resp) => {
                 moved += 1;
                 moved_undo.push((assignment.window_id.clone(), assignment.previous.clone()));
@@ -462,7 +493,7 @@ fn execute_tile_plan(
                     assignment.target,
                     assignment.resizable,
                 );
-                if let Ok(resp) = crate::extension::window_management_request("set", &payload) {
+                if let Ok(resp) = set_window_bounds_request(&payload) {
                     let settled = parse_set_response_bounds(&resp).unwrap_or(assignment.target);
                     settled_rects.insert(assignment.window_id.clone(), settled);
                 }
@@ -593,6 +624,7 @@ fn can_poll_pinned_tiles() -> bool {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGSessionCopyCurrentDictionary() -> *const c_void;
+        fn CGEventSourceButtonState(state_id: i32, button: u32) -> bool;
     }
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
@@ -602,8 +634,17 @@ fn can_poll_pinned_tiles() -> bool {
         fn CFBooleanGetTypeID() -> usize;
         fn CFRelease(cf: *const c_void);
     }
+    const K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION_STATE: i32 = 0;
+    const K_CG_MOUSE_BUTTON_LEFT: u32 = 0;
     unsafe {
         if AXIsProcessTrusted() == 0 {
+            return false;
+        }
+        // Pause while the user is holding the left mouse button (e.g. mid-drag/resize).
+        if CGEventSourceButtonState(
+            K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION_STATE,
+            K_CG_MOUSE_BUTTON_LEFT,
+        ) {
             return false;
         }
         let dict = CGSessionCopyCurrentDictionary();
@@ -613,11 +654,16 @@ fn can_poll_pinned_tiles() -> bool {
         use cocoa::foundation::NSString;
         let key = NSString::alloc(cocoa::base::nil).init_str("CGSSessionScreenIsLocked")
             as *const c_void;
-        let value = CFDictionaryGetValue(dict, key);
-        let locked = !value.is_null()
-            && CFGetTypeID(value) == CFBooleanGetTypeID()
-            && CFBooleanGetValue(value) != 0;
-        CFRelease(key);
+        let locked = if !key.is_null() {
+            let value = CFDictionaryGetValue(dict, key);
+            let is_locked = !value.is_null()
+                && CFGetTypeID(value) == CFBooleanGetTypeID()
+                && CFBooleanGetValue(value) != 0;
+            CFRelease(key);
+            is_locked
+        } else {
+            false
+        };
         CFRelease(dict);
         !locked
     }
@@ -675,8 +721,23 @@ pub fn enforce_pinned_tiles_once(pinned: &std::sync::Mutex<PinnedTileState>) -> 
                 payload["desktopId"] = json!(entry.desktop_id);
             }
         }
-        if crate::extension::window_management_request("set", &payload).is_ok() {
+        if let Ok(resp) = set_window_bounds_request(&payload) {
             enforced += 1;
+            // If an app grew its runtime minimum size (e.g. Chrome DevTools), converge
+            // locked_rect to the clamped settled dimension instead of looping every 750ms.
+            if let Some(settled) = parse_set_response_bounds(&resp) {
+                if let Some(adjusted) = reconcile_clamped_pinned_rect(entry.locked_rect, settled) {
+                    if let Ok(mut guard) = pinned.lock() {
+                        if let Some(pinned_entry) = guard
+                            .entries
+                            .iter_mut()
+                            .find(|e| e.window_id == entry.window_id)
+                        {
+                            pinned_entry.locked_rect = adjusted;
+                        }
+                    }
+                }
+            }
         }
     }
     enforced
@@ -712,7 +773,7 @@ pub fn apply_grid_cell_to_window(
         guard.detach_window(&target_window.id);
     }
     let payload = build_grid_cell_set_payload(target_window, &target);
-    crate::extension::window_management_request("set", &payload)?;
+    set_window_bounds_request(&payload)?;
     if let Ok(mut guard) = undo.lock() {
         guard.record(&target_window.id, previous);
     }
@@ -806,7 +867,7 @@ pub fn restore_last_tiled_batch(
             None => (None, None),
         };
         let payload = build_batch_restore_payload(window_id, snapshot, live_window, desktops);
-        match crate::extension::window_management_request("set", &payload) {
+        match set_window_bounds_request(&payload) {
             Ok(_) => restored += 1,
             Err(error) => {
                 failed += 1;
@@ -909,7 +970,7 @@ pub fn apply_layout(
         if let Some(desktop_id) = &item.desktop_id {
             payload["desktopId"] = json!(desktop_id);
         }
-        match crate::extension::window_management_request("set", &payload) {
+        match set_window_bounds_request(&payload) {
             Ok(_) => {
                 moved += 1;
                 if let Ok(mut guard) = undo.lock() {
@@ -1595,5 +1656,26 @@ mod tests {
         );
         assert_eq!(unlock_tiled_windows(&pinned).unwrap(), "Unlocked tiled windows");
         assert!(pinned.lock().unwrap().is_empty());
+
+        // Runtime min-size growth (e.g. Chrome DevTools raising min-width from 500 -> 650px)
+        // updates locked_rect on the clamped axis so monitor converges instead of looping.
+        let locked = WindowRect {
+            x: 1300.0,
+            y: 39.0,
+            width: 500.0,
+            height: 542.0,
+        };
+        let exact_settled = locked;
+        assert_eq!(reconcile_clamped_pinned_rect(locked, exact_settled), None);
+        let devtools_settled = WindowRect {
+            x: 1150.0,
+            y: 39.0,
+            width: 650.0,
+            height: 542.0,
+        };
+        assert_eq!(
+            reconcile_clamped_pinned_rect(locked, devtools_settled),
+            Some(devtools_settled)
+        );
     }
 }
