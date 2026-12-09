@@ -55,7 +55,19 @@ pub(crate) enum PanelAction {
     PopoutAiChat,
     QuicklinkInstallPreset,
     WindowFocus,
+    WindowPositionOnGrid,
+    WindowTileApp,
     WindowRestore,
+    WindowRestoreBatch,
+    WindowTileApply,
+    WindowTileCycleApp,
+    WindowTileCycleDisplay,
+    WindowTileToggleScope,
+    WindowPositionApply,
+    WindowPositionCycleWindow,
+    WindowPositionCycleDisplay,
+    WindowPositionCycleFamily,
+    WindowRefresh,
     WindowCaptureLayout,
     WindowApplyLayout,
     WindowDeleteLayout,
@@ -636,12 +648,123 @@ pub(crate) fn window_switcher_actions(has_selection: bool) -> Vec<ActionItem> {
             "Windows",
             "Enter",
         ));
+        items.push(item(
+            PanelAction::WindowPositionOnGrid,
+            "Position on Grid…",
+            "Windows",
+            "Ctrl+G",
+        ));
+        items.push(item(
+            PanelAction::WindowTileApp,
+            "Tile All App Windows…",
+            "Windows",
+            "Ctrl+M",
+        ));
     }
     items.push(item(
         PanelAction::WindowRestore,
         "Restore Last Window",
         "Windows",
         "",
+    ));
+    items.push(item(
+        PanelAction::WindowRestoreBatch,
+        "Restore Last Tiled Windows",
+        "Windows",
+        "Ctrl+U",
+    ));
+    items
+}
+
+pub(crate) fn tile_app_windows_actions(
+    has_selection: bool,
+    has_undo_batch: bool,
+) -> Vec<ActionItem> {
+    let section = "Tile App Windows";
+    let mut items = Vec::new();
+    if has_selection {
+        items.push(item(
+            PanelAction::WindowTileApply,
+            "Tile Windows",
+            section,
+            "Enter",
+        ));
+    }
+    items.push(item(
+        PanelAction::WindowTileCycleApp,
+        "Switch Application",
+        section,
+        "Ctrl+E",
+    ));
+    items.push(item(
+        PanelAction::WindowTileCycleDisplay,
+        "Switch Display",
+        section,
+        "Ctrl+D",
+    ));
+    items.push(item(
+        PanelAction::WindowTileToggleScope,
+        "Toggle Display Scope",
+        section,
+        "Ctrl+O",
+    ));
+    if has_undo_batch {
+        items.push(item(
+            PanelAction::WindowRestoreBatch,
+            "Restore Last Tiled Windows",
+            section,
+            "Ctrl+U",
+        ));
+    }
+    items.push(item(
+        PanelAction::WindowRefresh,
+        "Refresh Windows",
+        section,
+        "Ctrl+R",
+    ));
+    items
+}
+
+pub(crate) fn position_window_actions(has_selection: bool) -> Vec<ActionItem> {
+    let section = "Position Window on Display";
+    let mut items = Vec::new();
+    if has_selection {
+        items.push(item(
+            PanelAction::WindowPositionApply,
+            "Position Window",
+            section,
+            "Enter",
+        ));
+    }
+    items.push(item(
+        PanelAction::WindowPositionCycleWindow,
+        "Switch Window",
+        section,
+        "Ctrl+W",
+    ));
+    items.push(item(
+        PanelAction::WindowPositionCycleDisplay,
+        "Switch Display",
+        section,
+        "Ctrl+D",
+    ));
+    items.push(item(
+        PanelAction::WindowPositionCycleFamily,
+        "Cycle Grid Family",
+        section,
+        "Ctrl+G",
+    ));
+    items.push(item(
+        PanelAction::WindowRestore,
+        "Restore Last Window",
+        section,
+        "Ctrl+U",
+    ));
+    items.push(item(
+        PanelAction::WindowRefresh,
+        "Refresh Windows",
+        section,
+        "Ctrl+R",
     ));
     items
 }
@@ -1653,7 +1776,39 @@ mod tests {
 
         let ws = window_switcher_actions(true);
         assert!(ws.iter().any(|i| i.action == PanelAction::WindowFocus));
+        assert!(ws
+            .iter()
+            .any(|i| i.action == PanelAction::WindowPositionOnGrid && i.title == "Position on Grid…"));
+        assert!(ws
+            .iter()
+            .any(|i| i.action == PanelAction::WindowTileApp && i.title == "Tile All App Windows…"));
         assert!(ws.iter().any(|i| i.action == PanelAction::WindowRestore));
+        assert!(ws.iter().any(|i| i.action == PanelAction::WindowRestoreBatch));
+
+        let ws_empty = window_switcher_actions(false);
+        assert!(!ws_empty.iter().any(|i| i.action == PanelAction::WindowPositionOnGrid));
+        assert!(!ws_empty.iter().any(|i| i.action == PanelAction::WindowTileApp));
+        assert!(ws_empty.iter().any(|i| i.action == PanelAction::WindowRestore));
+
+        let tile_actions = tile_app_windows_actions(true, true);
+        assert!(tile_actions.iter().any(|i| i.action == PanelAction::WindowTileApply));
+        assert!(tile_actions.iter().any(|i| i.action == PanelAction::WindowTileCycleApp));
+        assert!(tile_actions.iter().any(|i| i.action == PanelAction::WindowTileCycleDisplay));
+        assert!(tile_actions.iter().any(|i| i.action == PanelAction::WindowTileToggleScope));
+        assert!(tile_actions.iter().any(|i| i.action == PanelAction::WindowRestoreBatch));
+        assert!(tile_actions.iter().any(|i| i.action == PanelAction::WindowRefresh));
+
+        let tile_no_undo = tile_app_windows_actions(false, false);
+        assert!(!tile_no_undo.iter().any(|i| i.action == PanelAction::WindowTileApply));
+        assert!(!tile_no_undo.iter().any(|i| i.action == PanelAction::WindowRestoreBatch));
+
+        let pos_actions = position_window_actions(true);
+        assert!(pos_actions.iter().any(|i| i.action == PanelAction::WindowPositionApply));
+        assert!(pos_actions.iter().any(|i| i.action == PanelAction::WindowPositionCycleWindow));
+        assert!(pos_actions.iter().any(|i| i.action == PanelAction::WindowPositionCycleDisplay));
+        assert!(pos_actions.iter().any(|i| i.action == PanelAction::WindowPositionCycleFamily));
+        assert!(pos_actions.iter().any(|i| i.action == PanelAction::WindowRestore));
+        assert!(pos_actions.iter().any(|i| i.action == PanelAction::WindowRefresh));
 
         let wl = window_layouts_actions(true);
         assert!(wl.iter().any(|i| i.action == PanelAction::WindowApplyLayout));

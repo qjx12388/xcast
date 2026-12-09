@@ -6,6 +6,7 @@ pub mod instance;
 pub mod lifecycle;
 pub mod platform_ops;
 pub mod tray;
+pub mod window_tiling;
 use anyhow::{bail, ensure, Context, Result};
 pub use catalog::{scan_applications, Catalog};
 use std::path::{Path, PathBuf};

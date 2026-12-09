@@ -13,8 +13,10 @@ pub use xcast_core::{
     auto_quit::is_protected_app,
     focus::{evaluate_app, FocusRuleSet, FocusSession},
     window_layouts::{
-        capture_layout, compute_preset_target, plan_layout_apply, DesktopInfo, SavedBounds,
-        UndoSnapshot, WindowGaps, WindowInfo, WindowLayout, WindowPreset, WindowRect,
+        capture_layout, compute_grid_cell_target, compute_preset_target, is_xcast_self_window,
+        list_tileable_app_groups, plan_app_window_tiling, plan_layout_apply,
+        usable_active_desktops, AppMatch, AppTileLayout, DesktopInfo, GridCellSpec, SavedBounds,
+        TileScope, UndoSnapshot, WindowGaps, WindowInfo, WindowLayout, WindowPreset, WindowRect,
         WindowUndoHistory,
     },
 };
@@ -1129,14 +1131,25 @@ pub fn window_management_capability_note() -> &'static str {
     }
 }
 
-fn is_xcast_window(win: &WindowInfo) -> bool {
+pub fn is_xcast_window(win: &WindowInfo) -> bool {
+    if is_xcast_self_window(win) {
+        return true;
+    }
     let id = win.bundle_id.trim().to_ascii_lowercase();
     let app = win.app_name.trim().to_ascii_lowercase();
     let title = win.title.trim().to_ascii_lowercase();
     id.starts_with("com.xcast")
+        || id.starts_with("dev.xcast")
         || id.starts_with("cc.corrin.xcast")
-        || app == "xcast"
-        || app == "xcast-launcher"
+        || matches!(
+            app.as_str(),
+            "xcast"
+                | "xcast.exe"
+                | "xcast-launcher"
+                | "xcast-launcher.exe"
+                | "xcast-desktop"
+                | "xcast-desktop.exe"
+        )
         || title == "xcast"
         || title.starts_with("xcast ")
 }
@@ -1344,6 +1357,9 @@ pub fn list_windows_and_desktops() -> Result<(Vec<WindowInfo>, Vec<DesktopInfo>)
             );
         }
         let mut windows = parse_wmctrl_windows(&String::from_utf8_lossy(&win_out.stdout));
+        if wayland && windows.is_empty() {
+            bail!("Wayland compositor blocks native window management; X11 or XWayland session required");
+        }
         if let Ok(active_out) = Command::new("xdotool").arg("getactivewindow").output() {
             if active_out.status.success() {
                 if let Ok(dec) = String::from_utf8_lossy(&active_out.stdout)
@@ -1407,6 +1423,7 @@ fn move_window_rect(window_id: &str, desktop_id: Option<&str>, rect: WindowRect)
     #[cfg(target_os = "linux")]
     {
         let id = validate_x11_window_id(window_id)?;
+        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
         if let Some(desk) = desktop_id {
             if let Ok(idx) = desk.trim().parse::<i64>() {
                 if idx >= 0 {
@@ -1416,6 +1433,10 @@ fn move_window_rect(window_id: &str, desktop_id: Option<&str>, rect: WindowRect)
                 }
             }
         }
+        // Clear maximized state best-effort so X11 window managers accept exact tile bounds.
+        let _ = Command::new("wmctrl")
+            .args(["-i", "-r", id, "-b", "remove,maximized_vert,maximized_horz"])
+            .status();
         let geom = format!(
             "0,{},{},{},{}",
             rounded.x as i64,
@@ -1423,7 +1444,15 @@ fn move_window_rect(window_id: &str, desktop_id: Option<&str>, rect: WindowRect)
             (rounded.width as i64).max(1),
             (rounded.height as i64).max(1)
         );
-        return run_checked("wmctrl", &["-i", "-r", id, "-e", &geom]);
+        return run_checked("wmctrl", &["-i", "-r", id, "-e", &geom]).map_err(|err| {
+            if wayland {
+                anyhow::anyhow!(
+                    "Wayland compositor rejected X11 window repositioning (X11/XWayland required): {err}"
+                )
+            } else {
+                err
+            }
+        });
     }
     #[cfg(target_os = "windows")]
     {
@@ -1463,27 +1492,340 @@ pub fn apply_window_preset(
     Ok(preset.title().trim_start_matches("Window: ").to_owned())
 }
 
+fn restore_desktop_id_for_snapshot<'a>(
+    snapshot: &'a UndoSnapshot,
+    window_id: &str,
+    live: Option<(&[WindowInfo], &[DesktopInfo])>,
+) -> Option<&'a str> {
+    let target_id = snapshot.desktop_id.trim();
+    if target_id.is_empty() {
+        return None;
+    }
+    let Some((windows, desktops)) = live else {
+        return Some(target_id);
+    };
+    let active = usable_active_desktops(desktops);
+    let target_desktop = active.iter().find(|d| d.id == target_id)?;
+    let current_desktop_id = windows
+        .iter()
+        .find(|w| w.id == window_id)
+        .map(|w| w.desktop_id.trim())
+        .filter(|id| !id.is_empty());
+    if current_desktop_id == Some(target_id) {
+        return None;
+    }
+    if let Some(cur_id) = current_desktop_id {
+        if let Some(cur_desktop) = desktops.iter().find(|d| d.id == cur_id) {
+            if !cur_desktop.screen_id.is_empty()
+                && !target_desktop.screen_id.is_empty()
+                && cur_desktop.screen_id == target_desktop.screen_id
+                && cur_desktop.id != target_desktop.id
+            {
+                return None;
+            }
+        }
+    }
+    Some(target_id)
+}
+
 pub fn restore_last_window(undo: &mut WindowUndoHistory) -> Result<String> {
-    let active_id = list_windows_and_desktops()
-        .ok()
-        .and_then(|(windows, _)| {
-            windows
-                .into_iter()
-                .find(|w| w.active && !is_xcast_window(w))
-                .map(|w| w.id)
-        });
+    let live = list_windows_and_desktops().ok();
+    let active_id = live.as_ref().and_then(|(windows, _)| {
+        windows
+            .iter()
+            .find(|w| w.active && !is_xcast_window(w))
+            .map(|w| w.id.clone())
+    });
     let (window_id, snapshot) = undo
         .pop(active_id.as_deref())
         .context("No previous window position to restore")?;
     let SavedBounds::Rect(rect) = snapshot.bounds else {
+        undo.record(&window_id, snapshot);
         bail!("Cannot restore non-rectangular fullscreen snapshot from fallback backend");
     };
-    move_window_rect(
+    let desktop_id = restore_desktop_id_for_snapshot(
+        &snapshot,
         &window_id,
-        (!snapshot.desktop_id.is_empty()).then_some(snapshot.desktop_id.as_str()),
-        rect,
-    )?;
+        live.as_ref()
+            .map(|(w, d)| (w.as_slice(), d.as_slice())),
+    );
+    if let Err(err) = move_window_rect(&window_id, desktop_id, rect) {
+        undo.record(&window_id, snapshot);
+        return Err(err);
+    }
     Ok("Restored previous window position".to_owned())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn tile_app_windows_with<F>(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    target_app: &AppMatch,
+    target_desktop_id: Option<&str>,
+    scope: TileScope,
+    layout: AppTileLayout,
+    gaps: WindowGaps,
+    undo: &mut WindowUndoHistory,
+    mut mover: F,
+) -> Result<String>
+where
+    F: FnMut(&str, Option<&str>, WindowRect) -> Result<()>,
+{
+    let external: Vec<WindowInfo> = windows
+        .iter()
+        .filter(|w| !is_xcast_window(w))
+        .cloned()
+        .collect();
+    let plan = plan_app_window_tiling(
+        &external,
+        desktops,
+        target_app,
+        target_desktop_id,
+        scope,
+        layout,
+        gaps,
+    )?;
+
+    let mut moved_entries: Vec<(String, UndoSnapshot)> = Vec::with_capacity(plan.assignments.len());
+    let mut failed = 0usize;
+    let mut first_error: Option<anyhow::Error> = None;
+
+    for assignment in &plan.assignments {
+        let effective_rect = if assignment.resizable {
+            assignment.target
+        } else if let SavedBounds::Rect(prev) = assignment.previous.bounds {
+            WindowRect {
+                x: assignment.target.x,
+                y: assignment.target.y,
+                width: prev.width,
+                height: prev.height,
+            }
+        } else {
+            assignment.target
+        };
+        match mover(
+            &assignment.window_id,
+            assignment.desktop_id.as_deref(),
+            effective_rect,
+        ) {
+            Ok(()) => {
+                moved_entries.push((assignment.window_id.clone(), assignment.previous.clone()));
+            }
+            Err(err) => {
+                failed += 1;
+                if first_error.is_none() {
+                    first_error = Some(err);
+                }
+            }
+        }
+    }
+
+    if moved_entries.is_empty() {
+        if let Some(err) = first_error {
+            return Err(err);
+        }
+        bail!("Could not position any windows for {}", plan.app_name);
+    }
+
+    let moved = moved_entries.len();
+    let batch_label = format!("{} · {}", plan.app_name, plan.layout.title());
+    undo.record_batch(batch_label, moved_entries);
+
+    let mut notes = Vec::new();
+    if plan.wrapped_count > 0 {
+        notes.push(format!("{} wrapped", plan.wrapped_count));
+    }
+    if plan.skipped_fullscreen > 0 {
+        notes.push(format!("{} fullscreen skipped", plan.skipped_fullscreen));
+    }
+    if plan.skipped_unpositionable > 0 {
+        notes.push(format!(
+            "{} unpositionable skipped",
+            plan.skipped_unpositionable
+        ));
+    }
+    if failed > 0 {
+        notes.push(format!("{failed} failed"));
+    }
+
+    let plural = if moved == 1 { "window" } else { "windows" };
+    if notes.is_empty() {
+        Ok(format!(
+            "Tiled {moved} {} {plural} into {}",
+            plan.app_name,
+            plan.layout.title()
+        ))
+    } else {
+        Ok(format!(
+            "Tiled {moved} {} {plural} into {} ({})",
+            plan.app_name,
+            plan.layout.title(),
+            notes.join(", ")
+        ))
+    }
+}
+
+pub fn tile_app_windows(
+    target_app: &AppMatch,
+    target_desktop_id: Option<&str>,
+    scope: TileScope,
+    layout: AppTileLayout,
+    gaps: WindowGaps,
+    undo: &mut WindowUndoHistory,
+) -> Result<String> {
+    let (windows, desktops) = list_windows_and_desktops()?;
+    tile_app_windows_with(
+        &windows,
+        &desktops,
+        target_app,
+        target_desktop_id,
+        scope,
+        layout,
+        gaps,
+        undo,
+        move_window_rect,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn apply_grid_cell_with<F>(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    window_id: Option<&str>,
+    cell: GridCellSpec,
+    slot_label: Option<&str>,
+    target_desktop_id: Option<&str>,
+    gaps: WindowGaps,
+    undo: &mut WindowUndoHistory,
+    mut mover: F,
+) -> Result<String>
+where
+    F: FnMut(&str, Option<&str>, WindowRect) -> Result<()>,
+{
+    let external: Vec<&WindowInfo> = windows.iter().filter(|w| !is_xcast_window(w)).collect();
+    let target_window = if let Some(id) = window_id.map(str::trim).filter(|s| !s.is_empty()) {
+        external
+            .iter()
+            .copied()
+            .find(|w| w.id == id)
+            .context("Selected window is no longer available")?
+    } else {
+        external
+            .iter()
+            .copied()
+            .find(|w| w.active)
+            .or_else(|| external.first().copied())
+            .context("No eligible external desktop window found")?
+    };
+
+    let target = compute_grid_cell_target(target_window, desktops, gaps, cell, target_desktop_id)?;
+    let prev = UndoSnapshot {
+        desktop_id: target_window.desktop_id.clone(),
+        bounds: match target_window.bounds {
+            Some(rect) => SavedBounds::Rect(rect),
+            None => SavedBounds::Fullscreen,
+        },
+    };
+    mover(&target_window.id, target.desktop_id.as_deref(), target.rect)?;
+    undo.record(&target_window.id, prev);
+
+    let win_label = if !target_window.app_name.trim().is_empty() {
+        target_window.app_name.trim()
+    } else if !target_window.title.trim().is_empty() {
+        target_window.title.trim()
+    } else {
+        "Window"
+    };
+    let pos_label = slot_label
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{}×{} R{}C{}", cell.cols, cell.rows, cell.row + 1, cell.col + 1));
+    Ok(format!("Positioned {win_label} → {pos_label}"))
+}
+
+pub fn apply_grid_cell_to_window(
+    window_id: Option<&str>,
+    cell: GridCellSpec,
+    slot_label: Option<&str>,
+    target_desktop_id: Option<&str>,
+    gaps: WindowGaps,
+    undo: &mut WindowUndoHistory,
+) -> Result<String> {
+    let (windows, desktops) = list_windows_and_desktops()?;
+    apply_grid_cell_with(
+        &windows,
+        &desktops,
+        window_id,
+        cell,
+        slot_label,
+        target_desktop_id,
+        gaps,
+        undo,
+        move_window_rect,
+    )
+}
+
+pub fn restore_last_tiled_batch_with<F>(
+    live: Option<(&[WindowInfo], &[DesktopInfo])>,
+    undo: &mut WindowUndoHistory,
+    mut mover: F,
+) -> Result<String>
+where
+    F: FnMut(&str, Option<&str>, WindowRect) -> Result<()>,
+{
+    let batch = undo
+        .pop_batch()
+        .context("No tiled window batch to restore")?;
+    let total = batch.entries.len();
+    let mut restored = 0usize;
+    let mut first_error: Option<anyhow::Error> = None;
+
+    for (window_id, snapshot) in &batch.entries {
+        let SavedBounds::Rect(rect) = snapshot.bounds else {
+            if first_error.is_none() {
+                first_error = Some(anyhow::anyhow!(
+                    "Cannot restore non-rectangular fullscreen snapshot from fallback backend"
+                ));
+            }
+            continue;
+        };
+        let desktop_id = restore_desktop_id_for_snapshot(snapshot, window_id, live);
+        match mover(window_id, desktop_id, rect) {
+            Ok(()) => restored += 1,
+            Err(err) => {
+                if first_error.is_none() {
+                    first_error = Some(err);
+                }
+            }
+        }
+    }
+
+    if restored == 0 {
+        undo.record_batch(batch.label, batch.entries);
+        return Err(
+            first_error.unwrap_or_else(|| anyhow::anyhow!("Could not restore last tiled windows"))
+        );
+    }
+
+    let plural = if restored == 1 { "window" } else { "windows" };
+    if restored == total {
+        Ok(format!("Restored {restored} {plural} from {}", batch.label))
+    } else {
+        Ok(format!(
+            "Restored {restored}/{total} {plural} from {}",
+            batch.label
+        ))
+    }
+}
+
+pub fn restore_last_tiled_batch(undo: &mut WindowUndoHistory) -> Result<String> {
+    let live = list_windows_and_desktops().ok();
+    restore_last_tiled_batch_with(
+        live.as_ref().map(|(w, d)| (w.as_slice(), d.as_slice())),
+        undo,
+        move_window_rect,
+    )
 }
 
 pub fn capture_layout_live(name: &str) -> Result<WindowLayout> {
@@ -2586,5 +2928,167 @@ bad line
         assert!((step_volume_scalar(0.5, -0.1) - 0.4).abs() < 1e-6);
         assert!((step_volume_scalar(f32::NAN, 0.1) - 0.6).abs() < 1e-6);
         assert!((step_volume_scalar(0.5, f32::NAN) - 0.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn tile_app_windows_grid_cell_and_batch_undo_exclude_xcast_and_restore_cleanly() {
+        let desktops = vec![
+            DesktopInfo {
+                id: "0".into(),
+                screen_id: "screen-0".into(),
+                active: true,
+                desktop_type: "normal".into(),
+                frame: WindowRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1920.0,
+                    height: 1080.0,
+                },
+            },
+            DesktopInfo {
+                id: "1".into(),
+                screen_id: "screen-1".into(),
+                active: true,
+                desktop_type: "normal".into(),
+                frame: WindowRect {
+                    x: 1920.0,
+                    y: 0.0,
+                    width: 1920.0,
+                    height: 1080.0,
+                },
+            },
+        ];
+        let mk_win = |id: &str, app: &str, bundle: &str, active: bool, desk: &str, x: f64| WindowInfo {
+            id: id.into(),
+            active,
+            title: format!("{app} Window {id}"),
+            app_name: app.into(),
+            app_path: String::new(),
+            bundle_id: bundle.into(),
+            desktop_id: desk.into(),
+            fullscreen: false,
+            positionable: true,
+            resizable: true,
+            fullscreen_settable: false,
+            bounds: Some(WindowRect {
+                x,
+                y: 40.0,
+                width: 800.0,
+                height: 600.0,
+            }),
+        };
+        let windows = vec![
+            mk_win("0x1", "XCast", "dev.xcast.launcher", true, "0", 10.0),
+            mk_win("0x2", "xcast-launcher.exe", "xcast-launcher.exe", false, "0", 20.0),
+            mk_win("0x10", "Code", "code.code", true, "0", 50.0),
+            mk_win("0x11", "Code", "code.code", false, "0", 300.0),
+            mk_win("0x12", "Code", "code.code", false, "1", 2000.0),
+            mk_win("0x20", "Firefox", "firefox.firefox", false, "0", 100.0),
+        ];
+
+        assert!(is_xcast_window(&windows[0]));
+        assert!(is_xcast_window(&windows[1]));
+        assert!(!is_xcast_window(&windows[2]));
+
+        let mut undo = WindowUndoHistory::default();
+        let mut moves: Vec<(String, Option<String>, WindowRect)> = Vec::new();
+        let msg = tile_app_windows_with(
+            &windows,
+            &desktops,
+            &AppMatch::ActiveApp,
+            Some("0"),
+            TileScope::ActiveDisplay,
+            AppTileLayout::HalvesHorizontal,
+            WindowGaps::default(),
+            &mut undo,
+            |id, desk, rect| {
+                moves.push((id.to_owned(), desk.map(str::to_owned), rect));
+                Ok(())
+            },
+        )
+        .expect("tile active app on active display");
+        assert!(msg.contains("Tiled 2 Code windows"));
+        assert_eq!(moves.len(), 2);
+        assert_eq!(moves[0].0, "0x10");
+        assert_eq!(moves[0].1, None);
+        assert_eq!(moves[0].2, WindowRect { x: 0.0, y: 0.0, width: 960.0, height: 1080.0 });
+        assert_eq!(moves[1].0, "0x11");
+        assert_eq!(moves[1].2, WindowRect { x: 960.0, y: 0.0, width: 960.0, height: 1080.0 });
+        assert_eq!(undo.batch_count(), 1);
+        assert_eq!(undo.window_count(), 2);
+
+        // Batch restore rolls back both windows and clears the batch.
+        let mut restores: Vec<(String, Option<String>, WindowRect)> = Vec::new();
+        let restore_msg = restore_last_tiled_batch_with(
+            Some((&windows, &desktops)),
+            &mut undo,
+            |id, desk, rect| {
+                restores.push((id.to_owned(), desk.map(str::to_owned), rect));
+                Ok(())
+            },
+        )
+        .expect("restore last tiled batch");
+        assert!(restore_msg.contains("Restored 2 windows"));
+        assert_eq!(restores.len(), 2);
+        assert_eq!(restores[0].0, "0x10");
+        assert_eq!(restores[0].1, None); // already on desktop 0 -> no unnecessary desktop switch
+        assert_eq!(restores[0].2.x, 50.0);
+        assert_eq!(undo.batch_count(), 0);
+        assert_eq!(undo.window_count(), 0);
+
+        // Individual grid positioning targets a specific window (e.g. Firefox) on display 1 (eighths cell #3).
+        let mut pos_moves: Vec<(String, Option<String>, WindowRect)> = Vec::new();
+        let cell = GridCellSpec::new(4, 2, 2, 0).unwrap();
+        let pos_msg = apply_grid_cell_with(
+            &windows,
+            &desktops,
+            Some("0x20"),
+            cell,
+            Some("Top Row · Col 3/4 (Eighth #3)"),
+            Some("1"),
+            WindowGaps::default(),
+            &mut undo,
+            |id, desk, rect| {
+                pos_moves.push((id.to_owned(), desk.map(str::to_owned), rect));
+                Ok(())
+            },
+        )
+        .expect("position Firefox on display 1");
+        assert!(pos_msg.contains("Firefox"));
+        assert_eq!(pos_moves.len(), 1);
+        assert_eq!(pos_moves[0].0, "0x20");
+        assert_eq!(pos_moves[0].1.as_deref(), Some("1"));
+        assert_eq!(
+            pos_moves[0].2,
+            WindowRect {
+                x: 1920.0 + 960.0,
+                y: 0.0,
+                width: 480.0,
+                height: 540.0,
+            }
+        );
+        assert_eq!(undo.len_for("0x20"), 1);
+
+        // Failed batch restore must re-record the batch so undo state is not lost.
+        tile_app_windows_with(
+            &windows,
+            &desktops,
+            &AppMatch::AppName("Code".into()),
+            Some("0"),
+            TileScope::AllDisplays,
+            AppTileLayout::ThirdsHorizontal,
+            WindowGaps::default(),
+            &mut undo,
+            |_, _, _| Ok(()),
+        )
+        .expect("tile across all displays");
+        assert_eq!(undo.batch_count(), 1);
+        let failed = restore_last_tiled_batch_with(
+            Some((&windows, &desktops)),
+            &mut undo,
+            |_, _, _| bail!("simulated compositor error"),
+        );
+        assert!(failed.is_err());
+        assert_eq!(undo.batch_count(), 1, "failed restore must preserve undo batch");
     }
 }
