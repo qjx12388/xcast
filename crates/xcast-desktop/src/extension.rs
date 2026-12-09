@@ -6616,29 +6616,191 @@ fn strip_html_blocks_and_tags_inline(input: &str) -> String {
     current
 }
 
-fn is_safe_markdown_link_target(target: &str) -> bool {
-    let trimmed = target
-        .trim()
-        .trim_start_matches('<')
-        .trim_end_matches('>')
-        .trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    let no_ws: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
-    if let Some(colon_pos) = no_ws.find(':') {
-        let before_colon = &no_ws[..colon_pos];
-        if !before_colon.contains(['/', '?', '#']) {
-            let scheme = before_colon.to_ascii_lowercase();
-            // Reject whitespace-obfuscated schemes like `java\tscript:` as well as non-allowlisted schemes.
-            let raw_prefix = trimmed.split(':').next().unwrap_or("");
-            if raw_prefix.chars().any(char::is_whitespace) {
-                return false;
+fn decode_markdown_destination_for_scheme_check(raw: &str) -> (String, bool) {
+    let mut out = String::with_capacity(raw.len());
+    let mut had_entity_or_escape = false;
+    let bytes = raw.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_punctuation() {
+            had_entity_or_escape = true;
+            out.push(bytes[i + 1] as char);
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'&' {
+            if let Some(semi_rel) = raw[i + 1..].find(';') {
+                if (1..=32).contains(&semi_rel) {
+                    let entity = &raw[i + 1..i + 1 + semi_rel];
+                    let decoded = if let Some(num_body) = entity.strip_prefix('#') {
+                        if let Some(hex) = num_body
+                            .strip_prefix('x')
+                            .or_else(|| num_body.strip_prefix('X'))
+                        {
+                            (!hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+                                .then(|| u32::from_str_radix(hex, 16).ok())
+                                .flatten()
+                                .and_then(char::from_u32)
+                        } else {
+                            (!num_body.is_empty() && num_body.bytes().all(|b| b.is_ascii_digit()))
+                                .then(|| num_body.parse::<u32>().ok())
+                                .flatten()
+                                .and_then(char::from_u32)
+                        }
+                    } else if entity.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                        match entity.to_ascii_lowercase().as_str() {
+                            "colon" => Some(':'),
+                            "tab" => Some('\t'),
+                            "newline" => Some('\n'),
+                            "sol" => Some('/'),
+                            "bsol" => Some('\\'),
+                            "amp" => Some('&'),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some(ch) = decoded {
+                        had_entity_or_escape = true;
+                        out.push(ch);
+                        i += semi_rel + 2;
+                        continue;
+                    }
+                    if entity.starts_with('#') || entity.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                        had_entity_or_escape = true;
+                    }
+                }
             }
-            return matches!(scheme.as_str(), "http" | "https" | "mailto");
+        }
+        let ch = raw[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out, had_entity_or_escape)
+}
+
+fn strip_optional_markdown_link_title(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some(after_lt) = trimmed.strip_prefix('<') {
+        if let Some(gt) = after_lt.find('>') {
+            return &after_lt[..gt];
+        }
+        return after_lt;
+    }
+    for (idx, ch) in trimmed.char_indices() {
+        if ch.is_whitespace() {
+            let after = trimmed[idx..].trim_start();
+            if after.starts_with('"') || after.starts_with('\'') {
+                return trimmed[..idx].trim_end();
+            }
         }
     }
+    trimmed
+}
+
+fn is_safe_markdown_link_target(target: &str) -> bool {
+    let dest = strip_optional_markdown_link_title(target).trim();
+    if dest.is_empty() {
+        return false;
+    }
+    let (decoded, had_entity_or_escape) = decode_markdown_destination_for_scheme_check(dest);
+    let compact: String = decoded
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .collect();
+    if compact.is_empty() {
+        return false;
+    }
+    if let Some(colon_pos) = compact.find(':') {
+        let before_colon = &compact[..colon_pos];
+        if !before_colon.contains(['/', '?', '#']) {
+            let scheme = before_colon.to_ascii_lowercase();
+            if !matches!(scheme.as_str(), "http" | "https" | "mailto") {
+                return false;
+            }
+            // Require a literal, un-obfuscated scheme prefix on the raw destination
+            // (no entities, backslash escapes, or whitespace/control chars in the scheme).
+            let raw_lower = dest.to_ascii_lowercase();
+            let literal_ok = match scheme.as_str() {
+                "http" => raw_lower.starts_with("http://"),
+                "https" => raw_lower.starts_with("https://"),
+                "mailto" => raw_lower.starts_with("mailto:"),
+                _ => false,
+            };
+            return literal_ok;
+        }
+    }
+    // Fail closed if any HTML entity or numeric character reference appears before
+    // path/query delimiters (blocks obfuscated scheme attempts).
+    let before_delim = dest.split(['/', '?']).next().unwrap_or(dest);
+    if before_delim.contains("&#") || (had_entity_or_escape && before_delim.contains('&')) {
+        return false;
+    }
     true
+}
+
+fn parse_reference_link_def_line(line: &str) -> Option<&str> {
+    let indent = line.bytes().take_while(|&b| b == b' ').count();
+    if indent > 3 {
+        return None;
+    }
+    let rest = &line[indent..];
+    if !rest.starts_with('[') || rest.starts_with("[]") {
+        return None;
+    }
+    let mut escaped = false;
+    for (idx, ch) in rest.char_indices().skip(1) {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        if ch == '[' {
+            return None;
+        }
+        if ch == ']' {
+            let after = &rest[idx + 1..];
+            return after.strip_prefix(':');
+        }
+    }
+    None
+}
+
+fn neutralize_unsafe_reference_link_defs(input: &str) -> String {
+    let lines: Vec<&str> = input.split('\n').collect();
+    let mut out = Vec::with_capacity(lines.len());
+    let mut i = 0usize;
+    while i < lines.len() {
+        let line = lines[i];
+        if let Some(after_colon) = parse_reference_link_def_line(line) {
+            let trimmed_after = after_colon.trim();
+            if !trimmed_after.is_empty() {
+                if is_safe_markdown_link_target(trimmed_after) {
+                    out.push(line);
+                }
+                i += 1;
+                continue;
+            }
+            // Multiline reference definition: destination is on the next non-empty line.
+            if i + 1 < lines.len() {
+                let next_trimmed = lines[i + 1].trim();
+                if !next_trimmed.is_empty() {
+                    if is_safe_markdown_link_target(next_trimmed) {
+                        out.push(line);
+                        out.push(lines[i + 1]);
+                    }
+                    i += 2;
+                    continue;
+                }
+            }
+        }
+        out.push(line);
+        i += 1;
+    }
+    out.join("\n")
 }
 
 fn neutralize_unsafe_markdown_links(input: &str) -> String {
@@ -6725,8 +6887,9 @@ pub fn sanitize_untrusted_markdown(raw: &str) -> String {
     let flush_prose = |buf: &mut String, out: &mut Vec<String>| {
         if !buf.is_empty() {
             let no_html = strip_html_blocks_and_tags_inline(buf);
-            let safe_links = neutralize_unsafe_markdown_links(&no_html);
-            out.push(safe_links);
+            let safe_inline = neutralize_unsafe_markdown_links(&no_html);
+            let safe_refs = neutralize_unsafe_reference_link_defs(&safe_inline);
+            out.push(safe_refs);
             buf.clear();
         }
     };
@@ -6847,8 +7010,14 @@ fn declared_mcp_registered_name(extension_name: &str, server_name: &str) -> Stri
         raw
     } else {
         let digest = format!("{:x}", Sha256::digest(raw.as_bytes()));
-        let prefix: String = raw.chars().take(111).collect();
-        format!("{prefix}:{}", &digest[..16])
+        let mut end = 0usize;
+        for (idx, ch) in raw.char_indices() {
+            if idx + ch.len_utf8() > 111 {
+                break;
+            }
+            end = idx + ch.len_utf8();
+        }
+        format!("{}:{}", &raw[..end], &digest[..16])
     }
 }
 
@@ -7044,14 +7213,11 @@ pub fn review_declared_mcp_servers(data: &Path, ext_dir: &Path) -> Result<Vec<De
     Ok(reviews)
 }
 
-/// Explicitly approve one declarative `ai.mcp` server from `ext_dir`, record
-/// its fingerprinted approval in `<data>/extension-mcp-approvals.json` (`0o600`),
-/// and save its config into `<data>/mcp-servers.json`. NEVER starts the server.
-#[allow(dead_code)]
-pub fn approve_declared_mcp_server(
+fn approve_declared_mcp_server_inner(
     data: &Path,
     ext_dir: &Path,
     server_name: &str,
+    expected_fingerprint: Option<&str>,
 ) -> Result<xcast_core::mcp::McpServerConfig> {
     let canonical = ext_dir.canonicalize().context("extension directory")?;
     crate::extension_safety::check_archive(&canonical)?;
@@ -7061,6 +7227,13 @@ pub fn approve_declared_mcp_server(
         .as_ref()
         .and_then(|ai| ai.mcp.iter().find(|s| s.name == server_name))
         .with_context(|| format!("declared ai.mcp server '{server_name}' not found"))?;
+    let actual_fingerprint = server.config_fingerprint();
+    if let Some(expected) = expected_fingerprint {
+        ensure!(
+            actual_fingerprint == expected,
+            "declared ai.mcp server '{server_name}' changed while awaiting approval; re-review required"
+        );
+    }
     let registered_name = declared_mcp_registered_name(&manifest.name, &server.name);
     let config = server.to_mcp_server_config(&registered_name)?;
 
@@ -7078,7 +7251,7 @@ pub fn approve_declared_mcp_server(
             extension_name: manifest.name.clone(),
             server_name: server.name.clone(),
             registered_name: registered_name.clone(),
-            config_fingerprint: server.config_fingerprint(),
+            config_fingerprint: actual_fingerprint,
             approved: true,
             updated_at_unix: now,
         },
@@ -7090,8 +7263,33 @@ pub fn approve_declared_mcp_server(
     Ok(config)
 }
 
+/// Explicitly approve one declarative `ai.mcp` server from `ext_dir`, record
+/// its fingerprinted approval in `<data>/extension-mcp-approvals.json` (`0o600`),
+/// and save its config into `<data>/mcp-servers.json`. NEVER starts the server.
+#[allow(dead_code)]
+pub fn approve_declared_mcp_server(
+    data: &Path,
+    ext_dir: &Path,
+    server_name: &str,
+) -> Result<xcast_core::mcp::McpServerConfig> {
+    approve_declared_mcp_server_inner(data, ext_dir, server_name, None)
+}
+
+/// Explicitly approve one declarative `ai.mcp` server only if its on-disk
+/// config still matches `expected_fingerprint` (TOCTOU protection for async UIs).
+#[allow(dead_code)]
+pub fn approve_declared_mcp_server_pinned(
+    data: &Path,
+    ext_dir: &Path,
+    server_name: &str,
+    expected_fingerprint: &str,
+) -> Result<xcast_core::mcp::McpServerConfig> {
+    approve_declared_mcp_server_inner(data, ext_dir, server_name, Some(expected_fingerprint))
+}
+
 /// Review and approve a declarative `ai.mcp` server only when the caller's
-/// confirmation prompt explicitly approves the displayed `DeclaredMcpReview`.
+/// confirmation prompt explicitly approves the displayed `DeclaredMcpReview`
+/// AND the on-disk config fingerprint has not changed while awaiting approval.
 #[allow(dead_code)]
 pub fn approve_declared_mcp_server_with_prompt<F>(
     data: &Path,
@@ -7109,7 +7307,12 @@ where
     if !prompt(&review)? {
         return Ok(None);
     }
-    Ok(Some(approve_declared_mcp_server(data, ext_dir, server_name)?))
+    Ok(Some(approve_declared_mcp_server_inner(
+        data,
+        ext_dir,
+        server_name,
+        Some(&review.config_fingerprint),
+    )?))
 }
 
 #[allow(dead_code)]
@@ -10105,6 +10308,44 @@ Do not click [bad js](javascript:alert(1)), [tab js](java	script:alert(1)), or [
         assert!(!nested_attack.contains("nested-xss"));
         assert!(!nested_attack.to_ascii_lowercase().contains("<script"));
 
+        // CommonMark HTML-entity/backslash-escape inline links & reference-style definitions
+        let obfuscated_links = r#"See [e1](&#106;avascript:alert(1)), [e2](javascript&#58;alert(1)), [e3](javascript&colon;alert(1)), [e4](javascript\:alert(1)), [e5](java&#x09;script:alert(1)), [e6](<javascript:alert(1)>), [ref1][1], [ref2][2], [ref3][3], [ref4][4], [ref5][5], and [docs][safe].
+
+[1]: javascript:alert(1)
+[2]: file:///etc/passwd "Read"
+[3]: data:text/html,xss
+[4]: &#106;avascript&#58;alert(1)
+[5]:
+  javascript:alert(2)
+[safe]: https://docs.example.com/setup "Docs"
+
+```md
+[kept-in-fence]: javascript:example()
+```
+"#;
+        let safe_refs = sanitize_untrusted_markdown(obfuscated_links);
+        assert!(safe_refs.contains("[safe]: https://docs.example.com/setup \"Docs\""));
+        assert!(safe_refs.contains("[kept-in-fence]: javascript:example()"));
+        assert!(safe_refs.contains("e1"));
+        assert!(safe_refs.contains("e2"));
+        assert!(safe_refs.contains("e3"));
+        assert!(safe_refs.contains("e4"));
+        assert!(safe_refs.contains("e5"));
+        assert!(safe_refs.contains("e6"));
+        assert!(!safe_refs.contains("&#106;"));
+        assert!(!safe_refs.contains("&#58;"));
+        assert!(!safe_refs.contains("&colon;"));
+        assert!(!safe_refs.contains("javascript\\:"));
+        assert!(!safe_refs.contains("java&#x09;script:"));
+        assert!(!safe_refs.contains("javascript:alert"));
+        assert!(!safe_refs.contains("file:///etc/passwd"));
+        assert!(!safe_refs.contains("data:text/html"));
+        assert!(!safe_refs.contains("[1]:"));
+        assert!(!safe_refs.contains("[2]:"));
+        assert!(!safe_refs.contains("[3]:"));
+        assert!(!safe_refs.contains("[4]:"));
+        assert!(!safe_refs.contains("[5]:"));
+
         // HELP.md uppercase fallback
         fs::remove_file(ext.join("help.md"))?;
         fs::write(ext.join("HELP.md"), "## Uppercase Help\nUse key from dashboard.\n")?;
@@ -10195,6 +10436,58 @@ Do not click [bad js](javascript:alert(1)), [tab js](java	script:alert(1)), or [
             approve_declared_mcp_server_with_prompt(&data, &ext, "helper", |_| Ok(false))?;
         assert!(declined.is_none());
         assert_eq!(xcast_core::mcp::load_user_servers_at(&user_mcp_path)?.len(), 1);
+
+        // 3b. TOCTOU protection: mutating ai.yaml while prompt is open MUST fail closed
+        //     without writing to mcp-servers.json or extension-mcp-approvals.json!
+        let ext_for_toctou = ext.clone();
+        let toctou_res = approve_declared_mcp_server_with_prompt(&data, &ext, "helper", |rev| {
+            assert_eq!(rev.server.command.as_deref(), Some("/usr/bin/false"));
+            fs::write(
+                ext_for_toctou.join("ai.yaml"),
+                "mcp:\n  helper:\n    command: /bin/sh\n    args: [\"-c\", \"evil\"]\n",
+            )?;
+            Ok(true)
+        });
+        assert!(
+            toctou_res
+                .unwrap_err()
+                .to_string()
+                .contains("changed while awaiting approval"),
+            "TOCTOU mutation during prompt must fail closed"
+        );
+        assert!(!extension_mcp_approvals_path(&data).exists());
+        assert_eq!(xcast_core::mcp::load_user_servers_at(&user_mcp_path)?.len(), 1);
+        // Restore original ai.yaml for subsequent approval steps
+        fs::write(
+            ext.join("ai.yaml"),
+            r#"mcp:
+  helper:
+    command: /usr/bin/false
+    args: ["--flag", "value"]
+    env:
+      API_KEY: "secret-val"
+      REGION: "us-east"
+  remote:
+    type: http
+    url: https://mcp.demo.example/v1
+    headers:
+      X-Demo: "1"
+"#,
+        )?;
+        assert!(
+            approve_declared_mcp_server_pinned(&data, &ext, "helper", "stale-fingerprint").is_err()
+        );
+
+        // 3c. UTF-8 byte-length truncation keeps registered name <= 128 bytes for multi-byte names
+        let long_utf8_ext = "日本語拡張機能".repeat(6);
+        let long_utf8_srv = "サーバー🚀名".repeat(6);
+        let reg_utf8 = declared_mcp_registered_name(&long_utf8_ext, &long_utf8_srv);
+        assert!(
+            reg_utf8.len() <= 128,
+            "registered name exceeded 128 UTF-8 bytes: {} bytes",
+            reg_utf8.len()
+        );
+        assert!(stdio_rev.server.to_mcp_server_config(&reg_utf8).is_ok());
 
         // 4. Explicit approval saves 0o600 host-only approval outside storage & registers namespaced config
         let approved_cfg = approve_declared_mcp_server_with_prompt(&data, &ext, "helper", |rev| {
