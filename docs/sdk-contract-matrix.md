@@ -1,10 +1,18 @@
 # XCast / Raycast SDK contract matrix
 
-审计日期：2026-11-08。固定比较输入为 Raycast `@raycast/api` 2.11.1
-(`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
+审计日期：2026-12-09（历史原生实窗基线保留 2026-11-08 归档）。固定比较输入已升级至 Raycast `@raycast/api` 2.15.1
+（`/tmp/raycast-api-2.15.1.d.ts`：`190/190` `AI.Model`、`79/79` 顶层导出、`100/100` 嵌套组件成员）与 `@raycast/utils` 2.3.3（`27/27`）的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
 
-## Current authoritative status (2026-11-08)
+## Current authoritative status (2026-12-09 SDK 2.15.1 update; 2026-11-08 native GUI archive)
+
+- **2026-12-09 `@raycast/api@2.15.1` & Bridge/Host Alignment (`9f3411c..eb6e825`):**
+  - Updated `scripts/check-raycast-exports.mjs` and `scripts/check-raycast-members.mjs` default declaration baseline from `2.11.1` to `2.15.1` (`190/190` `AI.Model` keys in `extensions/bridge/ai-models.mjs`, `79/79` declared top-level exports, `100/100` nested members; `@raycast/utils@2.3.3` `27/27`).
+  - Fixed `extensions/bridge/worker.mjs` tool and `resourceProvider` `preferences` pass-through; added `{ macOS, Windows }` platform preference defaults (`sdk.mjs`), `"AI tool"` functionality, `{ items }` mention wrapper normalization (`tools.mjs`), command-less manifests, non-fatal `widgets` manifest tolerance (without executing widget runtime surfaces), `environment.ownerOrAuthorName` (`owner || author`), `Keyboard.Shortcut.Common` v2.0 platform pairs + `'windows'` modifier, safe non-traversal dotted entry names (`isSafeEntryName`), bounded zero-dep `ai.yaml`/`ai.yml`/`ai.json5` parsing (`ai-config-parser.mjs`), bundled `skills/<name>/SKILL.md` (`auto_inject: false`), sanitized `help.md`, TOCTOU-pinned approval-gated `ai.mcp` (never auto-started), and bounded `AI mention search` (`<= 50` items, `<= 1 MiB`, never auto-fetching URIs).
+  - Hardened untrusted extension boundaries: default-deny SSRF + per-hop DNS pinning + redirect auth/cookie header stripping in `extension_http.rs`; 6-digit browser pairing (`2m` TTL, 5-attempt lockout, `0o600` SHA-256 tokens), per-extension browser consent (`browser-extension-consent.json`), and dual-layer personal + Enterprise `Blocked Websites` enforcement across Chrome extension and `browser_bridge.rs`; pure-std `127.0.0.1` Local XCast MCP server (default OFF, SHA-256 tokens, `Host` check, `Origin` rejected, read-only default allowlist, fail-closed native host confirmation for opt-in mutations) and flat-primitive MCP `elicitation/create` UI with sensitive-field warnings.
+  - Retained explicit boundaries: local features stay 100% usable without an account; `manifest.widgets` runtime, unsandboxed `swift:`/`rust:` modules, and Raycast OAuth client spoofing remain intentionally unsupported; visual parity, non-UTF-8 native file operations, and production SaaS E2E retain their recorded pending scope below.
+
+### Archived native GUI baseline (2026-11-08)
 
 The latest [measured-alignment/USB evidence](evidence/2026-11-08-phase-b-metadata-usb/README.md)
 records Markdown heading/divider, DatePicker radius and ActionPanel row/keycap
@@ -68,16 +76,16 @@ retains its prior scoped acceptance; no Store/C/D or Actions work has begun.
 | 范围 | 已实现行为 | 验收与边界 |
 | --- | --- | --- |
 | Clipboard / Paste actions | 文本、数字、HTML、文件、concealed/transient、历史 offset；宿主向先前应用粘贴与恢复窗口 | 真实窗口粘贴已通过；需要 macOS Accessibility |
-| AI | ask 流式事件、abort、模型 provider、refreshModels、experimental_decide；本地或自有 SaaS 服务 | 本地流式窗口已通过；SaaS 隔离端到端验收单独记录 |
+| AI | ask 流式事件、abort、模型 provider、refreshModels、experimental_decide、`AI.Model` 2.15.1 (`190/190`)、`"AI tool"`、受限 `AI mention search` (`<=50` 项，不自动抓取 URI)；本地/BYOK/CLI 或自有 SaaS 服务 | 本地流式窗口与桥接/宿主单测已通过；SaaS 隔离端到端验收单独记录；实际模型由 provider 提供 |
 | OAuth / OAuthService | PKCE、state 单次消费、扩展包名绑定、Keychain、refresh、provider presets | 本地回调及刷新通过；使用 XCast 自有 client/redirect/relay，第三方生产 consent 和部署不由本地测试证明 |
 | Toast / HUD / Alert | 可更新原生浮层、操作按钮、确认与取消、记住选择、破坏性操作、图标 | 有桥接和原生窗口证据；多显示器布局/同时多通知不宣称与 Raycast 像素相同 |
 | Storage / Cache | extension-scoped storage、namespace、LRU、TTL、订阅、持久化与损坏缓存回退 | bridge/host 测试；不复用 Raycast 数据库格式 |
 | Window / Search / navigation | closeMainWindow、clearSearchBar、popToRoot、持久化默认窗口行为、React push/pop callbacks；受控 `searchText`、`selectedItemId`、用户输入协调及组件替换 selection 已进入实时协议 | 协议/桥接测试已覆盖；没有把每种组件替换和跨窗口原生视觉行为宣称为完整 GUI 验收 |
 | Files / Apps / Quick Look | PathLike 统一、open、trash、Finder、默认/前台应用、Quick Look 会话内切换/替换/清理、受控 FilePicker 读取授权 | FilePicker 和 Quick Look 已实窗通过；非 UTF-8 路径以 base64 无损传输，原生 URL 保留字节；[真实字节文件探测](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)仅 list/stat、SDK 剪贴板通过，原生读/写/改名/删除/Trash 未通过；私有 pasteboard flavor 不保证原生打开，系统权限由当前设备决定 |
-| BrowserExtension | browser/native messaging 内容及标签页读取 | 已有浏览器验收；需用户安装并连接浏览器扩展 |
+| BrowserExtension | 6 位一次性配对码（2 分钟过期、5 次锁定、`0o600` SHA-256 客户端令牌）、逐扩展浏览器访问授权 (`browser-extension-consent.json`)、个人与企业 `Blocked Websites` 双层拦截；browser/native messaging 内容及标签页读取 | 已有浏览器扩展/native-host 与宿主单测及浏览器验收；需用户安装并配对浏览器扩展；被屏蔽网站绝不暴露给扩展或 AI `@tab` |
 | WindowManagement | 当前窗口/bounds、opaque Space ID、枚举/归属、同 Space/跨 Space 移动、全屏 | [原生证据](evidence/2026-11-06-phase-b-native-polish/README.md)：活动/非活动目标、独立目标视觉和恢复、真实双显示器通过；[bounds 验证](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)要求请求字段稳定回读，失败验证恢复；横跨在独立 Space 开启时明确拒绝并恢复；[关闭时的指定矩形通过](evidence/2026-11-07-phase-b-shared-spaces/README.md)。AX 授权及目标校验保留；私有移动 ABI 仅在 macOS 27.2 验证，超时可晚到，桌面+尺寸并非原子操作 |
 | launchCommand / metadata / deeplink | host 路由、launch props、generation、metadata、命令和工具入口 | 不复用 Raycast 私有 Store 身份或 URL 所有权 |
-| preferences / environment / diagnostics | manifest defaults、命令覆盖、Keychain 密码、capability flags、诊断持久化及 Developer Tools | canAccess 是宿主能力标识，不能代替 macOS 授权结果；诊断/工具窗口已验收 |
+| preferences / environment / diagnostics | manifest defaults（含 `{ macOS, Windows }` 平台默认值）、命令与 tool/resourceProvider 偏好透传、Keychain 密码、`ownerOrAuthorName` (`owner \|\| author`)、`Keyboard.Shortcut.Common` v2.0 平台快捷键与 `'windows'` 修饰键、capability flags、诊断持久化及 Developer Tools | canAccess 是宿主能力标识，不能代替 macOS 授权结果；诊断/工具窗口已验收 |
 
 ## React 组件与 props
 
@@ -103,7 +111,7 @@ retains its prior scoped acceptance; no Store/C/D or Actions work has begun.
 | useCachedState / useLocalStorage | extension-scoped cache/storage、Date/Buffer/undefined 编码、损坏缓存回退、乐观更新/失败回滚 |
 | useForm | values/itemProps/validation/handleSubmit/reset/focus、imperative ref、同步状态引用；无参 reset 不直接替换 hook state，仅 truthy 显式 values 替换；缺失字段仍 reset ref，其 onChange 可更新 state；多字段 reset 串行执行；已有桥接和部分原生表单验收 |
 | usePromise / useCachedPromise / useFetch | lifecycle callbacks、abort、mutate、分页累计/动态 pageSize/onData、`usePromise` 默认 terminal page size=50（`Stream` 默认 20）、非分页 pagination undefined、缓存及 revalidate |
-| useAI / frecency / failure toast | streaming/abort、execute:false 时 revalidate 不发请求、decay/排序、错误描述/log copy/自定义 callback；AI.Model 包含 2.11.1 新增值，实际模型由 provider 提供 |
+| useAI / frecency / failure toast | streaming/abort、execute:false 时 revalidate 不发请求、decay/排序、错误描述/log copy/自定义 callback；AI.Model 包含 2.15.1 全量 190 项，实际模型由 provider 提供 |
 | process / AppleScript / PowerShell | host-mediated 运行、流/取消/超时；PowerShell 平台限定；process 原生窗口已验收 |
 | SQL / StreamJSON | 受限只读数据库、hook lifecycle、增量 JSON 解析/过滤/取消；已有独立及原生验收 |
 | OAuth helpers / icon / deeplink / cached functions | 公开参数行为通过专项测试；生产 provider/identity 保留上述外部边界 |
@@ -111,9 +119,10 @@ retains its prior scoped acceptance; no Store/C/D or Actions work has begun.
 
 ## Manifest、Tools、权限与 SaaS
 
-- Manifest 使用本地扩展的最小安装合同，发布元数据和平台/参数/偏好/后台调度另按官方字段审计；不要求测试 fixture 具有 Store 发布身份。
-- Tools 采用官方 name/title/description/icon/functionalities，resourceProvider 为顶层字符串入口；确认图片、mention、resource 输出按公开合同处理。Developer Tools 真实窗口已通过确认拒绝/批准、JSON 输入、工具与资源输出、Esc 返回。
-- 扩展进程是不可信进程，文件访问受 Node permission 与授权路径约束，网络、进程、原生对话框、Keychain 等通过宿主能力调用；不能把组件支持描述成任意宿主权限。
+- Manifest 支持本地扩展与无命令扩展（仅声明 `tools`、`resourceProvider` 或 `ai`）、安全非遍历含点名称 (`isSafeEntryName`)、非致命容忍 `widgets`（不执行 widget 运行时）、`ai.yaml`/`ai.yml`/`ai.json5`、内置 `skills/<name>/SKILL.md`（始终 `auto_inject: false`）、净化 `help.md` 与 TOCTOU 指纹审批门控 `ai.mcp`（绝不自动启动）；不要求测试 fixture 具有 Store 发布身份。
+- Tools 采用官方 name/title/description/icon/functionalities（含 `"AI tool"` 与 `"AI mention search"`）及 tool 级 `preferences` 透传，resourceProvider 为顶层字符串入口；确认图片、mention（支持数组及 `{ items }` 包装，`<=50` 项且不自动抓取 URI）、resource 输出按公开合同处理。Developer Tools 真实窗口已通过确认拒绝/批准、JSON 输入、工具与资源输出、Esc 返回。
+- 扩展进程是不可信进程（非完整 OS 沙箱），npm 依赖以 `--ignore-scripts` 安装，文件访问受 Node permission 与授权路径约束；扩展 HTTP 在 `extension_http.rs` 默认拒绝私有/回环/链路本地/元数据地址并逐跳固定 DNS 与剥离重定向 `Authorization`/`Cookie`/`Proxy-Authorization`；网络、进程、浏览器访问、原生对话框、Keychain 等均通过宿主能力门控调用；不能把组件支持描述成任意宿主权限。
+- 本地 XCast MCP 服务器默认关闭，仅监听 `127.0.0.1`、校验 `Host` 头与以 SHA-256 哈希存储的 256-bit 每客户端 Bearer 令牌并拒绝所有 `Origin` 头（零 CORS），默认只开放只读工具/资源；写入类工具默认关闭且每次必须经宿主原生确认（fail-closed）；永久禁止暴露 Keychain、API Key、OAuth、剪贴板、Shell 或任意文件系统。外部 MCP 服务器的 `elicitation/create` 仅支持扁平基础字段并附带不可信来源与敏感字段警告。
 - 自有 SaaS 注册/邮箱验证/登录/密码重置/旧会话撤销/团队接口已通过隔离真实 PostgreSQL/邮件 stub 端到端测试。
 - Stripe checkout 并发幂等、签名 webhook 去重/过期事件/异步未支付 entitlement 已通过隔离服务；生产支付尚未执行。
 - SaaS Account/Teams/Billing/AI 的协议、host action 路由和隔离服务测试及 focused native flow 已通过；all-surfaces run 使用隔离 test data/Keychain 与 loopback stub，生产 OAuth/Stripe/AI 与完整生产 E2E 仍未验收。本地功能无需账号。
