@@ -95,6 +95,85 @@ pub fn transform_clipboard_text(text: &str, kind: TextTransform) -> Result<Strin
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipboardItemKind {
+    #[default]
+    Text,
+    Html,
+    Link,
+    Image,
+    File,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardListItem {
+    pub id: String,
+    pub kind: ClipboardItemKind,
+    #[serde(default)]
+    pub title: Option<String>,
+    pub preview_text: String,
+    pub char_count: usize,
+    pub line_count: usize,
+    pub has_plain_text: bool,
+    pub has_html: bool,
+    pub has_image: bool,
+    pub is_link: bool,
+    #[serde(default)]
+    pub image_path: Option<String>,
+    #[serde(default)]
+    pub file_path: Option<String>,
+    #[serde(default)]
+    pub file_paths: Vec<String>,
+    #[serde(default)]
+    pub source_app: Option<String>,
+    #[serde(default)]
+    pub captured_at: i64,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub has_ocr: bool,
+    #[serde(default)]
+    pub ocr_text_preview: Option<String>,
+}
+
+impl ClipboardListItem {
+    pub fn is_image(&self) -> bool {
+        self.has_image
+    }
+
+    pub fn is_file(&self) -> bool {
+        self.file_path.is_some() || !self.file_paths.is_empty()
+    }
+
+    pub fn is_link(&self) -> bool {
+        self.is_link
+    }
+
+    pub fn is_text(&self) -> bool {
+        !self.is_file() && !self.is_image() && (self.has_plain_text || self.has_html)
+    }
+
+    pub fn can_copy_plain_text(&self) -> bool {
+        self.has_plain_text || self.is_file()
+    }
+
+    pub fn matches_filter(&self, filter: ClipboardFilter) -> bool {
+        match filter {
+            ClipboardFilter::All => true,
+            ClipboardFilter::Text => self.is_text(),
+            ClipboardFilter::Images => self.is_image(),
+            ClipboardFilter::Links => self.is_link(),
+            ClipboardFilter::Files => self.is_file(),
+            ClipboardFilter::Pinned => self.pinned,
+        }
+    }
+
+    pub fn display_title(&self) -> Option<&str> {
+        self.title.as_deref().map(str::trim).filter(|t| !t.is_empty())
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ClipboardItem {
     #[serde(default)]
@@ -119,6 +198,19 @@ pub struct ClipboardItem {
     pub image_path: Option<String>,
 }
 
+fn is_link_text(text: Option<&str>) -> bool {
+    let Some(trimmed) = text.map(str::trim) else {
+        return false;
+    };
+    if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    (lower.starts_with("https://") && trimmed.len() > 8)
+        || (lower.starts_with("http://") && trimmed.len() > 7)
+        || (lower.starts_with("mailto:") && trimmed[7..].contains('@'))
+}
+
 impl ClipboardItem {
     pub fn is_image(&self) -> bool {
         self.png_base64.as_deref().is_some_and(|s| !s.is_empty())
@@ -130,16 +222,7 @@ impl ClipboardItem {
     }
 
     pub fn is_link(&self) -> bool {
-        let Some(trimmed) = self.text.as_deref().map(str::trim) else {
-            return false;
-        };
-        if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
-            return false;
-        }
-        let lower = trimmed.to_ascii_lowercase();
-        (lower.starts_with("https://") && trimmed.len() > 8)
-            || (lower.starts_with("http://") && trimmed.len() > 7)
-            || (lower.starts_with("mailto:") && trimmed[7..].contains('@'))
+        is_link_text(self.text.as_deref())
     }
 
     pub fn is_text(&self) -> bool {
@@ -263,6 +346,32 @@ impl Store {
             "image_path",
             "ALTER TABLE clipboard_history ADD COLUMN image_path TEXT",
         )?;
+        self.ensure_clipboard_column(
+            "text_char_count",
+            "ALTER TABLE clipboard_history ADD COLUMN text_char_count INTEGER",
+        )?;
+        self.ensure_clipboard_column(
+            "text_line_count",
+            "ALTER TABLE clipboard_history ADD COLUMN text_line_count INTEGER",
+        )?;
+        self.db.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_clipboard_history_pinned_captured
+                ON clipboard_history(pinned, captured_at);
+             CREATE INDEX IF NOT EXISTS idx_clipboard_history_captured_at
+                ON clipboard_history(captured_at);
+             CREATE INDEX IF NOT EXISTS idx_clipboard_history_image_path
+                ON clipboard_history(image_path) WHERE image_path IS NOT NULL;
+             CREATE INDEX IF NOT EXISTS idx_clipboard_history_image_order
+                ON clipboard_history(pinned, captured_at) WHERE image_path IS NOT NULL;
+             UPDATE clipboard_history
+             SET text_char_count = CASE WHEN text IS NULL THEN 0 ELSE length(text) END,
+                 text_line_count = CASE
+                     WHEN text IS NULL OR text = '' THEN 0
+                     ELSE length(text) - length(replace(text, char(10), ''))
+                          + CASE WHEN substr(text, -1) = char(10) THEN 0 ELSE 1 END
+                 END
+             WHERE text_char_count IS NULL OR text_line_count IS NULL;",
+        )?;
         Ok(())
     }
 
@@ -338,12 +447,15 @@ impl Store {
             return Ok(false);
         }
         let hash = item.content_hash();
+        let (char_count, line_count) = text_counts(item.text.as_deref());
         tx.execute(
-            "INSERT INTO clipboard_history(id,captured_at,text,html,file_path,source_app,content_hash,payload,ocr_text,image_path)
-             VALUES(?1,?2,?3,?4,?5,?6,?1,?7,?8,?9)
+            "INSERT INTO clipboard_history(id,captured_at,text,html,file_path,source_app,content_hash,payload,ocr_text,image_path,text_char_count,text_line_count)
+             VALUES(?1,?2,?3,?4,?5,?6,?1,?7,?8,?9,?10,?11)
              ON CONFLICT(content_hash) DO UPDATE SET captured_at=excluded.captured_at,source_app=excluded.source_app,
                  image_path=COALESCE(excluded.image_path, clipboard_history.image_path),
                  ocr_text=COALESCE(excluded.ocr_text, clipboard_history.ocr_text),
+                 text_char_count=excluded.text_char_count,
+                 text_line_count=excluded.text_line_count,
                  rowid=(SELECT coalesce(max(rowid),0)+1 FROM clipboard_history)",
             params![
                 hash,
@@ -354,7 +466,9 @@ impl Store {
                 item.source_app,
                 serde_json::to_string(&(item.file_paths.clone(), &item.png_base64))?,
                 item.ocr_text,
-                item.image_path
+                item.image_path,
+                char_count,
+                line_count
             ],
         )?;
         self.prune_clipboard(now)?;
@@ -386,17 +500,41 @@ impl Store {
     }
 
     pub fn prune_clipboard(&self, now: i64) -> Result<()> {
-        let settings = self.clipboard_settings()?;
-        self.db.execute(
-            "DELETE FROM clipboard_history WHERE pinned=0 AND captured_at < ?1",
-            [now - i64::from(settings.max_age_days) * 86400],
-        )?;
-        self.db.execute(
-            "DELETE FROM clipboard_history WHERE pinned=0 AND id IN
-             (SELECT id FROM clipboard_history WHERE pinned=0 ORDER BY captured_at DESC,rowid DESC LIMIT -1 OFFSET ?1)",
-            [settings.max_count]
-        )?;
+        self.prune_clipboard_count(now)?;
         Ok(())
+    }
+
+    pub fn prune_clipboard_count(&self, now: i64) -> Result<usize> {
+        let settings = self.clipboard_settings()?;
+        let cutoff = now - i64::from(settings.max_age_days) * 86400;
+        let has_expired: bool = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM clipboard_history WHERE pinned=0 AND captured_at < ?1)",
+            [cutoff],
+            |r| r.get(0),
+        )?;
+        let expired = if has_expired {
+            self.db.execute(
+                "DELETE FROM clipboard_history WHERE pinned=0 AND captured_at < ?1",
+                [cutoff],
+            )?
+        } else {
+            0
+        };
+        let has_overflow: bool = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM clipboard_history WHERE pinned=0 LIMIT 1 OFFSET ?1)",
+            [settings.max_count],
+            |r| r.get(0),
+        )?;
+        let overflow = if has_overflow {
+            self.db.execute(
+                "DELETE FROM clipboard_history WHERE pinned=0 AND id IN
+                 (SELECT id FROM clipboard_history WHERE pinned=0 ORDER BY captured_at DESC,rowid DESC LIMIT -1 OFFSET ?1)",
+                [settings.max_count],
+            )?
+        } else {
+            0
+        };
+        Ok(expired + overflow)
     }
 
     pub fn clipboard_history(&self, query: &str, limit: usize) -> Result<Vec<ClipboardItem>> {
@@ -409,36 +547,99 @@ impl Store {
         filter: ClipboardFilter,
         limit: usize,
     ) -> Result<Vec<ClipboardItem>> {
-        self.prune_clipboard(current_time())?;
         let limit = limit.min(10_000);
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let sql_limit = if filter == ClipboardFilter::All {
-            limit as i64
+        let has_query = !query.trim().is_empty();
+        let sql = build_clipboard_select_sql(
+            "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title,ocr_text,image_path FROM clipboard_history",
+            filter,
+            has_query,
+        );
+        let mut stmt = self.db.prepare(&sql)?;
+        let rows = if has_query {
+            let query_lower = query.to_lowercase();
+            stmt.query_map(params![query_lower, limit as i64], clipboard_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?
         } else {
-            -1
+            stmt.query_map(params![limit as i64], clipboard_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?
         };
-        let like_pattern = escape_like_pattern(&query.to_lowercase());
-        let mut stmt = self.db.prepare(
-            "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title,ocr_text,image_path FROM clipboard_history
-             WHERE (
-                 instr(lower(coalesce(title,'') || ' ' || coalesce(text,'') || ' ' || coalesce(file_path,'') || ' ' || coalesce(source_app,'') || ' ' || coalesce(json_extract(payload,'$[0]'),'')),lower(?1))>0
-                 OR LOWER(COALESCE(ocr_text, '')) LIKE ?2 ESCAPE '\\'
-             )
-             ORDER BY pinned DESC,captured_at DESC,rowid DESC LIMIT ?3"
-        )?;
-        let mut out = Vec::new();
-        for row in stmt.query_map(params![query, like_pattern, sql_limit], clipboard_row)? {
-            let item = row?;
-            if item.matches_filter(filter) {
-                out.push(item);
-                if out.len() >= limit {
-                    break;
-                }
-            }
+        if filter == ClipboardFilter::Links {
+            Ok(rows
+                .into_iter()
+                .filter(|item| item.is_link())
+                .collect())
+        } else {
+            Ok(rows)
         }
-        Ok(out)
+    }
+
+    pub fn clipboard_history_summaries_filtered(
+        &self,
+        query: &str,
+        filter: ClipboardFilter,
+        limit: usize,
+    ) -> Result<Vec<ClipboardListItem>> {
+        let limit = limit.min(10_000);
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let has_query = !query.trim().is_empty();
+        let sql = build_clipboard_select_sql(CLIPBOARD_SUMMARY_SELECT_PREFIX, filter, has_query);
+        let mut stmt = self.db.prepare(&sql)?;
+        let rows = if has_query {
+            let query_lower = query.to_lowercase();
+            stmt.query_map(params![query_lower, limit as i64], clipboard_summary_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        } else {
+            stmt.query_map(params![limit as i64], clipboard_summary_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        if filter == ClipboardFilter::Links {
+            Ok(rows.into_iter().filter(|item| item.is_link()).collect())
+        } else {
+            Ok(rows)
+        }
+    }
+
+    pub fn clipboard_item_by_id(&self, id: &str) -> Result<Option<ClipboardItem>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title,ocr_text,image_path
+                 FROM clipboard_history WHERE id = ?1",
+                [id],
+                clipboard_row,
+            )
+            .optional()?)
+    }
+
+    pub fn clipboard_ocr_candidates(&self, limit: usize) -> Result<Vec<ClipboardItem>> {
+        let limit = limit.min(10_000);
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self.db.prepare(
+            "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title,ocr_text,image_path
+             FROM clipboard_history
+             WHERE image_path IS NOT NULL AND image_path != '' AND trim(coalesce(ocr_text, '')) = ''
+             ORDER BY pinned DESC, captured_at DESC, rowid DESC
+             LIMIT ?1",
+        )?;
+        let items = stmt
+            .query_map([limit as i64], clipboard_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(items)
+    }
+
+    pub fn clipboard_item_ids(&self) -> Result<Vec<String>> {
+        let mut stmt = self.db.prepare("SELECT id FROM clipboard_history")?;
+        let ids = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
     }
 
     pub fn update_clipboard_item(
@@ -497,14 +698,15 @@ impl Store {
         }
         item.title = next_title;
         let next_hash = item.content_hash();
+        let (char_count, line_count) = text_counts(item.text.as_deref());
         let tx = self.db.unchecked_transaction()?;
         tx.execute(
             "DELETE FROM clipboard_history WHERE content_hash = ?1 AND id != ?2",
             params![next_hash, item.id],
         )?;
         tx.execute(
-            "UPDATE clipboard_history SET text = ?2, html = ?3, title = ?4, content_hash = ?5 WHERE id = ?1",
-            params![item.id, item.text, item.html, item.title, next_hash],
+            "UPDATE clipboard_history SET text = ?2, html = ?3, title = ?4, content_hash = ?5, text_char_count = ?6, text_line_count = ?7 WHERE id = ?1",
+            params![item.id, item.text, item.html, item.title, next_hash, char_count, line_count],
         )?;
         tx.commit()?;
         Ok(Some(item))
@@ -557,36 +759,290 @@ impl Store {
     }
 }
 
-fn escape_like_pattern(query: &str) -> String {
-    let mut out = String::with_capacity(query.len() + 2);
-    out.push('%');
-    for ch in query.chars() {
-        match ch {
-            '\\' | '%' | '_' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            _ => out.push(ch),
-        }
+const CLIPBOARD_PREVIEW_MAX_CHARS: usize = 200;
+
+const SQL_IS_IMAGE_PREDICATE: &str = "(
+    (image_path IS NOT NULL AND image_path != '')
+    OR (
+        payload IS NOT NULL
+        AND payload != '[[],null]'
+        AND payload != '[[],\"\"]'
+        AND (
+            (substr(payload, 1, 5) = '[[],\"' AND substr(payload, 1, 6) != '[[],\"\"')
+            OR coalesce(json_extract(payload, '$[1]'), '') != ''
+        )
+    )
+)";
+
+const SQL_IS_FILE_PREDICATE: &str = "(
+    file_path IS NOT NULL
+    OR (
+        payload IS NOT NULL
+        AND substr(payload, 1, 4) != '[[],'
+        AND coalesce(json_array_length(payload, '$[0]'), 0) > 0
+    )
+)";
+
+const SQL_IS_TEXT_PREDICATE: &str = "(
+    file_path IS NULL
+    AND (image_path IS NULL OR image_path = '')
+    AND (
+        payload IS NULL
+        OR payload = '[[],null]'
+        OR payload = '[[],\"\"]'
+        OR (
+            substr(payload, 1, 5) != '[[],\"'
+            AND coalesce(json_array_length(payload, '$[0]'), 0) = 0
+            AND coalesce(json_extract(payload, '$[1]'), '') = ''
+        )
+    )
+    AND ((text IS NOT NULL AND text != '') OR (html IS NOT NULL AND html != ''))
+)";
+
+const SQL_IS_LINK_PREDICATE: &str = "(
+    text IS NOT NULL
+    AND (
+        lower(substr(text, 1, 8)) = 'https://'
+        OR lower(substr(text, 1, 7)) IN ('http://', 'mailto:')
+        OR (
+            instr(' ' || char(9, 10, 11, 12, 13), substr(text, 1, 1)) > 0
+            AND instr('hHmM', substr(ltrim(substr(text, 1, 128), ' ' || char(9, 10, 11, 12, 13)), 1, 1)) > 0
+            AND (
+                lower(substr(ltrim(text, ' ' || char(9, 10, 11, 12, 13)), 1, 8)) = 'https://'
+                OR lower(substr(ltrim(text, ' ' || char(9, 10, 11, 12, 13)), 1, 7)) IN ('http://', 'mailto:')
+            )
+        )
+    )
+    AND (
+        (lower(substr(ltrim(text, ' ' || char(9, 10, 11, 12, 13)), 1, 8)) = 'https://' AND length(trim(text, ' ' || char(9, 10, 11, 12, 13))) > 8)
+        OR (lower(substr(ltrim(text, ' ' || char(9, 10, 11, 12, 13)), 1, 7)) = 'http://' AND length(trim(text, ' ' || char(9, 10, 11, 12, 13))) > 7)
+        OR (lower(substr(ltrim(text, ' ' || char(9, 10, 11, 12, 13)), 1, 7)) = 'mailto:' AND instr(substr(trim(text, ' ' || char(9, 10, 11, 12, 13)), 8), '@') > 0)
+    )
+    AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), ' ') = 0
+    AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), char(9)) = 0
+    AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), char(10)) = 0
+    AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), char(11)) = 0
+    AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), char(12)) = 0
+    AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), char(13)) = 0
+)";
+
+const SQL_SEARCH_PREDICATE: &str = "(
+    (title IS NOT NULL AND instr(lower(title), ?1) > 0)
+    OR (text IS NOT NULL AND instr(lower(text), ?1) > 0)
+    OR (file_path IS NOT NULL AND instr(lower(file_path), ?1) > 0)
+    OR (source_app IS NOT NULL AND instr(lower(source_app), ?1) > 0)
+    OR (payload IS NOT NULL AND substr(payload, 1, 4) != '[[],' AND instr(lower(coalesce(json_extract(payload, '$[0]'), '')), ?1) > 0)
+    OR (ocr_text IS NOT NULL AND instr(lower(ocr_text), ?1) > 0)
+)";
+
+const CLIPBOARD_SUMMARY_SELECT_PREFIX: &str = "SELECT
+    id,
+    captured_at,
+    substr(text, 1, 200),
+    COALESCE(text_char_count, CASE WHEN text IS NULL THEN 0 ELSE length(text) END),
+    COALESCE(text_line_count, CASE
+        WHEN text IS NULL OR text = '' THEN 0
+        ELSE length(text) - length(replace(text, char(10), ''))
+             + CASE WHEN substr(text, -1) = char(10) THEN 0 ELSE 1 END
+    END),
+    CASE
+        WHEN text_char_count IS NOT NULL THEN CASE WHEN text_char_count > 0 THEN 1 ELSE 0 END
+        WHEN text IS NOT NULL AND text != '' THEN 1
+        ELSE 0
+    END,
+    CASE WHEN html IS NOT NULL AND html != '' THEN 1 ELSE 0 END,
+    file_path,
+    source_app,
+    pinned,
+    CASE
+        WHEN payload IS NOT NULL AND substr(payload, 1, 4) != '[[],' THEN json_extract(payload, '$[0]')
+        ELSE NULL
+    END,
+    CASE
+        WHEN image_path IS NOT NULL AND image_path != '' THEN 1
+        WHEN payload IS NULL THEN 0
+        ELSE CASE substr(payload, 1, 6)
+            WHEN '[[],nu' THEN 0
+            WHEN '[[],\"\"' THEN 0
+            ELSE CASE
+                WHEN substr(payload, 1, 5) = '[[],\"' THEN 1
+                WHEN coalesce(json_extract(payload, '$[1]'), '') != '' THEN 1
+                ELSE 0
+            END
+        END
+    END,
+    title,
+    CASE
+        WHEN ocr_text IS NOT NULL THEN substr(ltrim(ocr_text, ' ' || char(9, 10, 13)), 1, 200)
+        ELSE NULL
+    END,
+    image_path,
+    CASE
+        WHEN text_char_count IS NOT NULL AND text_char_count <= 200 THEN -1
+        WHEN text IS NULL OR text = '' THEN 0
+        WHEN instr('hHmM ' || char(9, 10, 11, 12, 13), substr(text, 1, 1)) = 0 THEN 0
+        WHEN instr('hHmM', substr(ltrim(substr(text, 1, 128), ' ' || char(9, 10, 11, 12, 13)), 1, 1)) = 0 THEN 0
+        WHEN length(ltrim(substr(text, 1, 128), ' ' || char(9, 10, 11, 12, 13))) >= 8
+             AND lower(substr(ltrim(substr(text, 1, 128), ' ' || char(9, 10, 11, 12, 13)), 1, 8)) != 'https://'
+             AND lower(substr(ltrim(substr(text, 1, 128), ' ' || char(9, 10, 11, 12, 13)), 1, 7)) NOT IN ('http://', 'mailto:') THEN 0
+        WHEN (
+            (lower(substr(ltrim(text, ' ' || char(9, 10, 11, 12, 13)), 1, 8)) = 'https://'
+                AND length(trim(text, ' ' || char(9, 10, 11, 12, 13))) > 8)
+            OR (lower(substr(ltrim(text, ' ' || char(9, 10, 11, 12, 13)), 1, 7)) = 'http://'
+                AND length(trim(text, ' ' || char(9, 10, 11, 12, 13))) > 7)
+            OR (lower(substr(ltrim(text, ' ' || char(9, 10, 11, 12, 13)), 1, 7)) = 'mailto:'
+                AND instr(substr(trim(text, ' ' || char(9, 10, 11, 12, 13)), 8), '@') > 0)
+        )
+        AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), ' ') = 0
+        AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), char(9)) = 0
+        AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), char(10)) = 0
+        AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), char(11)) = 0
+        AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), char(12)) = 0
+        AND instr(trim(text, ' ' || char(9, 10, 11, 12, 13)), char(13)) = 0
+        THEN 1
+        ELSE 0
+    END
+FROM clipboard_history";
+
+fn filter_sql_predicate(filter: ClipboardFilter) -> Option<&'static str> {
+    match filter {
+        ClipboardFilter::All => None,
+        ClipboardFilter::Pinned => Some("pinned = 1"),
+        ClipboardFilter::Images => Some(SQL_IS_IMAGE_PREDICATE),
+        ClipboardFilter::Files => Some(SQL_IS_FILE_PREDICATE),
+        ClipboardFilter::Text => Some(SQL_IS_TEXT_PREDICATE),
+        ClipboardFilter::Links => Some(SQL_IS_LINK_PREDICATE),
     }
-    out.push('%');
-    out
+}
+
+fn build_clipboard_select_sql(
+    select_prefix: &str,
+    filter: ClipboardFilter,
+    has_query: bool,
+) -> String {
+    let mut sql = String::with_capacity(select_prefix.len() + 512);
+    sql.push_str(select_prefix);
+    let filter_pred = filter_sql_predicate(filter);
+    match (filter_pred, has_query) {
+        (Some(fp), true) => {
+            sql.push_str(" WHERE ");
+            sql.push_str(fp);
+            sql.push_str(" AND ");
+            sql.push_str(SQL_SEARCH_PREDICATE);
+        }
+        (Some(fp), false) => {
+            sql.push_str(" WHERE ");
+            sql.push_str(fp);
+        }
+        (None, true) => {
+            sql.push_str(" WHERE ");
+            sql.push_str(SQL_SEARCH_PREDICATE);
+        }
+        (None, false) => {}
+    }
+    sql.push_str(" ORDER BY pinned DESC, captured_at DESC, rowid DESC LIMIT ");
+    sql.push_str(if has_query { "?2" } else { "?1" });
+    sql
+}
+
+fn text_counts(text: Option<&str>) -> (i64, i64) {
+    match text {
+        Some(t) if !t.is_empty() => (t.chars().count() as i64, t.lines().count() as i64),
+        _ => (0, 0),
+    }
+}
+
+fn sanitize_preview(raw: &str) -> String {
+    raw.chars()
+        .take(CLIPBOARD_PREVIEW_MAX_CHARS)
+        .map(|ch| if matches!(ch, '\n' | '\r') { ' ' } else { ch })
+        .collect()
+}
+
+fn clipboard_summary_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ClipboardListItem> {
+    let text_preview: Option<String> = r.get(2)?;
+    let char_count = r.get::<_, i64>(3)?.max(0) as usize;
+    let line_count = r.get::<_, i64>(4)?.max(0) as usize;
+    let has_plain_text: bool = r.get(5)?;
+    let has_html: bool = r.get(6)?;
+    let file_path: Option<String> = r.get(7)?;
+    let file_paths: Vec<String> = match r.get_ref(10)?.as_str_or_null()? {
+        None | Some("") | Some("[]") => Vec::new(),
+        Some(raw) => serde_json::from_str(raw).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(10, rusqlite::types::Type::Text, Box::new(e))
+        })?,
+    };
+    let has_image: bool = r.get(11)?;
+    let raw_ocr_preview: Option<String> = r.get(13)?;
+    let ocr_text_preview = raw_ocr_preview
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let has_ocr = ocr_text_preview.is_some();
+    let sql_is_link: i64 = r.get(15)?;
+    let is_link = if sql_is_link < 0 {
+        is_link_text(text_preview.as_deref())
+    } else {
+        sql_is_link != 0
+            && (char_count > CLIPBOARD_PREVIEW_MAX_CHARS || is_link_text(text_preview.as_deref()))
+    };
+    let is_file = file_path.is_some() || !file_paths.is_empty();
+    let kind = if has_image {
+        ClipboardItemKind::Image
+    } else if is_file {
+        ClipboardItemKind::File
+    } else if is_link {
+        ClipboardItemKind::Link
+    } else if has_html {
+        ClipboardItemKind::Html
+    } else {
+        ClipboardItemKind::Text
+    };
+    let preview_text = if let Some(text) = text_preview.as_deref().filter(|s| !s.is_empty()) {
+        sanitize_preview(text)
+    } else if let Some(path) = file_path.as_deref() {
+        sanitize_preview(path)
+    } else if let Some(first) = file_paths.first() {
+        sanitize_preview(first)
+    } else if has_image {
+        "Image (PNG)".to_owned()
+    } else if has_html {
+        "HTML content".to_owned()
+    } else {
+        String::new()
+    };
+    Ok(ClipboardListItem {
+        id: r.get(0)?,
+        kind,
+        title: r.get(12)?,
+        preview_text,
+        char_count,
+        line_count,
+        has_plain_text,
+        has_html,
+        has_image,
+        is_link,
+        image_path: r.get(14)?,
+        file_path,
+        file_paths,
+        source_app: r.get(8)?,
+        captured_at: r.get(1)?,
+        pinned: r.get(9)?,
+        has_ocr,
+        ocr_text_preview,
+    })
 }
 
 fn clipboard_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ClipboardItem> {
-    let payload: Option<String> = r.get(7)?;
-    let (file_paths, png_base64) = payload
-        .map(|value| {
-            serde_json::from_str(&value).map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    7,
-                    rusqlite::types::Type::Text,
-                    Box::new(e),
-                )
-            })
-        })
-        .transpose()?
-        .unwrap_or_default();
+    let (file_paths, png_base64) = match r.get_ref(7)?.as_str_or_null()? {
+        None | Some("") | Some("[[],null]") => (Vec::new(), None),
+        Some(value) => serde_json::from_str(value).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(
+                7,
+                rusqlite::types::Type::Text,
+                Box::new(e),
+            )
+        })?,
+    };
     Ok(ClipboardItem {
         id: r.get(0)?,
         captured_at: r.get(1)?,
@@ -975,6 +1431,253 @@ mod tests {
             serde_json::json!({"a": [true, 2], "b": 1})
         );
         assert!(transform_clipboard_text("not json", TextTransform::PrettyJson).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn summaries_by_id_ocr_candidates_ids_and_prune_count() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("clipboard-opt.sqlite");
+        let store = Store::open(&path)?;
+        let observer = Store::open(&path)?;
+        store.set_clipboard_settings(&ClipboardSettings {
+            enabled: true,
+            max_age_days: 7,
+            max_count: 20,
+            ..Default::default()
+        })?;
+
+        let now = current_time();
+        let long_text = format!("first line\n{}\nthird line", "x".repeat(250));
+        let mut plain = item(&long_text);
+        plain.source_app = Some("com.apple.Notes".into());
+
+        let mut rich = item("hello rich");
+        rich.html = Some("<p>hello rich</p>".into());
+
+        let html_only = ClipboardItem {
+            html: Some("<div>only html</div>".into()),
+            ..Default::default()
+        };
+        let padded_link = item("  https://example.com/path?q=1  \n");
+        let bad_link_bare = item("https://");
+        let bad_link_space = item("https://example.com extra");
+        let mail_link = item("MAILTO:ops@example.com");
+        let bad_mail = item("mailto:missing-at");
+
+        let inline_img = ClipboardItem {
+            png_base64: Some("iVBORw0KGgo=".into()),
+            ..Default::default()
+        };
+        let disk_img_pending = ClipboardItem {
+            image_path: Some("/tmp/xcast/clipboard-images/pending.png".into()),
+            ..Default::default()
+        };
+        let disk_img_done = ClipboardItem {
+            image_path: Some("/tmp/xcast/clipboard-images/done.png".into()),
+            ocr_text: Some("  Invoice Total 42  ".into()),
+            ..Default::default()
+        };
+        let single_file = ClipboardItem {
+            file_path: Some("/tmp/report.pdf".into()),
+            ..Default::default()
+        };
+        let multi_file = ClipboardItem {
+            file_paths: vec!["/tmp/a.txt".into(), "/tmp/b.txt".into()],
+            ..Default::default()
+        };
+
+        let entries = [
+            &plain,
+            &rich,
+            &html_only,
+            &padded_link,
+            &bad_link_bare,
+            &bad_link_space,
+            &mail_link,
+            &bad_mail,
+            &inline_img,
+            &disk_img_pending,
+            &disk_img_done,
+            &single_file,
+            &multi_file,
+        ];
+        for (idx, entry) in entries.iter().enumerate() {
+            assert!(store.capture_clipboard(entry, now + idx as i64)?);
+        }
+        store.pin_clipboard(&padded_link.content_hash(), true)?;
+        store.update_clipboard_item(&plain.content_hash(), Some("Long Snippet"), None)?;
+
+        // SQL filter parity between full items and lightweight summaries across all filters.
+        for filter in ClipboardFilter::ALL {
+            let full = store.clipboard_history_filtered("", filter, 50)?;
+            let summaries = store.clipboard_history_summaries_filtered("", filter, 50)?;
+            let full_ids: Vec<&str> = full.iter().map(|i| i.id.as_str()).collect();
+            let sum_ids: Vec<&str> = summaries.iter().map(|i| i.id.as_str()).collect();
+            assert_eq!(full_ids, sum_ids, "filter {filter:?}");
+            assert!(full.iter().all(|i| i.matches_filter(filter)), "filter {filter:?}");
+            assert!(summaries.iter().all(|i| i.matches_filter(filter)), "filter {filter:?}");
+        }
+
+        // Whitespace-only query skips text filtering and respects SQL LIMIT.
+        let ws_limited = store.clipboard_history_summaries_filtered("   \t ", ClipboardFilter::All, 3)?;
+        assert_eq!(ws_limited.len(), 3);
+        assert_eq!(ws_limited[0].id, padded_link.content_hash());
+
+        // Check summary fields: truncation, newline sanitization, counts, kinds, OCR, files.
+        let all_summaries = store.clipboard_history_summaries_filtered("", ClipboardFilter::All, 50)?;
+        let plain_sum = all_summaries.iter().find(|s| s.id == plain.content_hash()).unwrap();
+        assert_eq!(plain_sum.kind, ClipboardItemKind::Text);
+        assert_eq!(plain_sum.display_title(), Some("Long Snippet"));
+        assert_eq!(plain_sum.char_count, long_text.chars().count());
+        assert_eq!(plain_sum.line_count, 3);
+        assert_eq!(plain_sum.preview_text.chars().count(), CLIPBOARD_PREVIEW_MAX_CHARS);
+        assert!(!plain_sum.preview_text.contains('\n'));
+        assert!(plain_sum.has_plain_text && !plain_sum.has_html && !plain_sum.has_image);
+
+        let rich_sum = all_summaries.iter().find(|s| s.id == rich.content_hash()).unwrap();
+        assert_eq!(rich_sum.kind, ClipboardItemKind::Html);
+        assert!(rich_sum.has_plain_text && rich_sum.has_html);
+
+        let link_sum = all_summaries.iter().find(|s| s.id == padded_link.content_hash()).unwrap();
+        assert_eq!(link_sum.kind, ClipboardItemKind::Link);
+        assert!(link_sum.is_link() && link_sum.pinned);
+
+        let ocr_sum = all_summaries.iter().find(|s| s.id == disk_img_done.content_hash()).unwrap();
+        assert_eq!(ocr_sum.kind, ClipboardItemKind::Image);
+        assert!(ocr_sum.has_ocr);
+        assert_eq!(ocr_sum.ocr_text_preview.as_deref(), Some("Invoice Total 42"));
+
+        let multi_sum = all_summaries.iter().find(|s| s.id == multi_file.content_hash()).unwrap();
+        assert_eq!(multi_sum.kind, ClipboardItemKind::File);
+        assert_eq!(multi_sum.file_paths, vec!["/tmp/a.txt", "/tmp/b.txt"]);
+        assert!(multi_sum.can_copy_plain_text());
+
+        // clipboard_item_by_id loads full blobs on demand.
+        let loaded_rich = store.clipboard_item_by_id(&rich.content_hash())?.unwrap();
+        assert_eq!(loaded_rich.html.as_deref(), Some("<p>hello rich</p>"));
+        let loaded_img = store.clipboard_item_by_id(&inline_img.content_hash())?.unwrap();
+        assert_eq!(loaded_img.png_base64.as_deref(), Some("iVBORw0KGgo="));
+        assert!(store.clipboard_item_by_id("nonexistent")?.is_none());
+
+        // clipboard_ocr_candidates only returns disk images missing OCR text.
+        let candidates = store.clipboard_ocr_candidates(10)?;
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].id, disk_img_pending.content_hash());
+        store.set_clipboard_ocr_text(&disk_img_pending.content_hash(), "café receipt")?;
+        assert!(store.clipboard_ocr_candidates(10)?.is_empty());
+        assert_eq!(
+            store
+                .clipboard_history_filtered("CAFÉ", ClipboardFilter::All, 10)?
+                .len(),
+            1
+        );
+        assert_eq!(
+            store
+                .clipboard_history_summaries_filtered("CAFÉ", ClipboardFilter::Images, 10)?
+                .len(),
+            1
+        );
+
+        // clipboard_item_ids matches all stored rows.
+        let ids: HashSet<String> = store.clipboard_item_ids()?.into_iter().collect();
+        assert_eq!(ids.len(), entries.len());
+        assert!(ids.contains(&plain.content_hash()));
+
+        // Read paths must not perform SQLite writes (observer data_version stays stable).
+        let dv_before = observer.data_version()?;
+        let _ = store.clipboard_history_filtered("", ClipboardFilter::All, 50)?;
+        let _ = store.clipboard_history_summaries_filtered("hello", ClipboardFilter::Text, 50)?;
+        assert_eq!(store.prune_clipboard_count(now + 100)?, 0);
+        assert_eq!(observer.data_version()?, dv_before);
+
+        // Prune expires unpinned items and returns exact deleted count while keeping pinned.
+        let deleted = store.prune_clipboard_count(now + 8 * 86400)?;
+        assert_eq!(deleted, entries.len() - 1);
+        assert_eq!(store.clipboard_item_ids()?.len(), 1);
+        assert_ne!(observer.data_version()?, dv_before);
+        Ok(())
+    }
+
+    #[test]
+    fn summary_sql_projections_match_full_items_on_long_urls_whitespace_and_payloads() -> Result<()>
+    {
+        let store = Store::open(Path::new(":memory:"))?;
+        store.set_clipboard_settings(&ClipboardSettings {
+            enabled: true,
+            max_count: 100,
+            ..Default::default()
+        })?;
+        let now = current_time();
+        let long_https = item(&format!("https://example.com/{}", "a".repeat(250)));
+        let long_padded_https = item(&format!(
+            "  \n\thttps://example.com/{}  \n",
+            "b".repeat(250)
+        ));
+        let deeply_padded_https = item(&format!(
+            "{}https://example.com/{}",
+            " ".repeat(140),
+            "c".repeat(80)
+        ));
+        let long_https_with_space = item(&format!("https://example.com/{} extra", "d".repeat(220)));
+        let long_mailto = item(&format!("MAILTO:{}@example.com", "e".repeat(220)));
+        let long_bad_mailto = item(&format!("mailto:{}", "f".repeat(220)));
+        let long_indented_json = item(&format!(
+            "  {{\n    \"payload\": \"{}\"\n  }}",
+            "g".repeat(250)
+        ));
+        let long_hello = item(&format!("hello {}", "h".repeat(250)));
+        let long_module = item(&format!("  module {}", "m".repeat(250)));
+        let empty_png = ClipboardItem {
+            text: Some("empty png payload".into()),
+            png_base64: Some(String::new()),
+            ..Default::default()
+        };
+        let multi_file_with_img = ClipboardItem {
+            file_paths: vec!["/tmp/one.png".into(), "/tmp/two.png".into()],
+            png_base64: Some("iVBORw0KGgo=".into()),
+            ..Default::default()
+        };
+        let all = [
+            &long_https,
+            &long_padded_https,
+            &deeply_padded_https,
+            &long_https_with_space,
+            &long_mailto,
+            &long_bad_mailto,
+            &long_indented_json,
+            &long_hello,
+            &long_module,
+            &empty_png,
+            &multi_file_with_img,
+        ];
+        for (idx, entry) in all.iter().enumerate() {
+            assert!(store.capture_clipboard(entry, now + idx as i64)?);
+        }
+        // Also clear text_char_count on one row to exercise the legacy NULL fallback path.
+        store.db.execute(
+            "UPDATE clipboard_history SET text_char_count = NULL, text_line_count = NULL WHERE id = ?1",
+            [long_https.content_hash()],
+        )?;
+
+        for filter in ClipboardFilter::ALL {
+            let full = store.clipboard_history_filtered("", filter, 100)?;
+            let summaries = store.clipboard_history_summaries_filtered("", filter, 100)?;
+            assert_eq!(full.len(), summaries.len(), "filter {filter:?}");
+            for (f, s) in full.iter().zip(summaries.iter()) {
+                assert_eq!(f.id, s.id, "id mismatch for filter {filter:?}");
+                assert_eq!(f.is_link(), s.is_link(), "is_link mismatch for {}", f.id);
+                assert_eq!(f.is_image(), s.is_image(), "is_image mismatch for {}", f.id);
+                assert_eq!(f.is_file(), s.is_file(), "is_file mismatch for {}", f.id);
+                assert_eq!(f.is_text(), s.is_text(), "is_text mismatch for {}", f.id);
+                assert_eq!(
+                    f.text.as_deref().is_some_and(|t| !t.is_empty()),
+                    s.has_plain_text,
+                    "has_plain_text mismatch for {}",
+                    f.id
+                );
+            }
+        }
         Ok(())
     }
     use std::path::Path;

@@ -49,7 +49,8 @@ mod conversion;
 pub use conversion::{convert_units, format_conversion};
 mod clipboard;
 pub use clipboard::{
-    transform_clipboard_text, ClipboardFilter, ClipboardItem, ClipboardSettings, TextTransform,
+    transform_clipboard_text, ClipboardFilter, ClipboardItem, ClipboardItemKind, ClipboardListItem,
+    ClipboardSettings, TextTransform,
 };
 mod text_expansion;
 pub use text_expansion::{SnippetExpansion, TextExpansionSettings};
@@ -178,6 +179,23 @@ pub struct PendingChange {
     pub local_version: i64,
 }
 
+const STORE_SCHEMA_VERSION: i32 = 1;
+
+#[cfg(unix)]
+fn ensure_private_permissions(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    match std::fs::metadata(path) {
+        Ok(meta) => {
+            if (meta.permissions().mode() & 0o777) != 0o600 {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+            }
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -186,14 +204,69 @@ impl Store {
         let db = Connection::open(path).with_context(|| format!("open {}", path.display()))?;
         db.busy_timeout(std::time::Duration::from_secs(3))?;
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
+        if path != Path::new(":memory:") {
             // The clipboard table can contain private, local-only content.
-            if path != Path::new(":memory:") {
-                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+            ensure_private_permissions(path)?;
+        }
+        let current_version: i32 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        let needs_migration = if current_version < STORE_SCHEMA_VERSION {
+            true
+        } else {
+            let core_tables: i64 = db.query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('entries','clipboard_history','content_migrations','content_tags','deferred_snippet_keywords')",
+                [],
+                |row| row.get(0),
+            )?;
+            core_tables < 5
+        };
+        let store = Self {
+            db,
+            search_index: Default::default(),
+        };
+        if needs_migration {
+            store.migrate_schema()?;
+        }
+        #[cfg(unix)]
+        if path != Path::new(":memory:") {
+            for suffix in ["-wal", "-shm"] {
+                let mut sidecar = path.as_os_str().to_owned();
+                sidecar.push(suffix);
+                ensure_private_permissions(Path::new(&sidecar))?;
             }
         }
-        db.execute_batch(
+        Ok(store)
+    }
+
+    pub fn data_version(&self) -> Result<i64> {
+        Ok(self
+            .db
+            .query_row("PRAGMA data_version", [], |row| row.get(0))?)
+    }
+
+    fn ensure_table_column(&self, table: &str, column: &str, alter_sql: &str) -> Result<()> {
+        let pragma_sql = format!("PRAGMA table_info({table})");
+        let has_column = self
+            .db
+            .prepare(&pragma_sql)?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .any(|name| name.as_deref() == Ok(column));
+        if !has_column {
+            if let Err(error) = self.db.execute(alter_sql, []) {
+                let migrated = self
+                    .db
+                    .prepare(&pragma_sql)?
+                    .query_map([], |row| row.get::<_, String>(1))?
+                    .any(|name| name.as_deref() == Ok(column));
+                if !migrated {
+                    return Err(error.into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn migrate_schema(&self) -> Result<()> {
+        self.db.execute_batch(
             "PRAGMA journal_mode=WAL;
              CREATE TABLE IF NOT EXISTS entries (
                id TEXT PRIMARY KEY,
@@ -254,54 +327,32 @@ impl Store {
                PRIMARY KEY (bundle_id, menu_path)
              );",
         )?;
-        let has_version = db
-            .prepare("PRAGMA table_info(sync_items)")?
-            .query_map([], |row| row.get::<_, String>(1))?
-            .any(|column| column.as_deref() == Ok("local_version"));
-        if !has_version {
-            db.execute(
-                "ALTER TABLE sync_items ADD COLUMN local_version INTEGER NOT NULL DEFAULT 1",
-                [],
-            )?;
-        }
-        let has_disabled = db
-            .prepare("PRAGMA table_info(launcher_preferences)")?
-            .query_map([], |row| row.get::<_, String>(1))?
-            .any(|column| column.as_deref() == Ok("disabled"));
-        if !has_disabled {
-            db.execute(
-                "ALTER TABLE launcher_preferences ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
-                [],
-            )?;
-        }
-        db.execute(
+        self.ensure_table_column(
+            "sync_items",
+            "local_version",
+            "ALTER TABLE sync_items ADD COLUMN local_version INTEGER NOT NULL DEFAULT 1",
+        )?;
+        self.ensure_table_column(
+            "launcher_preferences",
+            "disabled",
+            "ALTER TABLE launcher_preferences ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
+        )?;
+        self.db.execute(
             "INSERT OR IGNORE INTO sync_items (id, kind, pending, deleted)
             SELECT id, kind, 1, 0 FROM entries WHERE kind IN ('quicklink', 'snippet', 'note')",
             [],
         )?;
-        let store = Self { db, search_index: Default::default() };
-        store.init_clipboard()?;
-        store.init_calculator_history()?;
-        store.init_launcher_sync()?;
-        store.init_text_expansion()?;
-        store.init_content()?;
-        store.init_notes()?;
-        store.init_emoji_preferences()?;
-        store.init_sharing()?;
-        #[cfg(unix)]
-        if path != Path::new(":memory:") {
-            use std::os::unix::fs::PermissionsExt;
-            for suffix in ["-wal", "-shm"] {
-                let mut sidecar = path.as_os_str().to_owned();
-                sidecar.push(suffix);
-                match std::fs::set_permissions(&sidecar, std::fs::Permissions::from_mode(0o600)) {
-                    Ok(()) => {}
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(error.into()),
-                }
-            }
-        }
-        Ok(store)
+        self.init_clipboard()?;
+        self.init_calculator_history()?;
+        self.init_launcher_sync()?;
+        self.init_text_expansion()?;
+        self.init_content()?;
+        self.init_notes()?;
+        self.init_emoji_preferences()?;
+        self.init_sharing()?;
+        self.db
+            .pragma_update(None, "user_version", STORE_SCHEMA_VERSION)?;
+        Ok(())
     }
 
     pub fn upsert(&self, entry: &Entry) -> Result<()> {
@@ -585,7 +636,32 @@ impl Store {
     }
 
     pub fn get(&self, id: &str) -> Result<Option<Entry>> {
-        Ok(self.list()?.into_iter().find(|entry| entry.id == id))
+        let row: Option<(String, String, String, String, String)> = self
+            .db
+            .query_row(
+                "SELECT id, kind, title, subtitle, target FROM entries WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .optional()?;
+        row.map(|(id, kind, title, subtitle, target)| {
+            Ok(Entry {
+                id,
+                kind: EntryKind::parse(&kind)?,
+                title,
+                subtitle,
+                target,
+            })
+        })
+        .transpose()
     }
 
     pub fn revision(&self, id: &str) -> Result<Option<i64>> {
@@ -2034,5 +2110,53 @@ mod tests {
             let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600);
         }
+    }
+
+    #[test]
+    fn store_open_user_version_fast_path_avoids_writes_and_data_version_tracks_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fast-open.sqlite");
+
+        // Legacy DB with user_version = 0 migrates cleanly on first open.
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch(
+                "CREATE TABLE entries (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', target TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch()));",
+            )
+            .unwrap();
+        }
+
+        let store1 = Store::open(&path).unwrap();
+        let version: i32 = store1
+            .db
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, STORE_SCHEMA_VERSION);
+        let index_count: i64 = store1
+            .db
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type='index' AND tbl_name='clipboard_history' AND name LIKE 'idx_clipboard_history_%'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(index_count >= 3);
+
+        // Subsequent Store::open() must take the read-only fast path (0 write transactions).
+        let dv_before = store1.data_version().unwrap();
+        let store2 = Store::open(&path).unwrap();
+        assert_eq!(store1.data_version().unwrap(), dv_before);
+
+        // External writes on another connection advance PRAGMA data_version.
+        let entry = Entry {
+            id: "note:dv-test".into(),
+            kind: EntryKind::Note,
+            title: "Data Version".into(),
+            subtitle: "Check".into(),
+            target: "Body".into(),
+        };
+        store2.upsert(&entry).unwrap();
+        assert_ne!(store1.data_version().unwrap(), dv_before);
+        assert_eq!(store1.get(&entry.id).unwrap(), Some(entry));
     }
 }
