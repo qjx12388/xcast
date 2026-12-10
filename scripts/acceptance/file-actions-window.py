@@ -44,6 +44,7 @@ def frontmost_pid():
  return r.stdout.strip() if r.returncode==0 else ''
 def foreground():
  subprocess.run([str(window_helper),'activate',str(gui.pid)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ wait(lambda:bool(window(gui.pid)),'launcher window',seconds=5)
  subprocess.run(['osascript','-e',f'tell application "System Events"\nset p to first application process whose unix id is {gui.pid}\nset frontmost of p to true\nperform action "AXRaise" of window 1 of p\nend tell'],check=True,stdout=subprocess.DEVNULL)
  wait(lambda:frontmost_pid()==str(gui.pid),'foreground launcher',seconds=5)
 def key(code,mod=''):
@@ -114,14 +115,16 @@ try:
  assert not fixture_windows(), 'a matching fixture window already exists'
  enter_files();select(a);panel();choose('Open File')
  wait(lambda:bool(fixture_windows()),'default handler fixture window');open_verified=True
+ wait(lambda:not window(gui.pid),'launcher hidden after Open File')
  # Reveal is observed through Finder's selected POSIX path.
- select(a);panel();choose('Show in Finder')
+ foreground();enter_files();select(a);panel();choose('Show in Finder')
  def finder_selected():
   result=subprocess.run(['osascript','-e','tell application "Finder" to get POSIX path of (item 1 of (get selection) as alias)'],capture_output=True,text=True)
   return result.returncode==0 and pathlib.Path(result.stdout.strip()).resolve()==a
  wait(finder_selected,'Finder selection')
+ wait(lambda:not window(gui.pid),'launcher hidden after Show in Finder')
  # Delete after the result has been selected and panel opened, so dispatch sees a stale path.
- select(b);panel();b.unlink();choose('Quick Look')
+ foreground();enter_files();select(b);panel();b.unlink();choose('Quick Look')
  wait(lambda:any('not exist' in str(r).lower() or 'unavailable' in str(r).lower() or 'no such file' in str(r).lower() or 'existing files only' in str(r).lower() for r in tree()),'stale path error')
  key(53);wait(lambda:(find('heading') or {}).get('label')=='Search','stale error mode exit')
  # An unrelated Quick Look process must survive host death and cleanup.

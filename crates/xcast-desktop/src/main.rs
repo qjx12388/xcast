@@ -1084,18 +1084,49 @@ fn validate_quicklink_open_arguments(target: &str, application: Option<&str>) ->
     Ok(())
 }
 
-fn open_quicklink(store: &Store, entry: &Entry) -> Result<()> {
+fn should_reset_and_hide_on_external_launch(kind: EntryKind, id: &str) -> bool {
+    matches!(
+        kind,
+        EntryKind::Application | EntryKind::File | EntryKind::Quicklink
+    ) || id.starts_with("xcast:fallback:")
+}
+
+fn validate_open_path_target(target: &str) -> Result<()> {
+    if target.is_empty() || target.starts_with('-') || target.contains('\0') {
+        bail!("Invalid open target path");
+    }
+    if !Path::new(target).exists() {
+        bail!("Target does not exist: {target}");
+    }
+    Ok(())
+}
+
+fn validate_fallback_url(target: &str) -> Result<&str> {
+    let trimmed = target.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://"))
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        bail!("Invalid fallback URL");
+    }
+    Ok(trimmed)
+}
+
+fn prepare_quicklink_open_args(store: &Store, entry: &Entry) -> Result<Vec<String>> {
     let application = store
         .quicklink_metadata(&entry.id)?
         .and_then(|(_, application)| application)
         .filter(|application| !application.is_empty());
-    validate_quicklink_open_arguments(&entry.target, application.as_deref())?;
-    let mut command = Command::new("/usr/bin/open");
-    if let Some(application) = application {
-        command.arg("-a").arg(application);
+    if entry.target.trim().is_empty() {
+        bail!("Quicklink target cannot be empty");
     }
-    command.arg(&entry.target).spawn()?;
-    Ok(())
+    validate_quicklink_open_arguments(&entry.target, application.as_deref())?;
+    let mut args = Vec::with_capacity(3);
+    if let Some(application) = application {
+        args.push("-a".to_owned());
+        args.push(application);
+    }
+    args.push(entry.target.clone());
+    Ok(args)
 }
 
 fn editable_form_row(field: &serde_json::Value) -> bool {
@@ -6095,6 +6126,172 @@ mod action_tests {
         assert!(panicked.is_err());
         assert!(!flag.load(std::sync::atomic::Ordering::Acquire));
     }
+
+    #[test]
+    fn should_reset_and_hide_on_external_launch_classifies_entries() {
+        use super::EntryKind;
+        assert!(super::should_reset_and_hide_on_external_launch(
+            EntryKind::Application,
+            "app:/Applications/Safari.app"
+        ));
+        assert!(super::should_reset_and_hide_on_external_launch(
+            EntryKind::File,
+            "file:/tmp/demo.txt"
+        ));
+        assert!(super::should_reset_and_hide_on_external_launch(
+            EntryKind::Quicklink,
+            "link:docs"
+        ));
+        assert!(super::should_reset_and_hide_on_external_launch(
+            EntryKind::Command,
+            "xcast:fallback:google"
+        ));
+
+        assert!(!super::should_reset_and_hide_on_external_launch(
+            EntryKind::Note,
+            "note:1"
+        ));
+        assert!(!super::should_reset_and_hide_on_external_launch(
+            EntryKind::Snippet,
+            "snippet:1"
+        ));
+        assert!(!super::should_reset_and_hide_on_external_launch(
+            EntryKind::Calculator,
+            "calculator:1"
+        ));
+        assert!(!super::should_reset_and_hide_on_external_launch(
+            EntryKind::ScriptCommand,
+            "script:hello"
+        ));
+        assert!(!super::should_reset_and_hide_on_external_launch(
+            EntryKind::Extension,
+            "ext:demo:index"
+        ));
+        assert!(!super::should_reset_and_hide_on_external_launch(
+            EntryKind::Command,
+            "xcast:settings"
+        ));
+        assert!(!super::should_reset_and_hide_on_external_launch(
+            EntryKind::Command,
+            "cmd:custom"
+        ));
+    }
+
+    #[test]
+    fn validate_open_path_target_checks_existence_and_rejects_flag_injection() {
+        let root = std::env::temp_dir().join(format!(
+            "xcast-validate-open-target-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let app_dir = root.join("Fixture.app");
+        let file_path = root.join("sample.txt");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        std::fs::write(&file_path, b"demo").unwrap();
+
+        #[cfg(unix)]
+        let (valid_link, broken_link) = {
+            let valid = root.join("ValidFixture.app");
+            let broken = root.join("BrokenFixture.app");
+            std::os::unix::fs::symlink(&app_dir, &valid).unwrap();
+            std::os::unix::fs::symlink(root.join("Missing.app"), &broken).unwrap();
+            (valid, broken)
+        };
+
+        assert!(super::validate_open_path_target(&app_dir.to_string_lossy()).is_ok());
+        assert!(super::validate_open_path_target(&file_path.to_string_lossy()).is_ok());
+        #[cfg(unix)]
+        {
+            assert!(super::validate_open_path_target(&valid_link.to_string_lossy()).is_ok());
+            assert!(super::validate_open_path_target(&broken_link.to_string_lossy()).is_err());
+        }
+
+        assert!(super::validate_open_path_target("").is_err());
+        assert!(super::validate_open_path_target("-a").is_err());
+        assert!(super::validate_open_path_target("--reveal").is_err());
+        assert!(super::validate_open_path_target("/Applications/Safari.app\0bad").is_err());
+        assert!(
+            super::validate_open_path_target(&root.join("DoesNotExist.app").to_string_lossy())
+                .is_err()
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prepare_quicklink_open_args_resolves_metadata_and_validates() {
+        use super::{Entry, EntryKind};
+        let store = super::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let entry = Entry {
+            id: "link:docs".into(),
+            kind: EntryKind::Quicklink,
+            title: "Docs".into(),
+            subtitle: String::new(),
+            target: "https://example.com/docs".into(),
+        };
+        store.upsert(&entry).unwrap();
+
+        assert_eq!(
+            super::prepare_quicklink_open_args(&store, &entry).unwrap(),
+            vec!["https://example.com/docs".to_owned()]
+        );
+
+        store
+            .set_quicklink_metadata(&entry.id, Some("globe"), Some("Safari"))
+            .unwrap();
+        assert_eq!(
+            super::prepare_quicklink_open_args(&store, &entry).unwrap(),
+            vec![
+                "-a".to_owned(),
+                "Safari".to_owned(),
+                "https://example.com/docs".to_owned()
+            ]
+        );
+
+        store
+            .set_quicklink_metadata(&entry.id, Some("globe"), Some(""))
+            .unwrap();
+        assert_eq!(
+            super::prepare_quicklink_open_args(&store, &entry).unwrap(),
+            vec!["https://example.com/docs".to_owned()]
+        );
+
+        store
+            .set_quicklink_metadata(&entry.id, None, Some("-e"))
+            .unwrap();
+        assert!(super::prepare_quicklink_open_args(&store, &entry).is_err());
+
+        store
+            .set_quicklink_metadata(&entry.id, None, Some("Safari"))
+            .unwrap();
+        let mut dash_target = entry.clone();
+        dash_target.target = "-a".into();
+        assert!(super::prepare_quicklink_open_args(&store, &dash_target).is_err());
+
+        let mut empty_target = entry.clone();
+        empty_target.target = "   ".into();
+        assert!(super::prepare_quicklink_open_args(&store, &empty_target).is_err());
+
+        let mut nul_target = entry;
+        nul_target.target = "https://example.com/\0bad".into();
+        assert!(super::prepare_quicklink_open_args(&store, &nul_target).is_err());
+    }
+
+    #[test]
+    fn validate_fallback_url_accepts_http_and_rejects_unsafe_values() {
+        assert_eq!(
+            super::validate_fallback_url("  https://example.com/?q=test  ").unwrap(),
+            "https://example.com/?q=test"
+        );
+        assert_eq!(
+            super::validate_fallback_url("http://localhost:8080/search").unwrap(),
+            "http://localhost:8080/search"
+        );
+        assert!(super::validate_fallback_url("file:///etc/passwd").is_err());
+        assert!(super::validate_fallback_url("-a").is_err());
+        assert!(super::validate_fallback_url("https://example.com/has space").is_err());
+        assert!(super::validate_fallback_url("https://example.com/\nfoo").is_err());
+    }
 }
 
 fn extension_detail_rows(
@@ -8039,9 +8236,16 @@ impl Launcher {
                         file_actions::FileAction::Reveal => "Reveal",
                         file_actions::FileAction::OpenInTerminal => "Open in Terminal",
                     };
-                    launcher.status = result
-                        .err()
-                        .map(|error| i18n::text(&format!("{label} failed: {error}")));
+                    match result {
+                        Ok(()) => {
+                            launcher.reset_to_root_search(cx);
+                            window_lifecycle::hide_main_window(cx);
+                        }
+                        Err(error) => {
+                            launcher.status =
+                                Some(i18n::text(&format!("{label} failed: {error}")));
+                        }
+                    }
                     cx.notify();
                 }
             });
@@ -8270,7 +8474,12 @@ impl Launcher {
             "emoji_category" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::Category, cx),
             "emoji_columns" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::Columns, cx),
             "reveal" if matches!(self.mode, Mode::FileSearch) => self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Reveal, cx),
-            "reveal" => { Command::new("/usr/bin/open").arg("-R").arg(&entry.target).spawn()?; }
+            "reveal" => {
+                validate_open_path_target(&entry.target)?;
+                let mut command = Command::new("/usr/bin/open");
+                command.arg("-R").arg(&entry.target);
+                self.reset_hide_and_spawn_external(command, cx)?;
+            }
             "open_terminal" if matches!(self.mode, Mode::FileSearch) => self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::OpenInTerminal, cx),
             "browse_folder" if matches!(self.mode, Mode::FileSearch) => {
                 let target = PathBuf::from(&entry.target);
@@ -13780,6 +13989,8 @@ impl Launcher {
         self.action_panel_open = false;
         self.action_selection = 0;
         self.action_query.clear();
+        self.action_input
+            .update(cx, |input, cx| input.set_text("", cx));
         self.dropdown_popup = None;
         self.host_form = None;
         self.search_parent = None;
@@ -13787,6 +13998,7 @@ impl Launcher {
         self.command_settings_parent = None;
         self.remote_permission = None;
         self.file_info_return = None;
+        self.file_inspector = None;
         self.emoji_snippet_return = None;
         self.emoji_menu = None;
         self.clipboard_confirm_clear = false;
@@ -13799,9 +14011,8 @@ impl Launcher {
             handle.cancel();
         }
         self.compact_expanded = false;
-        if self.inline_args.take().is_some() {
-            self.pending_main_input_focus = true;
-        }
+        self.inline_args = None;
+        self.pending_main_input_focus = true;
         if let Some(control) = self.extension_control.take() {
             let _ = control.send(serde_json::json!({"type":"close"}));
         }
@@ -13814,6 +14025,7 @@ impl Launcher {
         self.query.clear();
         self.selected = 0;
         self.refresh();
+        self.status = None;
         self.sync_inline_args(cx);
         self.results_scroll.scroll_to_item(0);
     }
@@ -13866,6 +14078,9 @@ impl Launcher {
                     && (self.focus_session.is_some() || self.keep_awake.status_summary().is_some())
                 {
                     self.apply_dynamic_entry_subtitles();
+                    cx.notify();
+                }
+                if self.pending_main_input_focus {
                     cx.notify();
                 }
             }
@@ -14609,10 +14824,13 @@ impl Launcher {
             }
         } else { argument_target(&entry, &values)? };
         // Execute the resolved copy, leaving the saved template intact.
+        let external = should_reset_and_hide_on_external_launch(entry.kind, &entry.id);
         self.execute_entry(entry, launch, cx)?;
-        self.set_mode(Mode::Search, "", "Search apps and commands", cx);
-        self.query.clear();
-        self.refresh();
+        if !external {
+            self.set_mode(Mode::Search, "", "Search apps and commands", cx);
+            self.query.clear();
+            self.refresh();
+        }
         Ok(())
     }
 
@@ -17888,15 +18106,15 @@ impl Launcher {
                             return;
                         }
                         let msg = i18n::text("Dictation formatted and inserted");
+                        if matches!(launcher.host_form, Some(HostForm::Dictation)) {
+                            launcher.open_dictation_view(cx);
+                        }
                         launcher.status = Some(msg.clone());
+                        window_lifecycle::hide_main_window(cx);
                         launcher.show_notification(
                             serde_json::json!({"type": "hud", "title": msg}),
                             cx,
                         );
-                        if matches!(launcher.host_form, Some(HostForm::Dictation)) {
-                            launcher.open_dictation_view(cx);
-                        }
-                        cx.hide();
                         cx.spawn(async move |this, cx| {
                             Timer::after(Duration::from_millis(60)).await;
                             let paste_res = cx
@@ -19881,6 +20099,8 @@ impl Launcher {
                                     match result {
                                         Ok(message) => {
                                             let translated = i18n::text(&message);
+                                            launcher.reset_to_root_search(cx);
+                                            window_lifecycle::hide_main_window(cx);
                                             launcher.status = Some(translated.clone());
                                             launcher.show_notification(
                                                 serde_json::json!({"type":"hud", "title":translated}),
@@ -21095,8 +21315,9 @@ impl Launcher {
                                 "dict://{}",
                                 xcast_core::fallback_commands::percent_encode_query(clean)
                             );
-                            Command::new("/usr/bin/open").arg(&url).spawn()?;
-                            self.status = Some(i18n::text("Opened Dictionary app"));
+                            let mut command = Command::new("/usr/bin/open");
+                            command.arg(&url);
+                            self.reset_hide_and_spawn_external(command, cx)?;
                         }
                         _ => {
                             let lookup_word = word.trim().to_owned();
@@ -22081,7 +22302,7 @@ impl Launcher {
                         if action_id == "edit_tags" {
                             self.open_content_tags_form(entry, cx);
                         } else {
-                            return self.execute_entry_inner(entry, None, cx);
+                            return self.execute_entry(entry, None, cx);
                         }
                     }
                     return Ok(());
@@ -22870,10 +23091,19 @@ impl Launcher {
                 }
                 if self.extension_control.is_none() && view["xcastDockerDiagnostic"] == true {
                     let actions = extension_actions(view,self.selected);
-                    match actions.get(action_selection).and_then(|action|action["id"].as_str()).unwrap_or("") {
+                    let action_id = actions.get(action_selection).and_then(|action|action["id"].as_str()).unwrap_or("").to_owned();
+                    match action_id.as_str() {
                         "retry-docker-diagnostic" => self.docker_diagnostics(cx),
-                        "open-docker" => {Command::new("/usr/bin/open").args(["-a","Docker"]).spawn()?;},
-                        "docker-download" => {Command::new("/usr/bin/open").arg("https://www.docker.com/products/docker-desktop/").spawn()?;},
+                        "open-docker" => {
+                            let mut command = Command::new("/usr/bin/open");
+                            command.args(["-a", "Docker"]);
+                            self.reset_hide_and_spawn_external(command, cx)?;
+                        }
+                        "docker-download" => {
+                            let mut command = Command::new("/usr/bin/open");
+                            command.arg("https://www.docker.com/products/docker-desktop/");
+                            self.reset_hide_and_spawn_external(command, cx)?;
+                        }
                         "docker-connections" => self.docker_runtime_list(cx)?,
                         _ => {},
                     }
@@ -23783,21 +24013,24 @@ impl Launcher {
                                         .unwrap_or("Game installation drive or folder is unavailable")
                                 );
                             }
-                            let uri = item["launchUri"].as_str().context("Missing game URI")?;
-                            xcast_core::games::validate_game_launch_uri(uri)?;
-                            Command::new("/usr/bin/open").arg(uri).spawn()?;
-                            self.status = Some(format!(
-                                "{}: {}",
-                                i18n::text("Launching"),
-                                item["title"].as_str().unwrap_or("Game")
-                            ));
+                            let uri = item["launchUri"].as_str().context("Missing game URI")?.to_owned();
+                            xcast_core::games::validate_game_launch_uri(&uri)?;
+                            let mut command = Command::new("/usr/bin/open");
+                            command.arg(&uri);
+                            self.reset_hide_and_spawn_external(command, cx)?;
                         }
                         "reveal-game" => {
                             let dir = selected_item
                                 .and_then(|item| item["installDir"].as_str())
-                                .context("Install folder unavailable")?;
-                            anyhow::ensure!(Path::new(dir).exists(), "Install drive or folder is unavailable");
-                            Command::new("/usr/bin/open").args(["-R", dir]).spawn()?;
+                                .context("Install folder unavailable")?
+                                .to_owned();
+                            anyhow::ensure!(
+                                !dir.starts_with('-') && !dir.contains('\0') && Path::new(&dir).exists(),
+                                "Install drive or folder is unavailable"
+                            );
+                            let mut command = Command::new("/usr/bin/open");
+                            command.args(["-R", &dir]);
+                            self.reset_hide_and_spawn_external(command, cx)?;
                         }
                         "copy-game-uri" => {
                             let uri = selected_item
@@ -23997,10 +24230,12 @@ impl Launcher {
                         "join-meeting" => {
                             let url = selected_item
                                 .and_then(|i| i["meetingUrl"].as_str())
-                                .filter(|u| u.starts_with("https://"))
-                                .context("No HTTPS meeting URL found on event")?;
-                            Command::new("/usr/bin/open").arg(url).spawn()?;
-                            self.status = Some(i18n::text("Opening meeting link…"));
+                                .filter(|u| u.starts_with("https://") && !u.chars().any(|c| c.is_control() || c.is_whitespace()))
+                                .context("No HTTPS meeting URL found on event")?
+                                .to_owned();
+                            let mut command = Command::new("/usr/bin/open");
+                            command.arg(&url);
+                            self.reset_hide_and_spawn_external(command, cx)?;
                         }
                         _ => {
                             let item = selected_item.context("Select a calendar event")?;
@@ -24024,15 +24259,18 @@ impl Launcher {
                     match action.as_str() {
                         "open-shortcuts-app" => {
                             shortcuts::open_shortcuts_app()?;
-                            self.status = Some(i18n::text("Opened Shortcuts app"));
+                            self.reset_to_root_search(cx);
+                            window_lifecycle::hide_main_window(cx);
                         }
                         "refresh-shortcuts" => self.open_shortcuts_view(cx),
                         "edit-shortcut" => {
                             let name = selected_item
                                 .and_then(|i| i["name"].as_str())
-                                .context("Select a shortcut")?;
-                            shortcuts::open_shortcut_in_app(name)?;
-                            self.status = Some(i18n::text("Opened shortcut in Shortcuts app"));
+                                .context("Select a shortcut")?
+                                .to_owned();
+                            shortcuts::open_shortcut_in_app(&name)?;
+                            self.reset_to_root_search(cx);
+                            window_lifecycle::hide_main_window(cx);
                         }
                         "run-shortcut-input" => {
                             let name = selected_item
@@ -24340,9 +24578,11 @@ impl Launcher {
                         _ => {
                             let url = selected_item
                                 .and_then(|i| i["url"].as_str())
-                                .context("Select a bookmark")?;
-                            browser_data::open_bookmark(url)?;
-                            self.status = Some(i18n::text("Opened bookmark"));
+                                .context("Select a bookmark")?
+                                .to_owned();
+                            browser_data::open_bookmark(&url)?;
+                            self.reset_to_root_search(cx);
+                            window_lifecycle::hide_main_window(cx);
                         }
                     }
                     return Ok(());
@@ -24383,7 +24623,8 @@ impl Launcher {
                                 let _ = this.update(cx, |launcher, cx| {
                                     match res {
                                         Ok(()) => {
-                                            launcher.status = Some(i18n::text("Focused browser tab"));
+                                            launcher.reset_to_root_search(cx);
+                                            window_lifecycle::hide_main_window(cx);
                                         }
                                         Err(err) => {
                         if !launcher.handle_permission_error(&err, cx) {
@@ -24413,8 +24654,14 @@ impl Launcher {
                         }
                         "paste-screenshot" => self.paste_latest_screenshot(cx)?,
                         "reveal-screenshot" => {
-                            let path = selected_item.and_then(|i| i["path"].as_str()).context("Select a screenshot")?;
-                            Command::new("/usr/bin/open").args(["-R", path]).spawn()?;
+                            let path = selected_item
+                                .and_then(|i| i["path"].as_str())
+                                .context("Select a screenshot")?
+                                .to_owned();
+                            validate_open_path_target(&path)?;
+                            let mut command = Command::new("/usr/bin/open");
+                            command.args(["-R", &path]);
+                            self.reset_hide_and_spawn_external(command, cx)?;
                         }
                         "trash-screenshot" => {
                             let path = selected_item.and_then(|i| i["path"].as_str()).context("Select a screenshot")?.to_owned();
@@ -24498,12 +24745,14 @@ impl Launcher {
                     match action.as_str() {
                         "refresh-cameras" => self.open_camera_view(cx),
                         "open-facetime" => {
-                            Command::new("/usr/bin/open").args(["-a", "FaceTime"]).spawn()?;
-                            self.status = Some(i18n::text("Opened FaceTime"));
+                            let mut command = Command::new("/usr/bin/open");
+                            command.args(["-a", "FaceTime"]);
+                            self.reset_hide_and_spawn_external(command, cx)?;
                         }
                         "open-photobooth" => {
-                            Command::new("/usr/bin/open").args(["-a", "Photo Booth"]).spawn()?;
-                            self.status = Some(i18n::text("Opened Photo Booth"));
+                            let mut command = Command::new("/usr/bin/open");
+                            command.args(["-a", "Photo Booth"]);
+                            self.reset_hide_and_spawn_external(command, cx)?;
                         }
                         _ => {
                             let item = selected_item.context("Select a camera")?;
@@ -24512,13 +24761,9 @@ impl Launcher {
                                 preferred_name: item["title"].as_str().map(str::to_owned),
                             };
                             prefs.save_to(&native_apple::CameraPreferences::default_path())?;
-                            let _ = Command::new("/usr/bin/open").args(["-a", "Photo Booth"]).spawn();
-                            self.status = Some(format!(
-                                "{}: {}",
-                                i18n::text("Preferred camera saved"),
-                                prefs.preferred_name.as_deref().unwrap_or("")
-                            ));
-                            self.open_camera_view(cx);
+                            let mut command = Command::new("/usr/bin/open");
+                            command.args(["-a", "Photo Booth"]);
+                            self.reset_hide_and_spawn_external(command, cx)?;
                         }
                     }
                     return Ok(());
@@ -24686,12 +24931,13 @@ impl Launcher {
                                         "{}: {expected_title}",
                                         i18n::text("Triggered menu item")
                                     );
+                                    launcher.reset_to_root_search(cx);
+                                    window_lifecycle::hide_main_window(cx);
                                     launcher.status = Some(msg.clone());
                                     launcher.show_notification(
                                         serde_json::json!({"type":"hud", "title":msg}),
                                         cx,
                                     );
-                                    cx.hide();
                                 }
                                 Err(err) => {
                                     if !launcher.handle_permission_error(&err, cx) {
@@ -28723,6 +28969,58 @@ impl Launcher {
         );
     }
 
+    fn record_entry_usage(&mut self, id: &str) {
+        if self.store.record_launcher_use(id).is_ok() {
+            if let Ok(usage) = self.store.launcher_usage() {
+                self.launcher_usage = usage;
+            }
+        }
+    }
+
+    fn restore_main_window(&self, cx: &mut Context<Self>) {
+        if let Some(view) = self.main_window {
+            gpui::App::defer(cx, move |cx| window_lifecycle::show(view, cx));
+        }
+    }
+
+    fn spawn_external_command_reaped(
+        &self,
+        mut command: Command,
+        restore_on_error: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        match command.spawn() {
+            Ok(mut child) => {
+                cx.background_executor()
+                    .spawn(async move {
+                        let _ = child.wait();
+                    })
+                    .detach();
+                Ok(())
+            }
+            Err(error) => {
+                if restore_on_error {
+                    self.restore_main_window(cx);
+                }
+                Err(error.into())
+            }
+        }
+    }
+
+    fn reset_hide_and_spawn_external(
+        &mut self,
+        command: Command,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        self.reset_to_root_search(cx);
+        window_lifecycle::hide_main_window(cx);
+        self.spawn_external_command_reaped(command, true, cx)
+    }
+
     fn execute_entry(
         &mut self,
         entry: Entry,
@@ -28730,9 +29028,10 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let id = entry.id.clone();
-        self.execute_entry_inner(entry, launch, cx)?;
-        if self.store.record_launcher_use(&id).is_ok() {
-            if let Ok(usage) = self.store.launcher_usage() { self.launcher_usage = usage; }
+        let external = should_reset_and_hide_on_external_launch(entry.kind, &id);
+        self.execute_entry_with_usage(entry, launch, external, cx)?;
+        if !external {
+            self.record_entry_usage(&id);
         }
         Ok(())
     }
@@ -28741,6 +29040,16 @@ impl Launcher {
         &mut self,
         entry: Entry,
         launch: Option<serde_json::Value>,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        self.execute_entry_with_usage(entry, launch, false, cx)
+    }
+
+    fn execute_entry_with_usage(
+        &mut self,
+        entry: Entry,
+        launch: Option<serde_json::Value>,
+        record_usage_before_reset: bool,
         cx: &mut Context<Self>,
     ) -> Result<()> {
         if let Some(spec) = system_commands::find(&entry.id) {
@@ -29632,17 +29941,16 @@ impl Launcher {
             return Ok(());
         }
         if entry.id.starts_with("xcast:fallback:") {
-            let trimmed = entry.target.trim();
-            if !(trimmed.starts_with("https://") || trimmed.starts_with("http://"))
-                || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
-            {
-                bail!("Invalid fallback URL");
+            let trimmed = validate_fallback_url(&entry.target)?.to_owned();
+            if record_usage_before_reset {
+                self.record_entry_usage(&entry.id);
             }
-            Command::new("/usr/bin/open").arg(trimmed).spawn()?;
+            let mut command = Command::new("/usr/bin/open");
+            command.arg(&trimmed);
+            self.reset_hide_and_spawn_external(command, cx)?;
             let msg = crate::i18n::text(&format!("Opened {}", entry.title));
             self.status = Some(msg.clone());
             self.show_notification(serde_json::json!({"type":"hud", "title":msg}), cx);
-            cx.hide();
             return Ok(());
         }
         match entry.kind {
@@ -29651,9 +29959,25 @@ impl Launcher {
                 return Ok(());
             }
             EntryKind::Application | EntryKind::File => {
-                Command::new("/usr/bin/open").arg(&entry.target).spawn()?;
+                validate_open_path_target(&entry.target)?;
+                if record_usage_before_reset {
+                    self.record_entry_usage(&entry.id);
+                }
+                let mut command = Command::new("/usr/bin/open");
+                command.arg(&entry.target);
+                self.reset_hide_and_spawn_external(command, cx)?;
+                return Ok(());
             }
-            EntryKind::Quicklink => open_quicklink(&self.store, &entry)?,
+            EntryKind::Quicklink => {
+                let args = prepare_quicklink_open_args(&self.store, &entry)?;
+                if record_usage_before_reset {
+                    self.record_entry_usage(&entry.id);
+                }
+                let mut command = Command::new("/usr/bin/open");
+                command.args(&args);
+                self.reset_hide_and_spawn_external(command, cx)?;
+                return Ok(());
+            }
             EntryKind::Snippet | EntryKind::Calculator => {
                 let snippet_format = if entry.kind == EntryKind::Snippet {
                     self.store
@@ -34105,7 +34429,19 @@ fn main() -> Result<()> {
                             cx.refresh_windows();
                         }).detach();
                         cx.observe_window_activation(window, |launcher: &mut Launcher, window, cx| {
-                            launcher.handle_window_activation(window.is_window_active(), cx);
+                            let active = window.is_window_active();
+                            launcher.handle_window_activation(active, cx);
+                            if active
+                                && (launcher.pending_main_input_focus
+                                    || (matches!(launcher.mode, Mode::Search)
+                                        && !launcher.action_panel_open
+                                        && launcher.inline_args.is_none()
+                                        && window.focused(cx).is_none()))
+                            {
+                                launcher.pending_main_input_focus = false;
+                                window.focus(&launcher.input.read(cx).focus_handle(cx));
+                                cx.notify();
+                            }
                         }).detach();
                         let initial_pop_policy = initial_window_settings.pop_to_root_policy;
                         let (initial_focus_session, expired_focus_entry) =
@@ -35714,14 +36050,23 @@ fn main() -> Result<()> {
                                                     .cloned()
                                             });
                                         if let Some(entry) = entry {
+                                            let is_external = should_reset_and_hide_on_external_launch(
+                                                entry.kind,
+                                                &entry.id,
+                                            );
                                             launcher.entries = vec![entry];
                                             launcher.selected = 0;
                                             match launcher.launch(cx) {
                                                 Ok(()) if matches!(launcher.mode, Mode::Search) => {
+                                                    if !is_external {
+                                                        launcher.filter_search();
+                                                        cx.notify();
+                                                    }
                                                     return None;
                                                 }
                                                 Ok(()) => {}
                                                 Err(error) => {
+                                                    launcher.filter_search();
                                                     launcher.status = Some(crate::i18n::text(
                                                         &format!("Command failed: {error}"),
                                                     ));
