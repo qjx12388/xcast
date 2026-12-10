@@ -1,4 +1,35 @@
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use std::{
+    collections::{hash_map::DefaultHasher, VecDeque},
+    hash::{Hash, Hasher},
+    sync::{Arc, Mutex, OnceLock},
+};
+
+const BLOCK_CACHE_CAPACITY: usize = 32;
+const BLOCK_CACHE_MAX_INPUT_BYTES: usize = 256 * 1024;
+
+struct CachedMarkdownBlocks {
+    len: usize,
+    hash: u64,
+    input: String,
+    blocks: Arc<Vec<Block>>,
+}
+
+fn block_cache() -> &'static Mutex<VecDeque<CachedMarkdownBlocks>> {
+    static CACHE: OnceLock<Mutex<VecDeque<CachedMarkdownBlocks>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(BLOCK_CACHE_CAPACITY)))
+}
+
+#[cfg(test)]
+thread_local! {
+    static PARSE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn hash_markdown(markdown: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    markdown.hash(&mut hasher);
+    hasher.finish()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum BlockKind {
@@ -129,19 +160,14 @@ pub(crate) fn styled_text_slice(
     styled_text(slice.to_owned(), &local_spans, colors)
 }
 
-pub(crate) fn styled_inline_checklist_text(
-    raw: &str,
+pub(crate) fn styled_checklist_from_parts(
+    plain: String,
+    spans: &[Span],
     checked: bool,
     colors: crate::theme::Palette,
 ) -> gpui::StyledText {
-    let parsed = blocks(raw);
-    let (plain, spans) = if let Some(first) = parsed.into_iter().next() {
-        (first.text, first.spans)
-    } else {
-        (raw.to_owned(), Vec::new())
-    };
     if !checked {
-        return styled_text(plain, &spans, colors);
+        return styled_text(plain, spans, colors);
     }
     let strike_style = gpui::HighlightStyle {
         strikethrough: Some(gpui::StrikethroughStyle::default()),
@@ -149,7 +175,7 @@ pub(crate) fn styled_inline_checklist_text(
     };
     let mut highlights = Vec::new();
     let mut cursor = 0usize;
-    for span in &spans {
+    for span in spans {
         let start = span.start.max(cursor).min(plain.len());
         let end = span.end.min(plain.len());
         if start < end && plain.is_char_boundary(start) && plain.is_char_boundary(end) {
@@ -168,7 +194,76 @@ pub(crate) fn styled_inline_checklist_text(
     gpui::StyledText::new(plain).with_highlights(highlights)
 }
 
+#[allow(dead_code)]
+pub(crate) fn styled_inline_checklist_text(
+    raw: &str,
+    checked: bool,
+    colors: crate::theme::Palette,
+) -> gpui::StyledText {
+    let parsed = blocks_cached(raw);
+    let (plain, spans) = if let Some(first) = parsed.first() {
+        (first.text.clone(), first.spans.as_slice())
+    } else {
+        (raw.to_owned(), [].as_slice())
+    };
+    styled_checklist_from_parts(plain, spans, checked, colors)
+}
+
+pub(crate) fn blocks_cached(markdown: &str) -> Arc<Vec<Block>> {
+    if markdown.is_empty() {
+        static EMPTY: OnceLock<Arc<Vec<Block>>> = OnceLock::new();
+        return Arc::clone(EMPTY.get_or_init(|| Arc::new(Vec::new())));
+    }
+    if markdown.len() > BLOCK_CACHE_MAX_INPUT_BYTES {
+        return Arc::new(parse_blocks(markdown));
+    }
+    let len = markdown.len();
+    let hash = hash_markdown(markdown);
+    {
+        let mut cache = block_cache().lock().unwrap();
+        if let Some(pos) = cache
+            .iter()
+            .position(|entry| entry.len == len && entry.hash == hash && entry.input == markdown)
+        {
+            if pos > 0 {
+                if let Some(entry) = cache.remove(pos) {
+                    let result = Arc::clone(&entry.blocks);
+                    cache.push_front(entry);
+                    return result;
+                }
+            }
+            return Arc::clone(&cache[0].blocks);
+        }
+    }
+    let parsed = Arc::new(parse_blocks(markdown));
+    {
+        let mut cache = block_cache().lock().unwrap();
+        if let Some(pos) = cache
+            .iter()
+            .position(|entry| entry.len == len && entry.hash == hash && entry.input == markdown)
+        {
+            return Arc::clone(&cache[pos].blocks);
+        }
+        if cache.len() >= BLOCK_CACHE_CAPACITY {
+            cache.pop_back();
+        }
+        cache.push_front(CachedMarkdownBlocks {
+            len,
+            hash,
+            input: markdown.to_owned(),
+            blocks: Arc::clone(&parsed),
+        });
+    }
+    parsed
+}
+
 pub(crate) fn blocks(markdown: &str) -> Vec<Block> {
+    (*blocks_cached(markdown)).clone()
+}
+
+fn parse_blocks(markdown: &str) -> Vec<Block> {
+    #[cfg(test)]
+    PARSE_COUNT.with(|count| count.set(count.get() + 1));
     let mut result = Vec::new();
     let mut text = String::new();
     let mut kind = BlockKind::Paragraph;
@@ -804,5 +899,29 @@ mod tests {
             .unwrap()
             .1;
         assert_eq!(mark_style.background_color, Some(highlight_background(palette)));
+    }
+
+    #[test]
+    fn blocks_memoization_cache_hits_evicts_and_matches_fresh_parse() {
+        let unique = format!("# Cache Probe {}\n\nA **bold** [link](https://cache.test).", uuid::Uuid::new_v4());
+        let first = blocks_cached(&unique);
+        let parses_after_first = PARSE_COUNT.with(|c| c.get());
+        let second = blocks_cached(&unique);
+        assert!(Arc::ptr_eq(&first, &second));
+        assert_eq!(PARSE_COUNT.with(|c| c.get()), parses_after_first);
+        assert_eq!(blocks(&unique), parse_blocks(&unique));
+
+        // Same-length distinct input must never collide with cached output.
+        let mut alt = unique.clone();
+        alt.replace_range(2..7, "Other");
+        assert_eq!(alt.len(), unique.len());
+        assert_ne!(blocks(&alt), *first);
+
+        // Exceeding capacity keeps the cache bounded.
+        for i in 0..(BLOCK_CACHE_CAPACITY + 8) {
+            let doc = format!("Eviction item {i} {}", uuid::Uuid::new_v4());
+            let _ = blocks_cached(&doc);
+        }
+        assert!(block_cache().lock().unwrap().len() <= BLOCK_CACHE_CAPACITY);
     }
 }

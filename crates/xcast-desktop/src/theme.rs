@@ -2,7 +2,9 @@ use gpui::{rgb, rgba, App, Global, Rgba, WindowAppearance};
 use serde::{Deserialize, Serialize};
 use std::{
     borrow::Cow,
+    cell::RefCell,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 pub struct BuiltinIcons(pub PathBuf);
@@ -270,15 +272,28 @@ impl CustomTheme {
         ]
     }
 
-    pub fn validate(&self) -> anyhow::Result<()> {
+    pub fn preset_palettes() -> &'static [(Self, Palette)] {
+        static PRESET_PALETTES: OnceLock<Vec<(CustomTheme, Palette)>> = OnceLock::new();
+        PRESET_PALETTES.get_or_init(|| {
+            Self::presets()
+                .into_iter()
+                .filter_map(|preset| {
+                    let palette = preset.to_palette().ok()?;
+                    Some((preset, palette))
+                })
+                .collect()
+        })
+    }
+
+    fn parse_and_validate(&self) -> anyhow::Result<[Rgba; 6]> {
         let name = self.name.trim();
         anyhow::ensure!(!name.is_empty() && name.len() <= 64, "Theme name must be 1–64 characters");
         let bg = parse_color(&self.background)?;
         let surface = parse_color(&self.surface)?;
         let text = parse_color(&self.text)?;
-        let _muted = parse_color(&self.muted)?;
-        let _accent = parse_color(&self.accent)?;
-        let _danger = parse_color(&self.danger)?;
+        let muted = parse_color(&self.muted)?;
+        let accent = parse_color(&self.accent)?;
+        let danger = parse_color(&self.danger)?;
         anyhow::ensure!(
             text.a >= 0.8 && bg.a >= 0.8 && surface.a >= 0.8,
             "Text, background, and surface colors must be at least 80% opaque"
@@ -291,18 +306,16 @@ impl CustomTheme {
             contrast_ratio(text, surface) >= 3.0,
             "Text contrast against surface must be at least 3.0"
         );
-        Ok(())
+        Ok([bg, surface, text, muted, accent, danger])
+    }
+
+    pub fn validate(&self) -> anyhow::Result<()> {
+        self.parse_and_validate().map(|_| ())
     }
 
     pub fn to_palette(&self) -> anyhow::Result<Palette> {
-        self.validate()?;
+        let [bg, surface, text, muted, accent, danger] = self.parse_and_validate()?;
         let base = Palette::new(self.dark);
-        let bg = parse_color(&self.background)?;
-        let surface = parse_color(&self.surface)?;
-        let text = parse_color(&self.text)?;
-        let muted = parse_color(&self.muted)?;
-        let accent = parse_color(&self.accent)?;
-        let danger = parse_color(&self.danger)?;
         Ok(Palette {
             text,
             muted,
@@ -373,7 +386,7 @@ pub struct Theme {
 }
 impl Global for Theme {}
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub text: Rgba,
     pub muted: Rgba,
@@ -449,25 +462,65 @@ impl Palette {
     }
 }
 
-pub fn palette(cx: &App) -> Palette {
-    if let Some(custom) = cx
-        .try_global::<Theme>()
-        .and_then(|theme| theme.custom.as_ref())
-        .and_then(|custom| custom.to_palette().ok())
-    {
-        return custom;
-    }
-    let dark = cx
-        .try_global::<Theme>()
-        .is_none_or(|theme| match theme.appearance {
-            Appearance::Dark => true,
-            Appearance::Light => false,
-            Appearance::System => matches!(
-                theme.system,
-                WindowAppearance::Dark | WindowAppearance::VibrantDark
-            ),
+struct CachedPalette {
+    appearance: Appearance,
+    system_dark: bool,
+    custom: Option<CustomTheme>,
+    palette: Palette,
+}
+
+thread_local! {
+    static PALETTE_CACHE: RefCell<Option<CachedPalette>> = const { RefCell::new(None) };
+    #[cfg(test)]
+    static PALETTE_CACHE_MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn resolve_palette(
+    appearance: Appearance,
+    system: WindowAppearance,
+    custom: Option<&CustomTheme>,
+) -> Palette {
+    let system_dark = matches!(
+        system,
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    );
+    PALETTE_CACHE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if let Some(cached) = slot.as_ref() {
+            if cached.appearance == appearance
+                && cached.system_dark == system_dark
+                && cached.custom.as_ref() == custom
+            {
+                return cached.palette;
+            }
+        }
+        #[cfg(test)]
+        PALETTE_CACHE_MISSES.with(|misses| misses.set(misses.get() + 1));
+        let palette = custom
+            .and_then(|theme| theme.to_palette().ok())
+            .unwrap_or_else(|| {
+                let dark = match appearance {
+                    Appearance::Dark => true,
+                    Appearance::Light => false,
+                    Appearance::System => system_dark,
+                };
+                Palette::new(dark)
+            });
+        *slot = Some(CachedPalette {
+            appearance,
+            system_dark,
+            custom: custom.cloned(),
+            palette,
         });
-    Palette::new(dark)
+        palette
+    })
+}
+
+pub fn palette(cx: &App) -> Palette {
+    let Some(theme) = cx.try_global::<Theme>() else {
+        return Palette::new(true);
+    };
+    resolve_palette(theme.appearance, theme.system, theme.custom.as_ref())
 }
 
 pub fn reduce_motion() -> bool {
@@ -591,5 +644,41 @@ mod tests {
         std::fs::write(&oversized, vec![b' '; 65_537]).unwrap();
         assert!(CustomTheme::import_json(&oversized).is_err());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn palette_cache_hits_on_unchanged_inputs_and_invalidates_on_changes() {
+        PALETTE_CACHE.with(|c| *c.borrow_mut() = None);
+        PALETTE_CACHE_MISSES.with(|m| m.set(0));
+
+        let presets = CustomTheme::presets();
+        let p0 = resolve_palette(Appearance::System, WindowAppearance::Dark, Some(&presets[0]));
+        assert_eq!(PALETTE_CACHE_MISSES.with(|m| m.get()), 1);
+        assert_eq!(p0, presets[0].to_palette().unwrap());
+
+        let p0_cached = resolve_palette(Appearance::System, WindowAppearance::Dark, Some(&presets[0]));
+        assert_eq!(p0_cached, p0);
+        assert_eq!(PALETTE_CACHE_MISSES.with(|m| m.get()), 1);
+
+        // Changing custom theme invalidates cache.
+        let p1 = resolve_palette(Appearance::System, WindowAppearance::Dark, Some(&presets[1]));
+        assert_eq!(p1, presets[1].to_palette().unwrap());
+        assert_eq!(PALETTE_CACHE_MISSES.with(|m| m.get()), 2);
+
+        // Clearing custom theme + switching appearance/system invalidates cache.
+        let light = resolve_palette(Appearance::Light, WindowAppearance::Dark, None);
+        assert_eq!(light, Palette::new(false));
+        assert_eq!(PALETTE_CACHE_MISSES.with(|m| m.get()), 3);
+
+        let sys_light = resolve_palette(Appearance::System, WindowAppearance::Light, None);
+        assert_eq!(sys_light, Palette::new(false));
+        assert_eq!(PALETTE_CACHE_MISSES.with(|m| m.get()), 4);
+
+        let sys_dark = resolve_palette(Appearance::System, WindowAppearance::VibrantDark, None);
+        assert_eq!(sys_dark, Palette::new(true));
+        assert_eq!(PALETTE_CACHE_MISSES.with(|m| m.get()), 5);
+
+        assert_eq!(CustomTheme::preset_palettes().len(), 4);
+        assert_eq!(CustomTheme::preset_palettes()[0].1, p0);
     }
 }

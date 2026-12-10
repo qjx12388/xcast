@@ -16,8 +16,7 @@ pub fn primary_action(kind: EntryKind) -> &'static str {
     }
 }
 
-pub fn section(entry: &Entry, usage: &HashMap<String, LauncherUsage>) -> &'static str {
-    let usage = usage.get(&entry.id).copied().unwrap_or_default();
+fn section_for_usage(entry: &Entry, usage: LauncherUsage) -> &'static str {
     if usage.favorite {
         "Favorites"
     } else if usage.launches > 0 {
@@ -31,31 +30,47 @@ pub fn section(entry: &Entry, usage: &HashMap<String, LauncherUsage>) -> &'stati
     }
 }
 
+fn group_for_section(section: &'static str) -> u8 {
+    match section {
+        "Favorites" => 0,
+        "Suggestions" => 1,
+        "Applications" => 2,
+        _ => 3,
+    }
+}
+
+pub fn section(entry: &Entry, usage: &HashMap<String, LauncherUsage>) -> &'static str {
+    let item_usage = usage.get(&entry.id).copied().unwrap_or_default();
+    section_for_usage(entry, item_usage)
+}
+
 pub fn rank(entries: &mut Vec<Entry>, usage: &HashMap<String, LauncherUsage>) {
-    entries.sort_by(|a, b| {
-        let group = |entry: &Entry| match section(entry, usage) {
-            "Favorites" => 0,
-            "Suggestions" => 1,
-            "Applications" => 2,
-            _ => 3,
-        };
-        let a_usage = usage.get(&a.id).copied().unwrap_or_default();
-        let b_usage = usage.get(&b.id).copied().unwrap_or_default();
-        group(a)
-            .cmp(&group(b))
-            .then_with(|| b_usage.last_used.cmp(&a_usage.last_used))
-            .then_with(|| b_usage.launches.cmp(&a_usage.launches))
-            .then_with(|| a.title.cmp(&b.title))
-            .then_with(|| a.id.cmp(&b.id))
+    let mut keyed: Vec<(Entry, u8, LauncherUsage)> = std::mem::take(entries)
+        .into_iter()
+        .map(|entry| {
+            let item_usage = usage.get(&entry.id).copied().unwrap_or_default();
+            let group = group_for_section(section_for_usage(&entry, item_usage));
+            (entry, group, item_usage)
+        })
+        .collect();
+    keyed.sort_by(|a, b| {
+        a.1.cmp(&b.1)
+            .then_with(|| b.2.last_used.cmp(&a.2.last_used))
+            .then_with(|| b.2.launches.cmp(&a.2.launches))
+            .then_with(|| a.0.title.cmp(&b.0.title))
+            .then_with(|| a.0.id.cmp(&b.0.id))
     });
-    let mut suggestions = 0;
-    entries.retain(|entry| {
-        if entry.kind == EntryKind::Application || section(entry, usage) != "Suggestions" {
-            return true;
+    let mut suggestions = 0usize;
+    entries.reserve(keyed.len());
+    for (entry, group, _) in keyed {
+        if entry.kind != EntryKind::Application && group == 1 {
+            suggestions += 1;
+            if suggestions > 8 {
+                continue;
+            }
         }
-        suggestions += 1;
-        suggestions <= 8
-    });
+        entries.push(entry);
+    }
 }
 
 #[cfg(test)]

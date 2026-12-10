@@ -2,10 +2,34 @@ use anyhow::{bail, Context as _, Result};
 use image::{ImageReader, Limits, Rgba, RgbaImage};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     fs,
     io::Cursor,
     path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
+    time::SystemTime,
 };
+
+const TINTED_IMAGE_CACHE_MAX_ENTRIES: usize = 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct TintedImageCacheKey {
+    source: PathBuf,
+    cache: PathBuf,
+    modified: Option<SystemTime>,
+    len: u64,
+    color: [u8; 4],
+}
+
+fn memory_cache() -> &'static Mutex<HashMap<TintedImageCacheKey, PathBuf>> {
+    static CACHE: OnceLock<Mutex<HashMap<TintedImageCacheKey, PathBuf>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[cfg(test)]
+thread_local! {
+    static RENDER_MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(test)]
 pub(crate) fn render(source: &Path, color: u32, cache: &Path) -> Result<PathBuf> {
@@ -17,13 +41,39 @@ pub(crate) fn render(source: &Path, color: u32, cache: &Path) -> Result<PathBuf>
 }
 
 pub(crate) fn render_rgba(source: &Path, color: [u8; 4], cache: &Path) -> Result<PathBuf> {
+    let meta = fs::metadata(source)?;
+    if meta.len() > 2 * 1024 * 1024 {
+        bail!("tinted image exceeds 2 MiB");
+    }
+    let key = TintedImageCacheKey {
+        source: source.to_path_buf(),
+        cache: cache.to_path_buf(),
+        modified: meta.modified().ok(),
+        len: meta.len(),
+        color,
+    };
+    if let Some(cached) = memory_cache().lock().unwrap().get(&key).cloned() {
+        if cached.exists() {
+            return Ok(cached);
+        }
+    }
+    #[cfg(test)]
+    RENDER_MISSES.with(|count| count.set(count.get() + 1));
     let bytes = fs::read(source)?;
     if bytes.len() > 2 * 1024 * 1024 {
         bail!("tinted image exceeds 2 MiB");
     }
-    let digest = Sha256::digest([bytes.as_slice(), &color].concat());
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    hasher.update(color);
+    let digest = hasher.finalize();
     let output = cache.join(format!("tint-v2-{digest:x}.png"));
     if output.exists() {
+        let mut guard = memory_cache().lock().unwrap();
+        if guard.len() >= TINTED_IMAGE_CACHE_MAX_ENTRIES {
+            guard.clear();
+        }
+        guard.insert(key, output.clone());
         return Ok(output);
     }
     let alpha = if source
@@ -92,6 +142,13 @@ pub(crate) fn render_rgba(source: &Path, color: [u8; 4], cache: &Path) -> Result
     }
     fs::create_dir_all(cache)?;
     image.save(&output)?;
+    {
+        let mut guard = memory_cache().lock().unwrap();
+        if guard.len() >= TINTED_IMAGE_CACHE_MAX_ENTRIES {
+            guard.clear();
+        }
+        guard.insert(key, output.clone());
+    }
     Ok(output)
 }
 
@@ -139,6 +196,28 @@ mod tests {
             image::open(output).unwrap().to_rgba8().get_pixel(0, 0).0,
             [0x12, 0xab, 0x34, 128]
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn memory_cache_hits_unchanged_source_and_invalidates_when_source_changes() {
+        let root = std::env::temp_dir().join(format!("xcast-tint-cache-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("icon.svg");
+        fs::write(&source, b"<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'><rect width='1' height='2'/></svg>").unwrap();
+
+        let out1 = render(&source, 0xff8000, &root).unwrap();
+        let misses_after_first = RENDER_MISSES.with(|c| c.get());
+        let out2 = render(&source, 0xff8000, &root).unwrap();
+        assert_eq!(out1, out2);
+        assert_eq!(RENDER_MISSES.with(|c| c.get()), misses_after_first);
+
+        // Changing color or source file length invalidates cache.
+        let out3 = render(&source, 0x00ff80, &root).unwrap();
+        assert_ne!(out1, out3);
+        fs::write(&source, b"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'><rect width='4' height='4'/></svg>").unwrap();
+        let out4 = render(&source, 0xff8000, &root).unwrap();
+        assert_ne!(out1, out4);
         fs::remove_dir_all(root).unwrap();
     }
 }

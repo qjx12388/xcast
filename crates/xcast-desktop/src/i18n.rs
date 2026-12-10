@@ -1,13 +1,79 @@
 //! Host messages only. User text, identifiers, wire values and extension content remain intact.
 use anyhow::{ensure, Context, Result};
-use std::sync::{atomic::{AtomicUsize, Ordering}, OnceLock, RwLock};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    OnceLock, RwLock,
+};
 
 static LANGUAGE: AtomicUsize = AtomicUsize::new(0);
 static PREFERENCE: RwLock<String> = RwLock::new(String::new());
-type Catalog = std::collections::BTreeMap<String, [String; 3]>;
+
+struct TemplateEntry {
+    pattern: String,
+    prefix: String,
+    suffix: String,
+    first_delimiter: String,
+    translations: [String; 3],
+}
+
+struct Catalog {
+    exact: HashMap<String, [String; 3]>,
+    prefixed_by_first_byte: HashMap<u8, Vec<TemplateEntry>>,
+    wildcard_prefix: Vec<TemplateEntry>,
+}
+
+fn build_catalog(raw: BTreeMap<String, [String; 3]>) -> Catalog {
+    let mut exact = HashMap::with_capacity(raw.len());
+    let mut prefixed_by_first_byte: HashMap<u8, Vec<TemplateEntry>> = HashMap::new();
+    let mut wildcard_prefix = Vec::new();
+    for (pattern, translations) in raw {
+        if let Some(first_open) = pattern.find('{') {
+            let prefix = pattern[..first_open].to_owned();
+            let suffix = pattern
+                .rfind('}')
+                .map(|last_close| pattern[last_close + 1..].to_owned())
+                .unwrap_or_default();
+            let first_delimiter = pattern[first_open..]
+                .find('}')
+                .map(|rel_close| {
+                    let after = &pattern[first_open + rel_close + 1..];
+                    after.split('{').next().unwrap_or_default().to_owned()
+                })
+                .unwrap_or_default();
+            let entry = TemplateEntry {
+                pattern: pattern.clone(),
+                prefix,
+                suffix,
+                first_delimiter,
+                translations: translations.clone(),
+            };
+            if let Some(&first_byte) = entry.prefix.as_bytes().first() {
+                prefixed_by_first_byte
+                    .entry(first_byte)
+                    .or_default()
+                    .push(entry);
+            } else {
+                wildcard_prefix.push(entry);
+            }
+        }
+        exact.insert(pattern, translations);
+    }
+    Catalog {
+        exact,
+        prefixed_by_first_byte,
+        wildcard_prefix,
+    }
+}
+
 fn catalog() -> &'static Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    CATALOG.get_or_init(|| serde_json::from_str(include_str!("../locales/messages.json")).expect("validated message catalog"))
+    CATALOG.get_or_init(|| {
+        let raw: BTreeMap<String, [String; 3]> =
+            serde_json::from_str(include_str!("../locales/messages.json"))
+                .expect("validated message catalog");
+        build_catalog(raw)
+    })
 }
 
 fn resolve(value: &str) -> usize {
@@ -17,14 +83,50 @@ fn resolve(value: &str) -> usize {
     } else if value.starts_with("ja") { 3 } else { 0 }
 }
 
+#[cfg(target_os = "macos")]
+fn macos_preferred_language() -> Option<String> {
+    use objc::{class, msg_send, rc::autoreleasepool, runtime::Object, sel, sel_impl};
+
+    autoreleasepool(|| unsafe {
+        let langs: *mut Object = msg_send![class!(NSLocale), preferredLanguages];
+        if langs.is_null() {
+            return None;
+        }
+        let count: usize = msg_send![langs, count];
+        for index in 0..count {
+            let item: *mut Object = msg_send![langs, objectAtIndex: index];
+            if item.is_null() {
+                continue;
+            }
+            let ptr: *const std::ffi::c_char = msg_send![item, UTF8String];
+            if ptr.is_null() {
+                continue;
+            }
+            let lang = std::ffi::CStr::from_ptr(ptr).to_string_lossy();
+            let trimmed = lang.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_owned());
+            }
+        }
+        None
+    })
+}
+
 fn system_language() -> String {
     #[cfg(target_os = "macos")]
-    if let Some(value) = std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLanguages"])
-        .output().ok().filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8_lossy(&o.stdout).split([',', '\n'])
-            .map(|s| s.trim_matches(|c: char| c.is_whitespace() || "()\"".contains(c)))
-            .find(|s| !s.is_empty()).map(str::to_owned)) {
+    if let Some(value) = macos_preferred_language() {
         return value;
+    }
+    for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(value) = std::env::var(key) {
+            let trimmed = value.trim();
+            if !trimmed.is_empty()
+                && !trimmed.eq_ignore_ascii_case("C")
+                && !trimmed.eq_ignore_ascii_case("POSIX")
+            {
+                return trimmed.to_owned();
+            }
+        }
     }
     sys_locale::get_locale().unwrap_or_else(|| "en".into())
 }
@@ -76,25 +178,58 @@ pub fn emoji_name(symbol: &'static xcast_core::emoji_symbols::EmojiSymbol) -> &'
     if locale == xcast_core::emoji_symbols::EmojiLocale::English { return &symbol.name; }
     xcast_core::emoji_symbols::localized_name(&symbol.value, locale).unwrap_or(&symbol.name)
 }
+fn apply_template(entry: &TemplateEntry, language: usize, value: &str) -> Option<String> {
+    if !value.starts_with(&entry.prefix) || !value.ends_with(&entry.suffix) {
+        return None;
+    }
+    if !entry.first_delimiter.is_empty() && !value[entry.prefix.len()..].contains(&entry.first_delimiter) {
+        return None;
+    }
+    let captures = captures(&entry.pattern, value)?;
+    let mut translated = String::with_capacity(value.len() + 16);
+    let mut template = entry.translations[language - 1].as_str();
+    let mut used = vec![false; captures.len()];
+    while let Some(start) = template.find('{') {
+        translated.push_str(&template[..start]);
+        let Some(end) = template[start..].find('}').map(|n| start + n + 1) else {
+            break;
+        };
+        let token = &template[start..end];
+        if let Some((index, (_, captured))) = captures
+            .iter()
+            .enumerate()
+            .find(|(index, (key, _))| !used[*index] && *key == token)
+        {
+            translated.push_str(captured);
+            used[index] = true;
+        } else {
+            translated.push_str(token);
+        }
+        template = &template[end..];
+    }
+    translated.push_str(template);
+    Some(translated)
+}
+
 fn text_in(language: usize, value: &str) -> String {
-    if language == 0 { return value.into(); }
-    if let Some(translations) = catalog().get(value) { return translations[language - 1].clone(); }
-    for (pattern, translations) in catalog().iter().filter(|(pattern, _)| pattern.contains('{')) {
-        if let Some(captures) = captures(pattern, value) {
-            let mut translated = String::new();
-            let mut template = translations[language - 1].as_str();
-            let mut used = vec![false; captures.len()];
-            while let Some(start) = template.find('{') {
-                translated.push_str(&template[..start]);
-                let Some(end) = template[start..].find('}').map(|n| start+n+1) else { break; };
-                let token = &template[start..end];
-                if let Some((index, (_, value))) = captures.iter().enumerate().find(|(index, (key, _))| !used[*index] && *key == token) {
-                    translated.push_str(value);
-                    used[index] = true;
-                } else { translated.push_str(token); }
-                template = &template[end..];
+    if language == 0 {
+        return value.into();
+    }
+    let catalog = catalog();
+    if let Some(translations) = catalog.exact.get(value) {
+        return translations[language - 1].clone();
+    }
+    if let Some(&first_byte) = value.as_bytes().first() {
+        if let Some(candidates) = catalog.prefixed_by_first_byte.get(&first_byte) {
+            for entry in candidates {
+                if let Some(translated) = apply_template(entry, language, value) {
+                    return translated;
+                }
             }
-            translated.push_str(template);
+        }
+    }
+    for entry in &catalog.wildcard_prefix {
+        if let Some(translated) = apply_template(entry, language, value) {
             return translated;
         }
     }
@@ -161,7 +296,7 @@ mod tests {
     }
     #[test]
     fn catalog_complete_and_placeholders_preserved() {
-        for (source, translations) in catalog() {
+        for (source, translations) in &catalog().exact {
             assert!(translations.iter().all(|v| !v.trim().is_empty()), "empty translation: {source}");
             let placeholders = |s: &str| {
                 let mut result = Vec::new(); let mut rest = s;
@@ -173,5 +308,68 @@ mod tests {
             };
             for translation in translations { assert_eq!(placeholders(source),placeholders(translation),"{source}"); }
         }
+    }
+
+    #[test]
+    fn indexed_template_lookup_matches_prefixed_wildcard_and_unmatched_strings() {
+        let samples = [
+            "Search",
+            "Paste failed: denied. The selected item remains on the clipboard.",
+            "Sort: Recently Updated",
+            "42 items",
+            "12w · 3/5 tasks",
+            "12w · 64c",
+            "3 local extension(s)",
+            "Retention: 30 days / 500 items",
+            "Dynamic unmatched user text 12345 / 中文 / 日本語",
+        ];
+        let raw: BTreeMap<String, [String; 3]> =
+            serde_json::from_str(include_str!("../locales/messages.json")).unwrap();
+        let naive = |language: usize, value: &str| -> String {
+            if language == 0 {
+                return value.into();
+            }
+            if let Some(translations) = raw.get(value) {
+                return translations[language - 1].clone();
+            }
+            for (pattern, translations) in raw.iter().filter(|(p, _)| p.contains('{')) {
+                if let Some(caps) = captures(pattern, value) {
+                    let mut translated = String::new();
+                    let mut template = translations[language - 1].as_str();
+                    let mut used = vec![false; caps.len()];
+                    while let Some(start) = template.find('{') {
+                        translated.push_str(&template[..start]);
+                        let Some(end) = template[start..].find('}').map(|n| start + n + 1) else {
+                            break;
+                        };
+                        let token = &template[start..end];
+                        if let Some((idx, (_, val))) = caps
+                            .iter()
+                            .enumerate()
+                            .find(|(idx, (k, _))| !used[*idx] && *k == token)
+                        {
+                            translated.push_str(val);
+                            used[idx] = true;
+                        } else {
+                            translated.push_str(token);
+                        }
+                        template = &template[end..];
+                    }
+                    translated.push_str(template);
+                    return translated;
+                }
+            }
+            value.into()
+        };
+        for language in 0..=3 {
+            for sample in samples {
+                assert_eq!(
+                    text_in(language, sample),
+                    naive(language, sample),
+                    "mismatch for lang={language}, sample={sample:?}"
+                );
+            }
+        }
+        assert!(!system_language().trim().is_empty());
     }
 }
