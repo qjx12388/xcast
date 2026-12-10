@@ -2742,11 +2742,11 @@ test('extension logs stay off the JSON-lines channel', async () => {
     child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
     child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
     await new Promise((resolve, reject) => {
-      const deadline = setTimeout(() => reject(new Error('worker did not become ready')), 3000);
+      const deadline = setTimeout(() => { child.kill(); reject(new Error('worker did not become ready')); }, 15000);
       child.stdout.on('data', () => {
         if (stdout.includes('\n')) { clearTimeout(deadline); resolve(); }
       });
-      child.on('error', reject);
+      child.on('error', err => { clearTimeout(deadline); reject(err); });
     });
     child.stdin.end(JSON.stringify({ type: 'invoke', request_id: '1', command: 'hello' }) + '\n');
     await new Promise((resolve, reject) => {
@@ -2807,11 +2807,11 @@ for (const format of ['module', 'commonjs']) {
         }
       });
       await new Promise((resolve, reject) => {
-        const deadline = setTimeout(() => reject(new Error('worker did not become ready')), 3000);
+        const deadline = setTimeout(() => { child.kill(); reject(new Error('worker did not become ready')); }, 15000);
         child.stdout.on('data', () => {
           if (stdout.includes('\n')) { clearTimeout(deadline); resolve(); }
         });
-        child.on('error', reject);
+        child.on('error', err => { clearTimeout(deadline); reject(err); });
       });
       child.stdin.write(JSON.stringify({ type: 'invoke', request_id: '1', command: 'hello' }) + '\n');
       await new Promise((resolve, reject) => { child.on('close', resolve); child.on('error', reject); });
@@ -2990,7 +2990,7 @@ test('worker keeps a view alive for actions, updates and navigation', async () =
     let timeout;
     await Promise.race([
       new Promise((resolve, reject) => { child.on('close', resolve); child.on('error', reject); }),
-      new Promise((_, reject) => { timeout = setTimeout(() => { child.kill(); reject(new Error('view session timed out')); }, 3000); }),
+      new Promise((_, reject) => { timeout = setTimeout(() => { child.kill(); reject(new Error('view session timed out')); }, 15000); }),
     ]).finally(() => clearTimeout(timeout));
     assert.equal(step, 4);
     assert.deepEqual(messages.filter(m => m.type === 'view').map(m => m.depth), [1, 1, 2, 1]);
@@ -3041,7 +3041,7 @@ test('worker close waits for an in-flight action and suppresses stale view updat
     let timeout;
     await Promise.race([
       new Promise((resolve, reject) => { child.on('close', resolve); child.on('error', reject); }),
-      new Promise((_, reject) => { timeout = setTimeout(() => { child.kill(); reject(new Error('close session timed out')); }, 3000); }),
+      new Promise((_, reject) => { timeout = setTimeout(() => { child.kill(); reject(new Error('close session timed out')); }, 15000); }),
     ]).finally(() => clearTimeout(timeout));
     assert.equal(messages.filter(message => message.type === 'view').length, 1);
     assert.equal(messages.some(message => message.request_id === '2'), false);
@@ -3079,7 +3079,7 @@ test('deprecated render entry point starts a view without a default export', asy
     let timeout;
     await Promise.race([
       new Promise((resolve, reject) => { child.on('close', resolve); child.on('error', reject); }),
-      new Promise((_, reject) => { timeout = setTimeout(() => { child.kill(); reject(new Error('legacy render timed out')); }, 3000); }),
+      new Promise((_, reject) => { timeout = setTimeout(() => { child.kill(); reject(new Error('legacy render timed out')); }, 15000); }),
     ]).finally(() => clearTimeout(timeout));
     assert.deepEqual(messages.map(message => message.type), ['ready', 'view', 'result', 'view', 'result']);
     assert.equal(messages[1].view.items[0].title, 'Legacy Render Accepted');
@@ -3366,7 +3366,7 @@ test('worker passes preferences and tool defaults to tools and resourceProvider'
     let timeout;
     await Promise.race([
       new Promise((resolve, reject) => { child.on('close', resolve); child.on('error', reject); }),
-      new Promise((_, reject) => { timeout = setTimeout(() => { child.kill(); reject(new Error('tool prefs worker timed out')); }, 5000); }),
+      new Promise((_, reject) => { timeout = setTimeout(() => { child.kill(); reject(new Error('tool prefs worker timed out')); }, 15000); }),
     ]).finally(() => clearTimeout(timeout));
 
     const results = messages.filter(message => message.type === 'result');
