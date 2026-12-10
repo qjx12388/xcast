@@ -729,13 +729,20 @@ struct Launcher {
     snippet_transfer_generation: u64,
     emoji_keyword_editor: Option<EmojiKeywordEditor>,
     subview: Option<SubView>,
-    clipboard_cache: Vec<xcast_core::ClipboardItem>,
+    clipboard_cache: Vec<xcast_core::ClipboardListItem>,
+    clipboard_cache_key: Option<(String, xcast_core::ClipboardFilter)>,
+    clipboard_cache_dirty: bool,
+    clipboard_rows_dirty: bool,
+    clipboard_selected_preview: Option<(String, String)>,
     clipboard_file_status: HashMap<String, ClipboardFileAvailability>,
     clipboard_file_inflight_ids: HashSet<String>,
     clipboard_file_check_gen: u64,
     clipboard_file_check_tx: Option<std::sync::mpsc::Sender<ClipboardFileCheckMsg>>,
     clipboard_file_check_rx: Option<std::sync::mpsc::Receiver<ClipboardFileCheckMsg>>,
-    clipboard_last_hash: Option<String>,
+    clipboard_prune_rx: Option<std::sync::mpsc::Receiver<usize>>,
+    clipboard_last_prune: Instant,
+    clipboard_last_change_count: Option<isize>,
+    clipboard_last_text: Option<String>,
     clipboard_last_poll: Instant,
     clipboard_capture_enabled: bool,
     clipboard_queue: std::collections::VecDeque<String>,
@@ -785,6 +792,7 @@ struct Launcher {
     script_rx: Option<ScriptRunRx>,
     script_inline_outputs: HashMap<String, (String, Instant)>,
     script_refresh_last_check: Instant,
+    script_refresh_rx: Option<std::sync::mpsc::Receiver<Option<xcast_core::script_commands::PortableScript>>>,
     window_gaps: xcast_core::window_layouts::WindowGaps,
     window_undo: xcast_core::window_layouts::WindowUndoHistory,
     window_pinned: xcast_core::window_layouts::PinnedTileState,
@@ -798,9 +806,13 @@ struct Launcher {
     keep_awake: xcast_launcher::platform_ops::KeepAwakeGuard,
     auto_quit_config: xcast_core::auto_quit::AutoQuitConfig,
     fallback_config: xcast_core::fallback_commands::FallbackConfig,
-    auto_quit_tracker: xcast_core::auto_quit::AutoQuitTracker,
+    auto_quit_tracker: Arc<std::sync::Mutex<xcast_core::auto_quit::AutoQuitTracker>>,
+    auto_quit_inflight: Arc<AtomicBool>,
     auto_quit_last_check: Instant,
+    focus_enforce_inflight: Arc<AtomicBool>,
     focus_last_enforce: Instant,
+    backup_schedule_enabled: bool,
+    backup_inflight: Arc<AtomicBool>,
     backup_last_check: Instant,
     sync_rx: Option<std::sync::mpsc::Receiver<Result<xcast_core::cloud_sync::SyncReport>>>,
     sync_last_run: Instant,
@@ -1542,6 +1554,11 @@ impl Launcher {
             .clipboard_settings()
             .map(|s| s.enabled)
             .unwrap_or(false);
+        let initial_backup_schedule_enabled = xcast_core::BackupScheduleConfig::load_from(
+            &xcast_core::BackupScheduleConfig::default_path(),
+        )
+        .map(|cfg| cfg.frequency.interval_secs().is_some())
+        .unwrap_or(false);
         let initial_focus = match xcast_core::focus::FocusSession::load_active(
             &xcast_core::focus::session_path(),
             xcast_core::focus::unix_now(),
@@ -1579,12 +1596,19 @@ impl Launcher {
             emoji_keyword_editor: None,
             subview: None,
             clipboard_cache: vec![],
+            clipboard_cache_key: None,
+            clipboard_cache_dirty: true,
+            clipboard_rows_dirty: true,
+            clipboard_selected_preview: None,
             clipboard_file_status: HashMap::new(),
             clipboard_file_inflight_ids: HashSet::new(),
             clipboard_file_check_gen: 0,
             clipboard_file_check_tx: None,
             clipboard_file_check_rx: None,
-            clipboard_last_hash: None,
+            clipboard_prune_rx: None,
+            clipboard_last_prune: Instant::now(),
+            clipboard_last_change_count: None,
+            clipboard_last_text: None,
             clipboard_last_poll: Instant::now() - Duration::from_secs(5),
             clipboard_capture_enabled: initial_clipboard_enabled,
             clipboard_queue: std::collections::VecDeque::new(),
@@ -1635,6 +1659,7 @@ impl Launcher {
             script_rx: None,
             script_inline_outputs: HashMap::new(),
             script_refresh_last_check: Instant::now(),
+            script_refresh_rx: None,
             window_gaps: xcast_core::window_layouts::WindowGaps::load_from(
                 &xcast_core::window_layouts::WindowGaps::path(),
             )
@@ -1660,9 +1685,15 @@ impl Launcher {
                 &xcast_core::fallback_commands::FallbackConfig::default_path(),
             )
             .unwrap_or_default(),
-            auto_quit_tracker: xcast_core::auto_quit::AutoQuitTracker::default(),
+            auto_quit_tracker: Arc::new(std::sync::Mutex::new(
+                xcast_core::auto_quit::AutoQuitTracker::default(),
+            )),
+            auto_quit_inflight: Arc::new(AtomicBool::new(false)),
             auto_quit_last_check: Instant::now() - Duration::from_secs(30),
+            focus_enforce_inflight: Arc::new(AtomicBool::new(false)),
             focus_last_enforce: Instant::now() - Duration::from_secs(5),
+            backup_schedule_enabled: initial_backup_schedule_enabled,
+            backup_inflight: Arc::new(AtomicBool::new(false)),
             backup_last_check: Instant::now() - Duration::from_secs(300),
             sync_rx: None,
             sync_last_run: Instant::now() - Duration::from_secs(60),
@@ -2491,74 +2522,95 @@ impl Launcher {
                     }
                 }
                 SubView::ClipboardHistory { filter } => {
-                    let settings = self.store.clipboard_settings().unwrap_or_default();
-                    self.clipboard_capture_enabled = settings.enabled;
-                    match self.store.clipboard_history_filtered(&query, filter, 150) {
-                        Ok(items) => {
-                            let queue = &self.clipboard_queue;
-                            let file_status = &self.clipboard_file_status;
-                            self.results = items
-                                .iter()
-                                .map(|item| {
-                                    let mut row = clipboard_entry_row_with_availability(
-                                        item,
-                                        file_status.get(&item.id).copied(),
-                                    );
-                                    if let Some(pos) = queue.iter().position(|id| id == &item.id) {
-                                        row.subtitle =
-                                            format!("[Q#{}] {}", pos + 1, row.subtitle);
-                                    }
-                                    row
-                                })
-                                .collect();
-                            let pending_checks: Vec<(String, Vec<PathBuf>)> = items
-                                .iter()
-                                .filter(|item| {
-                                    item.is_file()
-                                        && !self.clipboard_file_status.contains_key(&item.id)
-                                        && !self.clipboard_file_inflight_ids.contains(&item.id)
-                                })
-                                .take(MAX_CLIPBOARD_FILE_CHECKS)
-                                .filter_map(|item| {
-                                    let paths = clipboard_item_paths(item);
-                                    (!paths.is_empty()).then(|| (item.id.clone(), paths))
-                                })
-                                .collect();
-                            self.clipboard_cache = items;
-                            if !pending_checks.is_empty() {
-                                let requested_ids: Vec<String> = pending_checks
+                    let need_query = should_reload_clipboard_cache(
+                        self.clipboard_cache_dirty,
+                        self.clipboard_cache_key.as_ref(),
+                        &query,
+                        filter,
+                    );
+                    if need_query {
+                        match self
+                            .store
+                            .clipboard_history_summaries_filtered(&query, filter, 150)
+                        {
+                            Ok(items) => {
+                                let pending_checks: Vec<(String, Vec<PathBuf>)> = items
                                     .iter()
-                                    .map(|(id, _)| id.clone())
+                                    .filter(|item| {
+                                        item.is_file()
+                                            && !self.clipboard_file_status.contains_key(&item.id)
+                                            && !self.clipboard_file_inflight_ids.contains(&item.id)
+                                    })
+                                    .take(MAX_CLIPBOARD_FILE_CHECKS)
+                                    .filter_map(|item| {
+                                        let paths = clipboard_item_paths(item);
+                                        (!paths.is_empty()).then(|| (item.id.clone(), paths))
+                                    })
                                     .collect();
-                                for id in &requested_ids {
-                                    self.clipboard_file_inflight_ids.insert(id.clone());
-                                }
-                                if self.clipboard_file_check_tx.is_none()
-                                    || self.clipboard_file_check_rx.is_none()
-                                {
-                                    let (tx, rx) = std::sync::mpsc::channel();
-                                    self.clipboard_file_check_tx = Some(tx);
-                                    self.clipboard_file_check_rx = Some(rx);
-                                }
-                                if let Some(tx) = self.clipboard_file_check_tx.clone() {
-                                    let gen = self.clipboard_file_check_gen;
-                                    cx.background_executor()
-                                        .spawn(async move {
-                                            let checked = check_clipboard_file_batch(
-                                                pending_checks,
-                                                CLIPBOARD_FILE_CHECK_BUDGET,
-                                            );
-                                            let _ = tx.send((gen, requested_ids, checked));
-                                        })
-                                        .detach();
+                                self.clipboard_cache = items;
+                                self.clipboard_cache_key = Some((query.clone(), filter));
+                                self.clipboard_cache_dirty = false;
+                                self.clipboard_rows_dirty = true;
+                                self.clipboard_selected_preview = None;
+                                if !pending_checks.is_empty() {
+                                    let requested_ids: Vec<String> = pending_checks
+                                        .iter()
+                                        .map(|(id, _)| id.clone())
+                                        .collect();
+                                    for id in &requested_ids {
+                                        self.clipboard_file_inflight_ids.insert(id.clone());
+                                    }
+                                    if self.clipboard_file_check_tx.is_none()
+                                        || self.clipboard_file_check_rx.is_none()
+                                    {
+                                        let (tx, rx) = std::sync::mpsc::channel();
+                                        self.clipboard_file_check_tx = Some(tx);
+                                        self.clipboard_file_check_rx = Some(rx);
+                                    }
+                                    if let Some(tx) = self.clipboard_file_check_tx.clone() {
+                                        let gen = self.clipboard_file_check_gen;
+                                        cx.background_executor()
+                                            .spawn(async move {
+                                                let checked = check_clipboard_file_batch(
+                                                    pending_checks,
+                                                    CLIPBOARD_FILE_CHECK_BUDGET,
+                                                );
+                                                let _ = tx.send((gen, requested_ids, checked));
+                                            })
+                                            .detach();
+                                    }
                                 }
                             }
+                            Err(error) => {
+                                self.clipboard_cache.clear();
+                                self.clipboard_cache_key = None;
+                                self.clipboard_cache_dirty = true;
+                                self.clipboard_rows_dirty = false;
+                                self.clipboard_selected_preview = None;
+                                self.results.clear();
+                                self.status = error.to_string();
+                            }
                         }
-                        Err(error) => {
-                            self.clipboard_cache.clear();
-                            self.results.clear();
-                            self.status = error.to_string();
-                        }
+                    }
+                    if self.clipboard_rows_dirty {
+                        let queue = &self.clipboard_queue;
+                        let file_status = &self.clipboard_file_status;
+                        self.results = self
+                            .clipboard_cache
+                            .iter()
+                            .map(|item| {
+                                let mut row = clipboard_entry_row_with_availability(
+                                    item,
+                                    file_status.get(&item.id).copied(),
+                                );
+                                if let Some(pos) = queue.iter().position(|id| id == &item.id) {
+                                    row.subtitle =
+                                        format!("[Q#{}] {}", pos + 1, row.subtitle);
+                                }
+                                row
+                            })
+                            .collect();
+                        self.clipboard_rows_dirty = false;
                     }
                 }
                 SubView::FileSearch => {
@@ -3404,6 +3456,7 @@ impl Launcher {
                         &xcast_core::BackupScheduleConfig::default_path(),
                     )
                     .unwrap_or_default();
+                    self.backup_schedule_enabled = cfg.frequency.interval_secs().is_some();
                     self.results = vec![
                         Entry {
                             id: "backup-sched:cycle".into(),
@@ -4160,6 +4213,7 @@ impl Launcher {
                 }
             }
             self.selected = self.selected.min(self.results.len().saturating_sub(1));
+            self.sync_selected_clipboard_preview();
             cx.notify();
             return;
         }
@@ -4765,6 +4819,11 @@ impl Launcher {
                 .clipboard_settings()
                 .map(|s| s.enabled)
                 .unwrap_or(false);
+            self.clipboard_cache_dirty = true;
+            self.clipboard_rows_dirty = true;
+            self.clipboard_cache_key = None;
+            self.clipboard_selected_preview = None;
+            self.spawn_clipboard_prune(cx);
             self.enter_subview(
                 SubView::ClipboardHistory {
                     filter: xcast_core::ClipboardFilter::All,
@@ -5304,16 +5363,26 @@ impl Launcher {
                             cx.notify();
                             return;
                         }
-                        if let Some(text) = &clip.text {
-                            self.clipboard_last_hash = Some(clip.content_hash());
-                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                            self.status = i18n::text("Copied to clipboard");
-                            window.minimize_window();
-                            cx.notify();
-                        } else if let Some(first_path) = clipboard_item_paths(clip).first() {
+                        if clip.has_plain_text {
+                            if let Some(text) = self
+                                .store
+                                .clipboard_item_by_id(&clip.id)
+                                .ok()
+                                .flatten()
+                                .and_then(|full| full.text)
+                            {
+                                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                                self.record_seen_clipboard_text(text);
+                                self.status = i18n::text("Copied to clipboard");
+                                window.minimize_window();
+                                cx.notify();
+                                return;
+                            }
+                        }
+                        if let Some(first_path) = clipboard_item_paths(clip).first() {
                             let path_str = first_path.to_string_lossy().into_owned();
-                            self.clipboard_last_hash = Some(clip.content_hash());
-                            cx.write_to_clipboard(ClipboardItem::new_string(path_str));
+                            cx.write_to_clipboard(ClipboardItem::new_string(path_str.clone()));
+                            self.record_seen_clipboard_text(path_str);
                             self.status = i18n::text("Copied file path to clipboard");
                             window.minimize_window();
                             cx.notify();
@@ -6101,6 +6170,72 @@ impl Launcher {
             .map(|info| (file.path.clone(), info));
     }
 
+    fn sync_selected_clipboard_preview(&mut self) {
+        if !matches!(self.subview, Some(SubView::ClipboardHistory { .. })) {
+            return;
+        }
+        let Some(item) = self.clipboard_cache.get(self.selected) else {
+            self.clipboard_selected_preview = None;
+            return;
+        };
+        if self
+            .clipboard_selected_preview
+            .as_ref()
+            .is_some_and(|(cached_id, _)| cached_id == &item.id)
+        {
+            return;
+        }
+        let body = if item.is_file() && !item.has_plain_text {
+            clipboard_item_paths(item)
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else if item.has_plain_text && (item.char_count > 200 || item.line_count > 1) {
+            self.store
+                .clipboard_item_by_id(&item.id)
+                .ok()
+                .flatten()
+                .and_then(|full| full.text)
+                .map(|text| text.chars().take(1_500).collect::<String>())
+                .unwrap_or_else(|| item.preview_text.clone())
+        } else if item.has_plain_text {
+            item.preview_text.clone()
+        } else {
+            item.display_title()
+                .unwrap_or("")
+                .chars()
+                .take(1_500)
+                .collect()
+        };
+        self.clipboard_selected_preview = Some((item.id.clone(), body));
+    }
+
+    fn record_seen_clipboard_text(&mut self, text: String) {
+        self.clipboard_last_change_count = system_clipboard_change_count();
+        self.clipboard_last_text =
+            (!text.is_empty() && text.len() <= MAX_CLIPBOARD_POLL_TEXT_BYTES).then_some(text);
+    }
+
+    fn spawn_clipboard_prune(&mut self, cx: &mut Context<Self>) {
+        if self.clipboard_prune_rx.is_some() {
+            return;
+        }
+        self.clipboard_last_prune = Instant::now();
+        let db_path = default_db_path();
+        let now = xcast_core::focus::unix_now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.clipboard_prune_rx = Some(rx);
+        cx.background_executor()
+            .spawn(async move {
+                let deleted = Store::open(&db_path)
+                    .and_then(|store| store.prune_clipboard_count(now))
+                    .unwrap_or(0);
+                let _ = tx.send(deleted);
+            })
+            .detach();
+    }
+
     fn collect_extension_groups(&self) -> Vec<ExtensionGroup> {
         let scripts: Vec<Entry> = self
             .store
@@ -6257,6 +6392,10 @@ impl Launcher {
     fn leave_subview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.subview = None;
         self.clipboard_cache.clear();
+        self.clipboard_cache_key = None;
+        self.clipboard_cache_dirty = true;
+        self.clipboard_rows_dirty = true;
+        self.clipboard_selected_preview = None;
         self.clipboard_file_status.clear();
         self.clipboard_file_inflight_ids.clear();
         self.clipboard_file_check_gen = self.clipboard_file_check_gen.wrapping_add(1);
@@ -6875,6 +7014,10 @@ impl Launcher {
                             let clip_id = clip.id.clone();
                             self.store.delete_clipboard(&clip_id)?;
                             self.clipboard_queue.retain(|id| id != &clip_id);
+                            self.clipboard_file_status.remove(&clip_id);
+                            self.clipboard_file_inflight_ids.remove(&clip_id);
+                            self.clipboard_cache_dirty = true;
+                            self.clipboard_selected_preview = None;
                             self.status = i18n::text("Clipboard item deleted");
                         }
                     } else {
@@ -6955,6 +7098,8 @@ impl Launcher {
                     settings.enabled = !settings.enabled;
                     self.store.set_clipboard_settings(&settings)?;
                     self.clipboard_capture_enabled = settings.enabled;
+                    self.clipboard_cache_dirty = true;
+                    self.clipboard_selected_preview = None;
                     self.status = i18n::text(if settings.enabled {
                         "Clipboard capture enabled (local only)"
                     } else {
@@ -6966,6 +7111,7 @@ impl Launcher {
                         let next = next_clipboard_filter(filter);
                         self.subview = Some(SubView::ClipboardHistory { filter: next });
                         self.selected = 0;
+                        self.clipboard_selected_preview = None;
                         self.status = format!(
                             "{}: {}",
                             i18n::text("Filter"),
@@ -6977,22 +7123,25 @@ impl Launcher {
                     if let Some(clip) = self.clipboard_cache.get(self.selected) {
                         let next = !clip.pinned;
                         self.store.pin_clipboard(&clip.id, next)?;
+                        self.clipboard_cache_dirty = true;
+                        self.clipboard_selected_preview = None;
                         self.status = i18n::text(if next { "Pinned" } else { "Unpinned" });
                     }
                 }
                 Action::ClipboardClearUnpinned => {
                     let removed = self.store.delete_unpinned_clipboard_history()?;
-                    let remaining: std::collections::HashSet<String> = self
+                    let remaining: HashSet<String> = self
                         .store
-                        .clipboard_history("", 500)
+                        .clipboard_item_ids()
                         .unwrap_or_default()
                         .into_iter()
-                        .map(|item| item.id)
                         .collect();
                     self.clipboard_queue.retain(|id| remaining.contains(id));
                     self.clipboard_file_status.retain(|id, _| remaining.contains(id));
                     self.clipboard_file_inflight_ids
                         .retain(|id| remaining.contains(id));
+                    self.clipboard_cache_dirty = true;
+                    self.clipboard_selected_preview = None;
                     self.status = format!("{removed} {}", i18n::text("unpinned items removed"));
                 }
                 Action::ClipboardCaptureCurrent => {
@@ -7001,13 +7150,17 @@ impl Launcher {
                             self.status = i18n::text("Clipboard is empty");
                         } else {
                             let clip = xcast_core::ClipboardItem {
-                                text: Some(text),
+                                text: Some(text.clone()),
                                 ..Default::default()
                             };
-                            self.clipboard_last_hash = Some(clip.content_hash());
                             let saved = self
                                 .store
                                 .capture_clipboard_once(&clip, xcast_core::focus::unix_now())?;
+                            self.record_seen_clipboard_text(text);
+                            if saved {
+                                self.clipboard_cache_dirty = true;
+                                self.clipboard_selected_preview = None;
+                            }
                             self.status = i18n::text(if saved {
                                 "Captured current clipboard item"
                             } else {
@@ -7021,6 +7174,7 @@ impl Launcher {
                 Action::ClipboardQueueToggle => {
                     if let Some(clip) = self.clipboard_cache.get(self.selected) {
                         let added = toggle_clipboard_queue(&mut self.clipboard_queue, &clip.id);
+                        self.clipboard_rows_dirty = true;
                         self.status = if added {
                             format!(
                                 "{} (#{})",
@@ -7034,21 +7188,11 @@ impl Launcher {
                 }
                 Action::ClipboardCopyNextQueued => {
                     if let Some(id) = dequeue_clipboard_queue(&mut self.clipboard_queue) {
-                        let clip = self
-                            .clipboard_cache
-                            .iter()
-                            .find(|item| item.id == id)
-                            .cloned()
-                            .or_else(|| {
-                                self.store
-                                    .clipboard_history("", 500)
-                                    .ok()
-                                    .and_then(|all| all.into_iter().find(|item| item.id == id))
-                            });
-                        if let Some(item) = clip {
-                            if let Some(text) = &item.text {
-                                self.clipboard_last_hash = Some(item.content_hash());
+                        self.clipboard_rows_dirty = true;
+                        if let Some(item) = self.store.clipboard_item_by_id(&id).ok().flatten() {
+                            if let Some(text) = item.text {
                                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                                self.record_seen_clipboard_text(text);
                                 self.status = format!(
                                     "{} ({} {})",
                                     i18n::text("Copied queued item"),
@@ -7068,6 +7212,7 @@ impl Launcher {
                 }
                 Action::ClipboardClearQueue => {
                     self.clipboard_queue.clear();
+                    self.clipboard_rows_dirty = true;
                     self.status = i18n::text("Paste queue cleared");
                 }
                 Action::FileBrowseFolder => {
@@ -8089,6 +8234,7 @@ impl Launcher {
                     let mut cfg = xcast_core::BackupScheduleConfig::load_from(&path)?;
                     cfg.frequency = cfg.frequency.next();
                     cfg.save_to(&path)?;
+                    self.backup_schedule_enabled = cfg.frequency.interval_secs().is_some();
                     self.status = format!(
                         "{}: {}",
                         i18n::text("Scheduled Backups"),
@@ -9632,7 +9778,12 @@ impl Launcher {
                         )?;
                     }
                 }
-                Action::Refresh => self.scan(cx),
+                Action::Refresh => {
+                    self.clipboard_cache_dirty = true;
+                    self.clipboard_rows_dirty = true;
+                    self.clipboard_selected_preview = None;
+                    self.scan(cx);
+                }
                 Action::OpenPreferences => {
                     if !matches!(self.subview, Some(SubView::Preferences)) {
                         self.enter_subview(
@@ -9657,6 +9808,7 @@ impl Launcher {
                     self.action_input.update(cx, |input, cx| {
                         input.set_placeholder(&i18n::text("Search actions"), cx)
                     });
+                    self.clipboard_rows_dirty = true;
                     self.refresh_inline_emoji(cx);
                     self.refresh(cx);
                     self.scan(cx);
@@ -10182,8 +10334,12 @@ impl Launcher {
                     );
                 } else if dir == "up" {
                     self.selected = self.selected.saturating_sub(1);
+                    self.sync_selected_file_preview();
+                    self.sync_selected_clipboard_preview();
                 } else {
                     self.selected = (self.selected + 1).min(self.results.len().saturating_sub(1));
+                    self.sync_selected_file_preview();
+                    self.sync_selected_clipboard_preview();
                 }
                 self.scroll
                     .scroll_to_item(self.selected_scroll_index(), ScrollStrategy::Top);
@@ -10440,11 +10596,13 @@ impl Launcher {
                 self.selected = self.selected.saturating_sub(1);
                 self.pending_force_kill_pid = None;
                 self.sync_selected_file_preview();
+                self.sync_selected_clipboard_preview();
             }
             "down" => {
                 self.selected = (self.selected + 1).min(self.results.len().saturating_sub(1));
                 self.pending_force_kill_pid = None;
                 self.sync_selected_file_preview();
+                self.sync_selected_clipboard_preview();
             }
             _ => return,
         }
@@ -10623,24 +10781,30 @@ impl Launcher {
                 };
                 let file_availability = self.clipboard_file_status.get(&item.id).copied();
                 let missing_badge = file_availability.and_then(clipboard_file_badge_label);
-                let body: String = if item.is_file() && item.text.as_deref().unwrap_or("").is_empty()
-                {
-                    clipboard_item_paths(item)
-                        .iter()
-                        .map(|p| p.display().to_string())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                } else {
-                    item.text
-                        .as_deref()
-                        .or_else(|| item.display_title())
-                        .unwrap_or("")
-                        .chars()
-                        .take(1_500)
-                        .collect()
-                };
-                let chars = item.text.as_deref().map(|t| t.chars().count()).unwrap_or(0);
-                let lines = item.text.as_deref().map(|t| t.lines().count()).unwrap_or(0);
+                let body: String = self
+                    .clipboard_selected_preview
+                    .as_ref()
+                    .filter(|(cached_id, _)| cached_id == &item.id)
+                    .map(|(_, cached_body)| cached_body.clone())
+                    .unwrap_or_else(|| {
+                        if item.is_file() && !item.has_plain_text {
+                            clipboard_item_paths(item)
+                                .iter()
+                                .map(|p| p.display().to_string())
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        } else if item.has_plain_text {
+                            item.preview_text.clone()
+                        } else {
+                            item.display_title()
+                                .unwrap_or("")
+                                .chars()
+                                .take(1_500)
+                                .collect()
+                        }
+                    });
+                let chars = item.char_count;
+                let lines = item.line_count;
                 let queue_pos = self
                     .clipboard_queue
                     .iter()
@@ -13002,6 +13166,7 @@ impl Render for Launcher {
                                             this.selected = index;
                                             this.pending_force_kill_pid = None;
                                             this.sync_selected_file_preview();
+                                            this.sync_selected_clipboard_preview();
                                             this.run_selected(window, cx);
                                         }))
                                 }
@@ -15314,10 +15479,43 @@ fn main() -> Result<()> {
                                 );
                             }
                             if any_updated {
+                                this.clipboard_rows_dirty = true;
                                 if matches!(this.subview, Some(SubView::ClipboardHistory { .. })) {
                                     this.refresh(cx);
                                 } else {
                                     cx.notify();
+                                }
+                            }
+                        }
+                        if let Some(rx) = &this.clipboard_prune_rx {
+                            match rx.try_recv() {
+                                Ok(deleted) => {
+                                    this.clipboard_prune_rx = None;
+                                    if deleted > 0 {
+                                        if let Ok(ids) = this.store.clipboard_item_ids() {
+                                            let remaining: HashSet<String> =
+                                                ids.into_iter().collect();
+                                            this.clipboard_queue
+                                                .retain(|id| remaining.contains(id));
+                                            this.clipboard_file_status
+                                                .retain(|id, _| remaining.contains(id));
+                                            this.clipboard_file_inflight_ids
+                                                .retain(|id| remaining.contains(id));
+                                        }
+                                        this.clipboard_cache_dirty = true;
+                                        this.clipboard_rows_dirty = true;
+                                        this.clipboard_selected_preview = None;
+                                        if matches!(
+                                            this.subview,
+                                            Some(SubView::ClipboardHistory { .. })
+                                        ) {
+                                            this.refresh(cx);
+                                        }
+                                    }
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                    this.clipboard_prune_rx = None;
                                 }
                             }
                         }
@@ -15455,13 +15653,10 @@ fn main() -> Result<()> {
                                                 OutputMode::Full => {
                                                     let title = this
                                                         .store
-                                                        .list()
+                                                        .get(&script_id)
                                                         .ok()
-                                                        .and_then(|all| {
-                                                            all.into_iter()
-                                                                .find(|e| e.id == script_id)
-                                                                .map(|e| e.title)
-                                                        })
+                                                        .flatten()
+                                                        .map(|e| e.title)
                                                         .unwrap_or_else(|| "Script".into());
                                                     this.script_output = Some((title, output, mode));
                                                     this.status = i18n::text("Script output ready");
@@ -15474,21 +15669,28 @@ fn main() -> Result<()> {
                                 }
                             }
                         }
-                        if matches!(this.subview, Some(SubView::Scripts))
-                            && !this.script_running
-                            && this.script_refresh_last_check.elapsed() >= Duration::from_secs(5)
-                        {
-                            this.script_refresh_last_check = Instant::now();
-                            if let Ok(all) = this.store.list() {
-                                for entry in all.into_iter().filter(|e| e.kind == EntryKind::ScriptCommand) {
-                                    if let Ok(script) = xcast_core::script_commands::load_script(&this.store, &entry) {
-                                        if let Some(interval) = script.automatic_refresh_interval() {
-                                            let due = this
-                                                .script_inline_outputs
-                                                .get(&entry.id)
-                                                .is_none_or(|(_, at)| at.elapsed() >= interval);
-                                            if due {
-                                                let gen = this.script_generation.fetch_add(1, Ordering::Relaxed) + 1;
+                        if let Some(rx) = &this.script_refresh_rx {
+                            match rx.try_recv() {
+                                Ok(maybe_script) => {
+                                    this.script_refresh_rx = None;
+                                    if matches!(this.subview, Some(SubView::Scripts))
+                                        && !this.script_running
+                                    {
+                                        if let Some(script) = maybe_script {
+                                            let still_due = script
+                                                .automatic_refresh_interval()
+                                                .is_some_and(|interval| {
+                                                    this.script_inline_outputs
+                                                        .get(&script.entry.id)
+                                                        .is_none_or(|(_, at)| {
+                                                            at.elapsed() >= interval
+                                                        })
+                                                });
+                                            if still_due {
+                                                let gen = this
+                                                    .script_generation
+                                                    .fetch_add(1, Ordering::Relaxed)
+                                                    + 1;
                                                 this.script_running = true;
                                                 let cancel = this.script_generation.clone();
                                                 let (tx, rx) = std::sync::mpsc::channel();
@@ -15508,12 +15710,40 @@ fn main() -> Result<()> {
                                                         let _ = tx.send((gen, mode, id, res));
                                                     })
                                                     .detach();
-                                                break;
                                             }
                                         }
                                     }
                                 }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                    this.script_refresh_rx = None;
+                                }
                             }
+                        }
+                        if matches!(this.subview, Some(SubView::Scripts))
+                            && !this.script_running
+                            && this.script_refresh_rx.is_none()
+                            && this.script_refresh_last_check.elapsed() >= Duration::from_secs(5)
+                        {
+                            this.script_refresh_last_check = Instant::now();
+                            let db_path = default_db_path();
+                            let last_runs: HashMap<String, Instant> = this
+                                .script_inline_outputs
+                                .iter()
+                                .map(|(id, (_, at))| (id.clone(), *at))
+                                .collect();
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            this.script_refresh_rx = Some(rx);
+                            cx.background_executor()
+                                .spawn(async move {
+                                    let due_script = Store::open(&db_path)
+                                        .ok()
+                                        .and_then(|store| {
+                                            find_due_auto_refresh_script(&store, &last_runs)
+                                        });
+                                    let _ = tx.send(due_script);
+                                })
+                                .detach();
                         }
                         if let Some(session) = &this.focus_session {
                             let now = xcast_core::focus::unix_now();
@@ -15532,37 +15762,82 @@ fn main() -> Result<()> {
                                     }
                                     cx.notify();
                                 }
-                            } else if this.focus_last_enforce.elapsed() >= Duration::from_secs(5) {
-                                this.focus_last_enforce = Instant::now();
-                                let _ = xcast_launcher::platform_ops::enforce_focus_windows(session);
-                            }
-                        }
-                        if this.auto_quit_last_check.elapsed() >= Duration::from_secs(30) {
-                            this.auto_quit_last_check = Instant::now();
-                            if !this.auto_quit_config.rules.is_empty() {
-                                if let Ok((running, frontmost)) =
-                                    xcast_launcher::platform_ops::running_app_ids_and_frontmost()
+                            } else if should_enforce_focus_session(session, now)
+                                && this.focus_last_enforce.elapsed() >= Duration::from_secs(5)
+                            {
+                                if let Some(guard) = try_begin_inflight(&this.focus_enforce_inflight)
                                 {
-                                    let due = this.auto_quit_tracker.due_to_quit(
-                                        &this.auto_quit_config,
-                                        xcast_core::focus::unix_now(),
-                                        frontmost.as_deref(),
-                                        &running,
-                                    );
-                                    if !due.is_empty() {
-                                        let _ = xcast_launcher::platform_ops::polite_quit_apps(&due);
-                                    }
+                                    this.focus_last_enforce = Instant::now();
+                                    let session = session.clone();
+                                    cx.background_executor()
+                                        .spawn(async move {
+                                            let _guard = guard;
+                                            let _ = xcast_launcher::platform_ops::enforce_focus_windows(
+                                                &session,
+                                            );
+                                        })
+                                        .detach();
                                 }
                             }
                         }
-                        if this.backup_last_check.elapsed() >= Duration::from_secs(300) {
-                            this.backup_last_check = Instant::now();
-                            let _ = xcast_core::run_scheduled_backup_if_due(
-                                &this.store,
-                                &xcast_core::BackupScheduleConfig::default_path(),
-                                xcast_core::focus::unix_now(),
-                                false,
-                            );
+                        if has_active_auto_quit_rules(&this.auto_quit_config)
+                            && this.auto_quit_last_check.elapsed() >= Duration::from_secs(30)
+                        {
+                            if let Some(guard) = try_begin_inflight(&this.auto_quit_inflight) {
+                                this.auto_quit_last_check = Instant::now();
+                                let config = this.auto_quit_config.clone();
+                                let tracker = Arc::clone(&this.auto_quit_tracker);
+                                let now = xcast_core::focus::unix_now();
+                                cx.background_executor()
+                                    .spawn(async move {
+                                        let _guard = guard;
+                                        if let Ok((running, frontmost)) =
+                                            xcast_launcher::platform_ops::running_app_ids_and_frontmost()
+                                        {
+                                            let due = tracker
+                                                .lock()
+                                                .map(|mut t| {
+                                                    t.due_to_quit(
+                                                        &config,
+                                                        now,
+                                                        frontmost.as_deref(),
+                                                        &running,
+                                                    )
+                                                })
+                                                .unwrap_or_default();
+                                            if !due.is_empty() {
+                                                let _ =
+                                                    xcast_launcher::platform_ops::polite_quit_apps(
+                                                        &due,
+                                                    );
+                                            }
+                                        }
+                                    })
+                                    .detach();
+                            }
+                        }
+                        if this.backup_schedule_enabled
+                            && this.backup_last_check.elapsed() >= Duration::from_secs(300)
+                        {
+                            if let Some(guard) = try_begin_inflight(&this.backup_inflight) {
+                                this.backup_last_check = Instant::now();
+                                let db_path = default_db_path();
+                                let config_path = xcast_core::BackupScheduleConfig::default_path();
+                                let now = xcast_core::focus::unix_now();
+                                cx.background_executor()
+                                    .spawn(async move {
+                                        let _guard = guard;
+                                        if let Ok(store) = Store::open(&db_path) {
+                                            let _ = xcast_core::run_scheduled_backup_if_due(
+                                                &store,
+                                                &config_path,
+                                                now,
+                                                false,
+                                            );
+                                        }
+                                    })
+                                    .detach();
+                            }
                         }
                         if let Some(rx) = &this.cloud_op_rx {
                             match rx.try_recv() {
@@ -15785,6 +16060,7 @@ fn main() -> Result<()> {
                                     this.sync_rx = None;
                                     this.sync_last_run = Instant::now();
                                     if report.downloaded > 0 {
+                                        this.clipboard_cache_dirty = true;
                                         this.refresh(cx);
                                     }
                                     let note = format!(
@@ -15824,38 +16100,57 @@ fn main() -> Result<()> {
                             this.sync_last_run = Instant::now();
                             let _ = this.spawn_cloud_sync(false, cx);
                         }
-                        if this.clipboard_last_poll.elapsed() >= Duration::from_millis(500) {
+                        if this.clipboard_capture_enabled
+                            && this.clipboard_last_poll.elapsed() >= Duration::from_millis(500)
+                        {
                             this.clipboard_last_poll = Instant::now();
-                            if let Ok(settings) = this.store.clipboard_settings() {
-                                this.clipboard_capture_enabled = settings.enabled;
-                                if settings.enabled {
-                                    if let Some(text) =
-                                        cx.read_from_clipboard().and_then(|item| item.text())
-                                    {
-                                        if !text.is_empty() {
+                            let current_change_count = system_clipboard_change_count();
+                            if should_poll_clipboard(
+                                this.clipboard_last_change_count,
+                                current_change_count,
+                            ) {
+                                if let Some(count) = current_change_count {
+                                    this.clipboard_last_change_count = Some(count);
+                                }
+                                match cx.read_from_clipboard().and_then(|item| item.text()) {
+                                    Some(text) if !text.is_empty() => {
+                                        if text.len() > MAX_CLIPBOARD_POLL_TEXT_BYTES {
+                                            this.clipboard_last_text = None;
+                                        } else if should_capture_clipboard_text(
+                                            this.clipboard_last_text.as_deref(),
+                                            &text,
+                                        ) {
+                                            this.clipboard_last_text = Some(text.clone());
                                             let clip = xcast_core::ClipboardItem {
                                                 text: Some(text),
                                                 ..Default::default()
                                             };
-                                            let hash = clip.content_hash();
-                                            if this.clipboard_last_hash.as_deref() != Some(&hash) {
-                                                this.clipboard_last_hash = Some(hash);
-                                                if let Ok(true) = this.store.capture_clipboard(
-                                                    &clip,
-                                                    xcast_core::focus::unix_now(),
+                                            if let Ok(true) = this.store.capture_clipboard(
+                                                &clip,
+                                                xcast_core::focus::unix_now(),
+                                            ) {
+                                                this.clipboard_cache_dirty = true;
+                                                this.clipboard_selected_preview = None;
+                                                if matches!(
+                                                    this.subview,
+                                                    Some(SubView::ClipboardHistory { .. })
                                                 ) {
-                                                    if matches!(
-                                                        this.subview,
-                                                        Some(SubView::ClipboardHistory { .. })
-                                                    ) {
-                                                        this.refresh(cx);
-                                                    }
+                                                    this.refresh(cx);
                                                 }
                                             }
                                         }
                                     }
+                                    _ => {
+                                        this.clipboard_last_text = None;
+                                    }
                                 }
                             }
+                        }
+                        if (this.clipboard_capture_enabled
+                            || matches!(this.subview, Some(SubView::ClipboardHistory { .. })))
+                            && this.clipboard_last_prune.elapsed() >= Duration::from_secs(60)
+                        {
+                            this.spawn_clipboard_prune(cx);
                         }
                         if this.emoji_ai.poll() && this.emoji_picker {
                             this.refresh(cx);
@@ -16462,6 +16757,94 @@ fn clipboard_filter_label(filter: xcast_core::ClipboardFilter) -> String {
 const MAX_CLIPBOARD_FILE_CHECKS: usize = 64;
 const MAX_CLIPBOARD_PATHS_PER_ITEM: usize = 16;
 const CLIPBOARD_FILE_CHECK_BUDGET: Duration = Duration::from_secs(2);
+const MAX_CLIPBOARD_POLL_TEXT_BYTES: usize = 1_048_576;
+
+struct InflightGuard(Arc<AtomicBool>);
+
+impl Drop for InflightGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+fn try_begin_inflight(flag: &Arc<AtomicBool>) -> Option<InflightGuard> {
+    flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .ok()
+        .map(|_| InflightGuard(Arc::clone(flag)))
+}
+
+#[cfg(target_os = "macos")]
+fn system_clipboard_change_count() -> Option<isize> {
+    use objc::{msg_send, rc::autoreleasepool, runtime::Class, sel, sel_impl};
+    autoreleasepool(|| unsafe {
+        let cls = Class::get("NSPasteboard")?;
+        let board: *mut objc::runtime::Object = msg_send![cls, generalPasteboard];
+        if board.is_null() {
+            return None;
+        }
+        let count: isize = msg_send![board, changeCount];
+        Some(count)
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_clipboard_change_count() -> Option<isize> {
+    None
+}
+
+fn should_poll_clipboard(
+    last_change_count: Option<isize>,
+    current_change_count: Option<isize>,
+) -> bool {
+    match (last_change_count, current_change_count) {
+        (Some(last), Some(current)) => last != current,
+        _ => true,
+    }
+}
+
+fn should_capture_clipboard_text(last_seen: Option<&str>, text: &str) -> bool {
+    !text.is_empty() && text.len() <= MAX_CLIPBOARD_POLL_TEXT_BYTES && last_seen != Some(text)
+}
+
+fn should_reload_clipboard_cache(
+    dirty: bool,
+    cached_key: Option<&(String, xcast_core::ClipboardFilter)>,
+    query: &str,
+    filter: xcast_core::ClipboardFilter,
+) -> bool {
+    dirty || cached_key.is_none_or(|(q, f)| q != query || *f != filter)
+}
+
+fn should_enforce_focus_session(
+    session: &xcast_core::focus::FocusSession,
+    now_unix: i64,
+) -> bool {
+    !session.is_expired(now_unix) && !session.is_paused() && session.rules.is_effective()
+}
+
+fn has_active_auto_quit_rules(config: &xcast_core::auto_quit::AutoQuitConfig) -> bool {
+    config.rules.iter().any(|rule| rule.enabled)
+}
+
+fn find_due_auto_refresh_script(
+    store: &Store,
+    last_runs: &HashMap<String, Instant>,
+) -> Option<xcast_core::script_commands::PortableScript> {
+    let all = store.list().ok()?;
+    for entry in all.into_iter().filter(|e| e.kind == EntryKind::ScriptCommand) {
+        if let Ok(script) = xcast_core::script_commands::load_script(store, &entry) {
+            if let Some(interval) = script.automatic_refresh_interval() {
+                let due = last_runs
+                    .get(&entry.id)
+                    .is_none_or(|at| at.elapsed() >= interval);
+                if due {
+                    return Some(script);
+                }
+            }
+        }
+    }
+    None
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ClipboardFileAvailability {
@@ -16470,7 +16853,7 @@ enum ClipboardFileAvailability {
     Missing,
 }
 
-fn clipboard_item_paths(item: &xcast_core::ClipboardItem) -> Vec<PathBuf> {
+fn clipboard_item_paths(item: &xcast_core::ClipboardListItem) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     let mut seen = HashSet::new();
     for raw in item.file_paths.iter().chain(item.file_path.iter()) {
@@ -16552,12 +16935,15 @@ fn clipboard_file_badge_label(availability: ClipboardFileAvailability) -> Option
 }
 
 fn clipboard_entry_row_with_availability(
-    item: &xcast_core::ClipboardItem,
+    item: &xcast_core::ClipboardListItem,
     availability: Option<ClipboardFileAvailability>,
 ) -> Entry {
     let preview = item
         .display_title()
-        .or_else(|| item.text.as_deref().and_then(|t| t.lines().next()))
+        .or_else(|| {
+            let trimmed = item.preview_text.trim();
+            (!trimmed.is_empty()).then_some(trimmed)
+        })
         .or_else(|| {
             item.file_path
                 .as_deref()
@@ -17622,17 +18008,17 @@ mod ai_cli_tests {
         std::fs::write(&existing, b"hello").unwrap();
         let deleted = dir.path().join("deleted.txt");
 
-        let item_ok = xcast_core::ClipboardItem {
+        let item_ok = xcast_core::ClipboardListItem {
             id: "c-ok".into(),
             file_path: Some(existing.to_string_lossy().into_owned()),
             ..Default::default()
         };
-        let item_missing = xcast_core::ClipboardItem {
+        let item_missing = xcast_core::ClipboardListItem {
             id: "c-missing".into(),
             file_path: Some(deleted.to_string_lossy().into_owned()),
             ..Default::default()
         };
-        let item_partial = xcast_core::ClipboardItem {
+        let item_partial = xcast_core::ClipboardListItem {
             id: "c-partial".into(),
             file_paths: vec![
                 existing.to_string_lossy().into_owned(),
@@ -17714,6 +18100,184 @@ mod ai_cli_tests {
             &mut inflight,
             &mut status,
         ));
+    }
+
+    #[test]
+    fn clipboard_poll_change_count_text_dedup_and_summary_cache_guards() {
+        // changeCount gate skips unchanged reads on macOS and falls back to reading when unavailable.
+        assert!(!should_poll_clipboard(Some(42), Some(42)));
+        assert!(should_poll_clipboard(Some(42), Some(43)));
+        assert!(should_poll_clipboard(None, Some(42)));
+        assert!(should_poll_clipboard(None, None));
+        assert!(should_poll_clipboard(Some(42), None));
+
+        // Raw text comparison skips empty, unchanged, and >1 MiB strings without JSON/SHA-256.
+        assert!(!should_capture_clipboard_text(None, ""));
+        assert!(should_capture_clipboard_text(None, "hello"));
+        assert!(!should_capture_clipboard_text(Some("hello"), "hello"));
+        assert!(should_capture_clipboard_text(Some("hello"), "world"));
+        let oversized = "x".repeat(MAX_CLIPBOARD_POLL_TEXT_BYTES + 1);
+        assert!(!should_capture_clipboard_text(None, &oversized));
+
+        #[cfg(target_os = "macos")]
+        assert!(system_clipboard_change_count().is_some());
+        #[cfg(not(target_os = "macos"))]
+        assert!(system_clipboard_change_count().is_none());
+
+        // Clipboard cache guard skips redundant SQLite queries when query/filter are unchanged.
+        let key = ("rust".to_owned(), xcast_core::ClipboardFilter::Text);
+        assert!(!should_reload_clipboard_cache(
+            false,
+            Some(&key),
+            "rust",
+            xcast_core::ClipboardFilter::Text,
+        ));
+        assert!(should_reload_clipboard_cache(
+            true,
+            Some(&key),
+            "rust",
+            xcast_core::ClipboardFilter::Text,
+        ));
+        assert!(should_reload_clipboard_cache(
+            false,
+            Some(&key),
+            "rusty",
+            xcast_core::ClipboardFilter::Text,
+        ));
+        assert!(should_reload_clipboard_cache(
+            false,
+            Some(&key),
+            "rust",
+            xcast_core::ClipboardFilter::All,
+        ));
+        assert!(should_reload_clipboard_cache(
+            false,
+            None,
+            "rust",
+            xcast_core::ClipboardFilter::Text,
+        ));
+
+        // Wire check against xcast-core's fast clipboard summary, by-id, ids, and prune APIs.
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("store.db")).unwrap();
+        store
+            .set_clipboard_settings(&xcast_core::ClipboardSettings {
+                enabled: true,
+                max_age_days: 7,
+                max_count: 50,
+                excluded_apps: vec![],
+            })
+            .unwrap();
+        let long_text = format!("First line\n{}\nLast line", "a".repeat(300));
+        assert!(store
+            .capture_clipboard(
+                &xcast_core::ClipboardItem {
+                    text: Some(long_text.clone()),
+                    source_app: Some("Notes".into()),
+                    ..Default::default()
+                },
+                1_000_000,
+            )
+            .unwrap());
+        let summaries = store
+            .clipboard_history_summaries_filtered("", xcast_core::ClipboardFilter::All, 150)
+            .unwrap();
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].char_count, long_text.chars().count());
+        assert_eq!(summaries[0].line_count, 3);
+        let row = clipboard_entry_row_with_availability(&summaries[0], None);
+        assert_eq!(row.target, summaries[0].id);
+        assert!(row.title.starts_with("First line"));
+
+        let loaded = store.clipboard_item_by_id(&summaries[0].id).unwrap().unwrap();
+        assert_eq!(loaded.text.as_deref(), Some(long_text.as_str()));
+        assert_eq!(store.clipboard_item_ids().unwrap(), vec![summaries[0].id.clone()]);
+        assert_eq!(store.prune_clipboard_count(1_000_000 + 60).unwrap(), 0);
+        assert_eq!(store.prune_clipboard_count(1_000_000 + 10 * 86_400).unwrap(), 1);
+        assert!(store.clipboard_item_ids().unwrap().is_empty());
+    }
+
+    #[test]
+    fn periodic_background_guards_and_script_due_lookup_work() {
+        // InflightGuard prevents overlapping spawns and releases on drop.
+        let inflight = Arc::new(AtomicBool::new(false));
+        {
+            let guard = try_begin_inflight(&inflight);
+            assert!(guard.is_some());
+            assert!(try_begin_inflight(&inflight).is_none());
+        }
+        assert!(try_begin_inflight(&inflight).is_some());
+
+        // Focus enforcement gate skips expired, paused, and empty-rule sessions.
+        let mut active_session = xcast_core::focus::FocusSession::start(
+            "Deep Work",
+            600,
+            xcast_core::focus::FocusRuleSet {
+                apps: vec!["Slack".into()],
+                ..Default::default()
+            },
+            false,
+            1_000,
+        )
+        .unwrap();
+        let mut empty_session = active_session.clone();
+        empty_session.rules = xcast_core::focus::FocusRuleSet::default();
+        assert!(!should_enforce_focus_session(&empty_session, 1_010));
+        assert!(should_enforce_focus_session(&active_session, 1_010));
+        assert!(!should_enforce_focus_session(&active_session, 1_600));
+        active_session.paused_remaining_secs = Some(300);
+        assert!(!should_enforce_focus_session(&active_session, 1_010));
+
+        // Auto-quit gate skips empty or all-disabled rules.
+        let mut aq = xcast_core::auto_quit::AutoQuitConfig::default();
+        assert!(!has_active_auto_quit_rules(&aq));
+        aq.upsert_rule(
+            xcast_core::auto_quit::AutoQuitRule::clamped("com.example.App", "App", 10, false)
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(!has_active_auto_quit_rules(&aq));
+        aq.upsert_rule(
+            xcast_core::auto_quit::AutoQuitRule::clamped("com.example.App", "App", 10, true)
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(has_active_auto_quit_rules(&aq));
+
+        // Background script auto-refresh finder respects refresh interval and last run time.
+        let dir = tempfile::tempdir().unwrap();
+        let scripts_dir = dir.path().join("scripts");
+        std::fs::create_dir_all(&scripts_dir).unwrap();
+        let script_path = scripts_dir.join("status.sh");
+        std::fs::write(
+            &script_path,
+            "#!/bin/sh\n# @raycast.schemaVersion 1\n# @raycast.title Live Status\n# @raycast.mode inline\n# @raycast.refreshTime 1m\n# @raycast.platform all\necho ok\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+        }
+        let store = Store::open(&dir.path().join("store.db")).unwrap();
+        assert_eq!(
+            xcast_core::script_commands::register_folder(&store, &scripts_dir).unwrap(),
+            1
+        );
+        let due = find_due_auto_refresh_script(&store, &HashMap::new());
+        let found = due.expect("first run should be due");
+        assert_eq!(found.entry.title, "Live Status");
+
+        let mut last_runs = HashMap::new();
+        last_runs.insert(found.entry.id.clone(), Instant::now());
+        assert!(find_due_auto_refresh_script(&store, &last_runs).is_none());
+
+        last_runs.insert(
+            found.entry.id.clone(),
+            Instant::now() - Duration::from_secs(120),
+        );
+        assert!(find_due_auto_refresh_script(&store, &last_runs).is_some());
     }
 
     #[test]
