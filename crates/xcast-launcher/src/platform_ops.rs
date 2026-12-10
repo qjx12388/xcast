@@ -14,10 +14,12 @@ pub use xcast_core::{
     focus::{evaluate_app, FocusRuleSet, FocusSession},
     window_layouts::{
         capture_layout, compute_grid_cell_target, compute_preset_target, is_xcast_self_window,
-        list_tileable_app_groups, plan_app_window_tiling, plan_layout_apply,
-        usable_active_desktops, AppMatch, AppTileLayout, DesktopInfo, GridCellSpec, SavedBounds,
-        TileScope, UndoSnapshot, WindowGaps, WindowInfo, WindowLayout, WindowPreset, WindowRect,
-        WindowUndoHistory,
+        list_active_displays, list_tileable_app_groups, parse_display_move_query,
+        plan_app_window_tiling, plan_layout_apply, plan_move_tiled_windows_to_display,
+        resolve_desktop_index, usable_active_desktops, AppMatch, AppTileAssignment, AppTileLayout,
+        DesktopInfo, DisplayMoveDirection, GridCellSpec, PinnedTileState, PinnedTileWindow,
+        SavedBounds, TileScope, UndoSnapshot, WindowGaps, WindowInfo, WindowLayout, WindowPreset,
+        WindowRect, WindowUndoHistory,
     },
 };
 
@@ -1566,6 +1568,7 @@ pub fn tile_app_windows_with<F>(
     layout: AppTileLayout,
     gaps: WindowGaps,
     undo: &mut WindowUndoHistory,
+    pinned: Option<&mut PinnedTileState>,
     mut mover: F,
 ) -> Result<String>
 where
@@ -1587,6 +1590,8 @@ where
     )?;
 
     let mut moved_entries: Vec<(String, UndoSnapshot)> = Vec::with_capacity(plan.assignments.len());
+    let mut moved_targets: Vec<(&AppTileAssignment, WindowRect)> =
+        Vec::with_capacity(plan.assignments.len());
     let mut failed = 0usize;
     let mut first_error: Option<anyhow::Error> = None;
 
@@ -1610,6 +1615,7 @@ where
         ) {
             Ok(()) => {
                 moved_entries.push((assignment.window_id.clone(), assignment.previous.clone()));
+                moved_targets.push((assignment, effective_rect));
             }
             Err(err) => {
                 failed += 1;
@@ -1629,7 +1635,38 @@ where
 
     let moved = moved_entries.len();
     let batch_label = format!("{} · {}", plan.app_name, plan.layout.title());
-    undo.record_batch(batch_label, moved_entries);
+    undo.record_batch(batch_label.clone(), moved_entries);
+
+    if let Some(pinned_state) = pinned {
+        let mut pinned_entries = Vec::with_capacity(moved_targets.len());
+        for (assignment, effective_rect) in &moved_targets {
+            let orig_win = external.iter().find(|w| w.id == assignment.window_id);
+            let desktop_id = if !plan.target_desktop_id.is_empty() {
+                plan.target_desktop_id.clone()
+            } else {
+                orig_win.map(|w| w.desktop_id.clone()).unwrap_or_default()
+            };
+            let app_name = orig_win
+                .map(|w| w.app_name.as_str())
+                .filter(|n| !n.is_empty())
+                .unwrap_or(plan.app_name.as_str())
+                .to_owned();
+            pinned_entries.push(PinnedTileWindow {
+                window_id: assignment.window_id.clone(),
+                locked_rect: *effective_rect,
+                desktop_id,
+                app_name,
+            });
+        }
+        let source_desktop_id = (!plan.target_desktop_id.is_empty())
+            .then(|| plan.target_desktop_id.clone());
+        pinned_state.set_session_with_layout(
+            batch_label,
+            Some(plan.layout),
+            source_desktop_id,
+            pinned_entries,
+        );
+    }
 
     let mut notes = Vec::new();
     if plan.wrapped_count > 0 {
@@ -1665,6 +1702,7 @@ where
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn tile_app_windows(
     target_app: &AppMatch,
     target_desktop_id: Option<&str>,
@@ -1672,6 +1710,7 @@ pub fn tile_app_windows(
     layout: AppTileLayout,
     gaps: WindowGaps,
     undo: &mut WindowUndoHistory,
+    pinned: Option<&mut PinnedTileState>,
 ) -> Result<String> {
     let (windows, desktops) = list_windows_and_desktops()?;
     tile_app_windows_with(
@@ -1683,6 +1722,249 @@ pub fn tile_app_windows(
         layout,
         gaps,
         undo,
+        pinned,
+        move_window_rect,
+    )
+}
+
+fn display_name_for_desktop(desktops: &[DesktopInfo], desktop_id: &str) -> String {
+    let active = list_active_displays(desktops);
+    if let Some(idx) = active.iter().position(|d| d.id == desktop_id) {
+        format!("Display {}", idx + 1)
+    } else {
+        "Display".to_owned()
+    }
+}
+
+fn resolve_launcher_move_source_id(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    pinned: Option<&PinnedTileState>,
+) -> Option<String> {
+    let active = list_active_displays(desktops);
+    if active.is_empty() {
+        return None;
+    }
+    let active_owned: Vec<DesktopInfo> = active.iter().cloned().cloned().collect();
+    if let Some(pinned_state) = pinned.filter(|s| !s.is_empty()) {
+        if let Some(src_id) = pinned_state
+            .source_desktop_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|sid| active.iter().copied().find(|d| d.id == sid))
+        {
+            return Some(src_id.id.clone());
+        }
+        if let Some(entry_win) = pinned_state
+            .entries
+            .iter()
+            .find_map(|e| windows.iter().find(|w| w.id == e.window_id && !w.fullscreen && w.positionable))
+        {
+            return Some(active[resolve_desktop_index(entry_win, &active_owned)].id.clone());
+        }
+    }
+    if let Some(active_win) = windows.iter().find(|w| w.active && !w.fullscreen) {
+        return Some(active[resolve_desktop_index(active_win, &active_owned)].id.clone());
+    }
+    if let Some(first_movable) = windows
+        .iter()
+        .find(|w| !w.fullscreen && w.positionable && w.bounds.is_some())
+    {
+        return Some(active[resolve_desktop_index(first_movable, &active_owned)].id.clone());
+    }
+    Some(active[0].id.clone())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn move_tiled_windows_to_display_with<F>(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    explicit_source_desktop_id: Option<&str>,
+    direction: Option<DisplayMoveDirection>,
+    explicit_target_desktop_id: Option<&str>,
+    gaps: WindowGaps,
+    undo: &mut WindowUndoHistory,
+    pinned: &mut PinnedTileState,
+    mut mover: F,
+) -> Result<String>
+where
+    F: FnMut(&str, Option<&str>, WindowRect) -> Result<()>,
+{
+    let external: Vec<WindowInfo> = windows
+        .iter()
+        .filter(|w| !is_xcast_window(w))
+        .cloned()
+        .collect();
+    let pinned_snapshot = pinned.clone();
+    let pinned_ref = (!pinned_snapshot.is_empty()).then_some(&pinned_snapshot);
+    let plan = plan_move_tiled_windows_to_display(
+        &external,
+        desktops,
+        pinned_ref,
+        explicit_source_desktop_id,
+        direction,
+        explicit_target_desktop_id,
+        gaps,
+    )?;
+
+    pinned.clear();
+    let mut moved_entries: Vec<(String, UndoSnapshot)> = Vec::with_capacity(plan.assignments.len());
+    let mut moved_targets: Vec<(&AppTileAssignment, WindowRect)> =
+        Vec::with_capacity(plan.assignments.len());
+    let mut failed = 0usize;
+    let mut first_error: Option<anyhow::Error> = None;
+
+    for assignment in &plan.assignments {
+        let effective_rect = if assignment.resizable {
+            assignment.target
+        } else if let SavedBounds::Rect(prev) = assignment.previous.bounds {
+            WindowRect {
+                x: assignment.target.x,
+                y: assignment.target.y,
+                width: prev.width,
+                height: prev.height,
+            }
+        } else {
+            assignment.target
+        };
+        match mover(
+            &assignment.window_id,
+            assignment.desktop_id.as_deref(),
+            effective_rect,
+        ) {
+            Ok(()) => {
+                moved_entries.push((assignment.window_id.clone(), assignment.previous.clone()));
+                moved_targets.push((assignment, effective_rect));
+            }
+            Err(err) => {
+                failed += 1;
+                if first_error.is_none() {
+                    first_error = Some(err);
+                }
+            }
+        }
+    }
+
+    if moved_entries.is_empty() {
+        if plan.preserve_lock && !pinned_snapshot.is_empty() {
+            *pinned = pinned_snapshot;
+        }
+        if let Some(err) = first_error {
+            return Err(err);
+        }
+        bail!("Could not move any tiled windows to target display");
+    }
+
+    let moved = moved_entries.len();
+    let target_display_name = display_name_for_desktop(desktops, &plan.target_desktop_id);
+    let batch_label = format!("{} → {}", plan.layout_title, target_display_name);
+    undo.record_batch(batch_label, moved_entries);
+
+    if plan.preserve_lock {
+        let mut pinned_entries = Vec::with_capacity(moved_targets.len());
+        for (assignment, effective_rect) in &moved_targets {
+            let orig_win = external.iter().find(|w| w.id == assignment.window_id);
+            let app_name = orig_win
+                .map(|w| w.app_name.as_str())
+                .filter(|n| !n.is_empty())
+                .unwrap_or("")
+                .to_owned();
+            pinned_entries.push(PinnedTileWindow {
+                window_id: assignment.window_id.clone(),
+                locked_rect: *effective_rect,
+                desktop_id: plan.target_desktop_id.clone(),
+                app_name,
+            });
+        }
+        pinned.set_session_with_layout(
+            plan.layout_title.clone(),
+            plan.layout,
+            Some(plan.target_desktop_id.clone()),
+            pinned_entries,
+        );
+    }
+
+    let mut notes = Vec::new();
+    if plan.wrapped_count > 0 {
+        notes.push(format!("{} wrapped", plan.wrapped_count));
+    }
+    if plan.skipped_fullscreen > 0 {
+        notes.push(format!("{} fullscreen skipped", plan.skipped_fullscreen));
+    }
+    if plan.skipped_unpositionable > 0 {
+        notes.push(format!(
+            "{} unpositionable skipped",
+            plan.skipped_unpositionable
+        ));
+    }
+    if failed > 0 {
+        notes.push(format!("{failed} failed"));
+    }
+
+    let plural = if moved == 1 { "window" } else { "windows" };
+    if notes.is_empty() {
+        Ok(format!(
+            "Moved {moved} {plural} to {target_display_name} ({})",
+            plan.layout_title
+        ))
+    } else {
+        Ok(format!(
+            "Moved {moved} {plural} to {target_display_name} ({}) · {}",
+            plan.layout_title,
+            notes.join(", ")
+        ))
+    }
+}
+
+pub fn move_tiled_windows_to_display(
+    explicit_source_desktop_id: Option<&str>,
+    direction: Option<DisplayMoveDirection>,
+    explicit_target_desktop_id: Option<&str>,
+    gaps: WindowGaps,
+    undo: &mut WindowUndoHistory,
+    pinned: &mut PinnedTileState,
+) -> Result<String> {
+    let (windows, desktops) = list_windows_and_desktops()?;
+    move_tiled_windows_to_display_with(
+        &windows,
+        &desktops,
+        explicit_source_desktop_id,
+        direction,
+        explicit_target_desktop_id,
+        gaps,
+        undo,
+        pinned,
+        move_window_rect,
+    )
+}
+
+pub fn move_tiled_windows_by_query(
+    raw_query: &str,
+    gaps: WindowGaps,
+    undo: &mut WindowUndoHistory,
+    pinned: &mut PinnedTileState,
+) -> Result<String> {
+    let (windows, desktops) = list_windows_and_desktops()?;
+    let external: Vec<WindowInfo> = windows
+        .iter()
+        .filter(|w| !is_xcast_window(w))
+        .cloned()
+        .collect();
+    let pinned_ref = (!pinned.is_empty()).then_some(&*pinned);
+    let source_id = resolve_launcher_move_source_id(&external, &desktops, pinned_ref)
+        .context("No active desktop display available")?;
+    let target_id = parse_display_move_query(raw_query, &desktops, &source_id)
+        .with_context(|| format!("No matching target display for `{raw_query}`"))?;
+    move_tiled_windows_to_display_with(
+        &windows,
+        &desktops,
+        Some(&source_id),
+        None,
+        Some(&target_id),
+        gaps,
+        undo,
+        pinned,
         move_window_rect,
     )
 }
@@ -3001,6 +3283,7 @@ bad line
             AppTileLayout::HalvesHorizontal,
             WindowGaps::default(),
             &mut undo,
+            None,
             |id, desk, rect| {
                 moves.push((id.to_owned(), desk.map(str::to_owned), rect));
                 Ok(())
@@ -3079,6 +3362,7 @@ bad line
             AppTileLayout::ThirdsHorizontal,
             WindowGaps::default(),
             &mut undo,
+            None,
             |_, _, _| Ok(()),
         )
         .expect("tile across all displays");
@@ -3090,5 +3374,167 @@ bad line
         );
         assert!(failed.is_err());
         assert_eq!(undo.batch_count(), 1, "failed restore must preserve undo batch");
+    }
+
+    #[test]
+    fn move_tiled_windows_to_display_replans_pinned_layout_transfers_lock_and_undoes() {
+        let desktops = vec![
+            DesktopInfo {
+                id: "0".into(),
+                screen_id: "screen-0".into(),
+                active: true,
+                desktop_type: "normal".into(),
+                frame: WindowRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1920.0,
+                    height: 1080.0,
+                },
+            },
+            DesktopInfo {
+                id: "1".into(),
+                screen_id: "screen-1".into(),
+                active: true,
+                desktop_type: "normal".into(),
+                frame: WindowRect {
+                    x: 1920.0,
+                    y: 0.0,
+                    width: 2560.0,
+                    height: 1440.0,
+                },
+            },
+        ];
+        let mk_win = |id: &str, active: bool, x: f64| WindowInfo {
+            id: id.into(),
+            active,
+            title: format!("Win {id}"),
+            app_name: "Code".into(),
+            app_path: String::new(),
+            bundle_id: "code.code".into(),
+            desktop_id: "0".into(),
+            fullscreen: false,
+            positionable: true,
+            resizable: true,
+            fullscreen_settable: false,
+            bounds: Some(WindowRect {
+                x,
+                y: 40.0,
+                width: 600.0,
+                height: 500.0,
+            }),
+        };
+        let mut windows = vec![
+            mk_win("0x10", true, 50.0),
+            mk_win("0x11", false, 960.0),
+        ];
+        let mut undo = WindowUndoHistory::default();
+        let mut pinned = PinnedTileState::default();
+
+        tile_app_windows_with(
+            &windows,
+            &desktops,
+            &AppMatch::ActiveApp,
+            Some("0"),
+            TileScope::ActiveDisplay,
+            AppTileLayout::HalvesHorizontal,
+            WindowGaps::default(),
+            &mut undo,
+            Some(&mut pinned),
+            |_, _, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(pinned.layout, Some(AppTileLayout::HalvesHorizontal));
+        assert_eq!(pinned.source_desktop_id.as_deref(), Some("0"));
+        assert_eq!(pinned.len(), 2);
+
+        // Update live window bounds to match Display 0 halves before moving to Display 1.
+        windows[0].bounds = Some(WindowRect {
+            x: 0.0,
+            y: 0.0,
+            width: 960.0,
+            height: 1080.0,
+        });
+        windows[1].bounds = Some(WindowRect {
+            x: 960.0,
+            y: 0.0,
+            width: 960.0,
+            height: 1080.0,
+        });
+
+        let mut moved = Vec::new();
+        let move_msg = move_tiled_windows_to_display_with(
+            &windows,
+            &desktops,
+            None,
+            Some(DisplayMoveDirection::Next),
+            None,
+            WindowGaps::default(),
+            &mut undo,
+            &mut pinned,
+            |id, desk, rect| {
+                moved.push((id.to_owned(), desk.map(str::to_owned), rect));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(move_msg.contains("Moved 2 windows to Display 2"));
+        assert_eq!(moved.len(), 2);
+        assert_eq!(moved[0].1.as_deref(), Some("1"));
+        assert_eq!(
+            moved[0].2,
+            WindowRect {
+                x: 1920.0,
+                y: 0.0,
+                width: 1280.0,
+                height: 1440.0,
+            }
+        );
+        assert_eq!(
+            moved[1].2,
+            WindowRect {
+                x: 3200.0,
+                y: 0.0,
+                width: 1280.0,
+                height: 1440.0,
+            }
+        );
+        assert_eq!(pinned.source_desktop_id.as_deref(), Some("1"));
+        assert_eq!(pinned.layout, Some(AppTileLayout::HalvesHorizontal));
+
+        // Batch undo returns both windows back to Display 0.
+        let mut restored = Vec::new();
+        restore_last_tiled_batch_with(
+            Some((&windows, &desktops)),
+            &mut undo,
+            |id, desk, rect| {
+                restored.push((id.to_owned(), desk.map(str::to_owned), rect));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(restored.len(), 2);
+        assert!(restored.iter().all(|(_, _, r)| r.x < 1920.0));
+
+        // Unlocked proportional move leaves pinned empty.
+        pinned.clear();
+        let mut unlocked_moves = Vec::new();
+        let unlocked_msg = move_tiled_windows_to_display_with(
+            &windows,
+            &desktops,
+            Some("0"),
+            None,
+            Some("1"),
+            WindowGaps::default(),
+            &mut undo,
+            &mut pinned,
+            |id, desk, rect| {
+                unlocked_moves.push((id.to_owned(), desk.map(str::to_owned), rect));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(unlocked_msg.contains("Moved 2 windows to Display 2 (Display Layout)"));
+        assert!(pinned.is_empty());
+        assert_eq!(unlocked_moves[0].2.width, 1280.0);
     }
 }

@@ -116,6 +116,7 @@ enum Action {
     WindowTileCycleApp,
     WindowTileCycleDisplay,
     WindowTileToggleScope,
+    WindowMoveTiledNextDisplay,
     WindowPositionApply,
     WindowPositionCycleWindow,
     WindowPositionCycleDisplay,
@@ -786,6 +787,7 @@ struct Launcher {
     script_refresh_last_check: Instant,
     window_gaps: xcast_core::window_layouts::WindowGaps,
     window_undo: xcast_core::window_layouts::WindowUndoHistory,
+    window_pinned: xcast_core::window_layouts::PinnedTileState,
     window_cache: Vec<xcast_core::window_layouts::WindowInfo>,
     window_all_cache: Vec<xcast_core::window_layouts::WindowInfo>,
     desktop_cache: Vec<xcast_core::window_layouts::DesktopInfo>,
@@ -1638,6 +1640,7 @@ impl Launcher {
             )
             .unwrap_or_default(),
             window_undo: xcast_core::window_layouts::WindowUndoHistory::default(),
+            window_pinned: xcast_core::window_layouts::PinnedTileState::default(),
             window_cache: Vec::new(),
             window_all_cache: Vec::new(),
             desktop_cache: Vec::new(),
@@ -2034,6 +2037,9 @@ impl Launcher {
             }
             PanelAction::WindowTileToggleScope => {
                 self.action(Action::WindowTileToggleScope, window, cx)
+            }
+            PanelAction::WindowMoveTiledNextDisplay => {
+                self.action(Action::WindowMoveTiledNextDisplay, window, cx)
             }
             PanelAction::WindowPositionApply => {
                 self.action(Action::WindowPositionApply, window, cx)
@@ -5105,6 +5111,7 @@ impl Launcher {
                     layout,
                     self.window_gaps,
                     &mut self.window_undo,
+                    Some(&mut self.window_pinned),
                 ) {
                     Ok(msg) => self.status = msg,
                     Err(error) => self.status = error.to_string(),
@@ -5125,9 +5132,65 @@ impl Launcher {
                 layout,
                 self.window_gaps,
                 &mut self.window_undo,
+                Some(&mut self.window_pinned),
             ) {
                 Ok(msg) => self.status = msg,
                 Err(error) => self.status = error.to_string(),
+            }
+            cx.notify();
+            return;
+        }
+        if entry.id == "xcast:move-tiled-next-display" {
+            match xcast_launcher::platform_ops::move_tiled_windows_to_display(
+                None,
+                Some(xcast_core::window_layouts::DisplayMoveDirection::Next),
+                None,
+                self.window_gaps,
+                &mut self.window_undo,
+                &mut self.window_pinned,
+            ) {
+                Ok(msg) => self.status = i18n::text(&msg),
+                Err(error) => self.status = i18n::text(&error.to_string()),
+            }
+            cx.notify();
+            return;
+        }
+        if entry.id == "xcast:move-tiled-prev-display" {
+            match xcast_launcher::platform_ops::move_tiled_windows_to_display(
+                None,
+                Some(xcast_core::window_layouts::DisplayMoveDirection::Previous),
+                None,
+                self.window_gaps,
+                &mut self.window_undo,
+                &mut self.window_pinned,
+            ) {
+                Ok(msg) => self.status = i18n::text(&msg),
+                Err(error) => self.status = i18n::text(&error.to_string()),
+            }
+            cx.notify();
+            return;
+        }
+        if entry.id == "xcast:move-tiled-to-display" {
+            let outcome = if entry.target.trim().is_empty() {
+                xcast_launcher::platform_ops::move_tiled_windows_to_display(
+                    None,
+                    Some(xcast_core::window_layouts::DisplayMoveDirection::Next),
+                    None,
+                    self.window_gaps,
+                    &mut self.window_undo,
+                    &mut self.window_pinned,
+                )
+            } else {
+                xcast_launcher::platform_ops::move_tiled_windows_by_query(
+                    &entry.target,
+                    self.window_gaps,
+                    &mut self.window_undo,
+                    &mut self.window_pinned,
+                )
+            };
+            match outcome {
+                Ok(msg) => self.status = i18n::text(&msg),
+                Err(error) => self.status = i18n::text(&error.to_string()),
             }
             cx.notify();
             return;
@@ -5136,6 +5199,7 @@ impl Launcher {
             if let Some((_, cell, label)) =
                 xcast_launcher::window_tiling::parse_inline_position_arg(&entry.target)
             {
+                self.window_pinned.clear();
                 match xcast_launcher::platform_ops::apply_grid_cell_to_window(
                     None,
                     cell,
@@ -5155,6 +5219,7 @@ impl Launcher {
         }
         if let Some(preset_id) = entry.id.strip_prefix("xcast:win:") {
             if let Some(preset) = xcast_core::window_layouts::WindowPreset::from_id(preset_id) {
+                self.window_pinned.clear();
                 match xcast_launcher::platform_ops::apply_window_preset(
                     preset,
                     self.window_gaps,
@@ -7339,6 +7404,7 @@ impl Launcher {
                     self.open_tile_app_windows_subview(initial_app, initial_desktop, window, cx);
                 }
                 Action::WindowRestore => {
+                    self.window_pinned.clear();
                     self.status =
                         xcast_launcher::platform_ops::restore_last_window(&mut self.window_undo)?;
                     if matches!(
@@ -7349,6 +7415,7 @@ impl Launcher {
                     }
                 }
                 Action::WindowRestoreBatch => {
+                    self.window_pinned.clear();
                     self.status = xcast_launcher::platform_ops::restore_last_tiled_batch(
                         &mut self.window_undo,
                     )?;
@@ -7365,6 +7432,7 @@ impl Launcher {
                         .get(self.selected)
                         .is_some_and(|e| e.id == "tile:restore-batch")
                     {
+                        self.window_pinned.clear();
                         self.status = xcast_launcher::platform_ops::restore_last_tiled_batch(
                             &mut self.window_undo,
                         )?;
@@ -7382,7 +7450,25 @@ impl Launcher {
                             layout,
                             self.window_gaps,
                             &mut self.window_undo,
+                            Some(&mut self.window_pinned),
                         )?;
+                        self.reload_window_snapshot();
+                    }
+                }
+                Action::WindowMoveTiledNextDisplay => {
+                    let msg = xcast_launcher::platform_ops::move_tiled_windows_to_display(
+                        None,
+                        Some(xcast_core::window_layouts::DisplayMoveDirection::Next),
+                        None,
+                        self.window_gaps,
+                        &mut self.window_undo,
+                        &mut self.window_pinned,
+                    )?;
+                    self.status = i18n::text(&msg);
+                    if matches!(
+                        self.subview,
+                        Some(SubView::TileAppWindows | SubView::PositionWindow)
+                    ) {
                         self.reload_window_snapshot();
                     }
                 }
@@ -7461,6 +7547,11 @@ impl Launcher {
                 }
                 Action::WindowPositionApply => {
                     if let Some(slot) = self.position_picker.slots.get(self.selected).cloned() {
+                        if let Some(id) = self.position_picker.target_window_id.as_deref() {
+                            self.window_pinned.detach_window(id);
+                        } else {
+                            self.window_pinned.clear();
+                        }
                         self.status = xcast_launcher::platform_ops::apply_grid_cell_to_window(
                             self.position_picker.target_window_id.as_deref(),
                             slot.cell,
@@ -13219,6 +13310,11 @@ impl Render for Launcher {
                                 Action::WindowTileToggleScope,
                                 cx,
                             ))
+                            .child(self.button(
+                                "Move Tiled Windows to Next Display",
+                                Action::WindowMoveTiledNextDisplay,
+                                cx,
+                            ))
                             .when(self.window_undo.batch_count() > 0, |row| {
                                 row.child(self.button(
                                     "Restore Last Tiled Windows",
@@ -14018,6 +14114,7 @@ fn window_subview_shortcut_action(
         (SubView::TileAppWindows, "e") => Some(Action::WindowTileCycleApp),
         (SubView::TileAppWindows, "d") => Some(Action::WindowTileCycleDisplay),
         (SubView::TileAppWindows, "o") => Some(Action::WindowTileToggleScope),
+        (SubView::TileAppWindows, "m") => Some(Action::WindowMoveTiledNextDisplay),
         (SubView::TileAppWindows, "u") if has_undo_batch => Some(Action::WindowRestoreBatch),
         (SubView::TileAppWindows, "r") => Some(Action::WindowRefresh),
 
@@ -14038,10 +14135,35 @@ fn apply_inline_window_root_entry(
 ) {
     let tile_pref = preferences.get("xcast:tile-app-windows");
     let pos_pref = preferences.get("xcast:position-window");
+    let move_pref = preferences.get("xcast:move-tiled-to-display");
     let tile_enabled = !tile_pref.is_some_and(|p| p.disabled);
     let pos_enabled = !pos_pref.is_some_and(|p| p.disabled);
+    let move_enabled = !move_pref.is_some_and(|p| p.disabled);
     let tile_alias = tile_pref.map(|p| p.alias.as_str());
     let pos_alias = pos_pref.map(|p| p.alias.as_str());
+    let move_alias = move_pref.map(|p| p.alias.as_str());
+
+    if let Some(arg) = xcast_launcher::window_tiling::resolve_inline_move_tiled_query(
+        query,
+        move_enabled,
+        move_alias,
+    ) {
+        let entry = Entry {
+            id: "xcast:move-tiled-to-display".into(),
+            kind: EntryKind::Command,
+            title: format!("{}: {arg}", i18n::text("Move Tiled Windows to Display")),
+            subtitle: i18n::text("Move tiled windows and their layout to target display"),
+            target: arg,
+        };
+        results.retain(|existing| !(existing.id == entry.id && existing.target.is_empty()));
+        let insert_at = usize::from(
+            results
+                .first()
+                .is_some_and(|first| first.kind == EntryKind::Calculator),
+        );
+        results.insert(insert_at, entry);
+        return;
+    }
 
     let Some(cmd) = xcast_launcher::window_tiling::resolve_inline_root_window_command(
         query,
@@ -17770,6 +17892,9 @@ mod ai_cli_tests {
             "xcast:tile-app-tenths",
             "xcast:win-restore-batch",
             "xcast:position-window",
+            "xcast:move-tiled-next-display",
+            "xcast:move-tiled-prev-display",
+            "xcast:move-tiled-to-display",
         ] {
             assert!(
                 wm_ids.contains(expected),
@@ -17837,6 +17962,13 @@ mod ai_cli_tests {
         assert_eq!(alias_results.len(), 1);
         assert_eq!(alias_results[0].id, "xcast:tile-app-windows");
         assert_eq!(alias_results[0].target, "5x2");
+
+        // Move Tiled Windows inline root dispatch
+        let mut move_results = Vec::new();
+        apply_inline_window_root_entry("move tiled next", &mut move_results, &prefs);
+        assert_eq!(move_results.len(), 1);
+        assert_eq!(move_results[0].id, "xcast:move-tiled-to-display");
+        assert_eq!(move_results[0].target, "next");
     }
 
     #[test]
@@ -17906,6 +18038,10 @@ mod ai_cli_tests {
         assert_eq!(
             window_subview_shortcut_action(&SubView::TileAppWindows, &ctrl("o"), true, true),
             Some(Action::WindowTileToggleScope)
+        );
+        assert_eq!(
+            window_subview_shortcut_action(&SubView::TileAppWindows, &ctrl("m"), true, true),
+            Some(Action::WindowMoveTiledNextDisplay)
         );
         assert_eq!(
             window_subview_shortcut_action(&SubView::TileAppWindows, &ctrl("u"), true, true),

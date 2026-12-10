@@ -66,6 +66,21 @@ pub const BUILTIN_WINDOW_TILING_COMMANDS: &[WindowCommandSpec] = &[
         title: "Position Window on Display",
         subtitle: "Place a window in any grid cell (halves, quarters, sixths, eighths, tenths, or custom CxR)",
     },
+    WindowCommandSpec {
+        id: "xcast:move-tiled-next-display",
+        title: "Move Tiled Windows to Next Display",
+        subtitle: "Move tiled windows and their layout to the next active display",
+    },
+    WindowCommandSpec {
+        id: "xcast:move-tiled-prev-display",
+        title: "Move Tiled Windows to Previous Display",
+        subtitle: "Move tiled windows and their layout to the previous active display",
+    },
+    WindowCommandSpec {
+        id: "xcast:move-tiled-to-display",
+        title: "Move Tiled Windows to Display",
+        subtitle: "Choose a target display to move tiled windows and their layout",
+    },
 ];
 
 /// Fixed grid layout families shown in the Position Window on Display picker.
@@ -260,6 +275,52 @@ pub fn resolve_inline_root_window_command(
     None
 }
 
+/// Resolves an inline Root Search query for `Move Tiled Windows to Display`
+/// (e.g. `"move tiled next"`, `"move tiled prev"`, `"move tiled 2"`, `"move layout 2560x1440"`).
+pub fn resolve_inline_move_tiled_query(
+    query: &str,
+    enabled: bool,
+    alias: Option<&str>,
+) -> Option<String> {
+    if !enabled {
+        return None;
+    }
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut prefixes: Vec<&str> = Vec::with_capacity(6);
+    if let Some(alias) = alias.map(str::trim).filter(|a| !a.is_empty()) {
+        prefixes.push(alias);
+    }
+    prefixes.extend([
+        "move tiled windows to display",
+        "move tiled windows",
+        "move tiled to",
+        "move tiled",
+        "move layout",
+    ]);
+    for prefix in prefixes {
+        if trimmed.eq_ignore_ascii_case(prefix) {
+            return None;
+        }
+        if let Some(rest) = strip_command_prefix(trimmed, prefix) {
+            let stripped_to = if rest.eq_ignore_ascii_case("to") {
+                ""
+            } else if rest
+                .get(..3)
+                .is_some_and(|head| head.eq_ignore_ascii_case("to "))
+            {
+                rest[3..].trim()
+            } else {
+                rest
+            };
+            return (!stripped_to.is_empty()).then(|| stripped_to.to_owned());
+        }
+    }
+    None
+}
+
 /// Filters built-in tile layouts for the interactive `Tile App Windows` picker,
 /// surfacing live custom `CxR` grids (e.g. `6x2`, `4x4`, `3x5`) at the top.
 pub fn filter_tile_layouts(query: &str) -> Vec<AppTileLayout> {
@@ -419,10 +480,13 @@ mod tests {
             "xcast:tile-app-tenths",
             "xcast:win-restore-batch",
             "xcast:position-window",
+            "xcast:move-tiled-next-display",
+            "xcast:move-tiled-prev-display",
+            "xcast:move-tiled-to-display",
         ] {
             assert!(ids.contains(&expected), "missing built-in command {expected}");
         }
-        assert_eq!(ids.len(), 10);
+        assert_eq!(ids.len(), 13);
 
         assert_eq!(
             quick_tile_layout_for_command_id("xcast:tile-app-auto"),
@@ -614,5 +678,33 @@ mod tests {
             },
         };
         assert_eq!(format_display_label(&d, 0, 2), "Display 1/2 (2560×1440)");
+    }
+
+    #[test]
+    fn inline_move_tiled_query_resolves_prefixes_aliases_and_disabled_guard() {
+        assert_eq!(
+            resolve_inline_move_tiled_query("move tiled next", true, None),
+            Some("next".to_owned())
+        );
+        assert_eq!(
+            resolve_inline_move_tiled_query("move tiled windows to prev", true, None),
+            Some("prev".to_owned())
+        );
+        assert_eq!(
+            resolve_inline_move_tiled_query("move layout 2560x1440", true, None),
+            Some("2560x1440".to_owned())
+        );
+        assert_eq!(
+            resolve_inline_move_tiled_query("mt 2", true, Some("mt")),
+            Some("2".to_owned())
+        );
+        assert_eq!(
+            resolve_inline_move_tiled_query("move tiled next", false, None),
+            None
+        );
+        assert_eq!(
+            resolve_inline_move_tiled_query("move tiled windows", true, None),
+            None
+        );
     }
 }

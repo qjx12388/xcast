@@ -63,6 +63,7 @@ pub(crate) enum PanelAction {
     WindowTileCycleApp,
     WindowTileCycleDisplay,
     WindowTileToggleScope,
+    WindowMoveTiledNextDisplay,
     WindowPositionApply,
     WindowPositionCycleWindow,
     WindowPositionCycleDisplay,
@@ -712,6 +713,12 @@ pub(crate) fn tile_app_windows_actions(
         "Toggle Display Scope",
         section,
         "Ctrl+O",
+    ));
+    items.push(item(
+        PanelAction::WindowMoveTiledNextDisplay,
+        "Move Tiled Windows to Next Display",
+        section,
+        "Ctrl+M",
     ));
     if has_undo_batch {
         items.push(item(
@@ -1801,6 +1808,9 @@ mod tests {
         assert!(tile_actions.iter().any(|i| i.action == PanelAction::WindowTileCycleApp));
         assert!(tile_actions.iter().any(|i| i.action == PanelAction::WindowTileCycleDisplay));
         assert!(tile_actions.iter().any(|i| i.action == PanelAction::WindowTileToggleScope));
+        assert!(tile_actions
+            .iter()
+            .any(|i| i.action == PanelAction::WindowMoveTiledNextDisplay));
         assert!(tile_actions.iter().any(|i| i.action == PanelAction::WindowRestoreBatch));
         assert!(tile_actions.iter().any(|i| i.action == PanelAction::WindowRefresh));
 
