@@ -90,25 +90,63 @@ private func screen(for frame: CGRect) -> NSScreen? {
     return screenIndex(for: frame, in: frames).map { screens[$0] }
 }
 
-private func visibleDisplayFrame(displayBounds: CGRect, screenFrame: CGRect, visibleFrame: CGRect) -> CGRect {
+private func onscreenMenuBarFrames() -> [CGRect] {
+    let menuBarLayer = Int(CGWindowLevelForKey(.mainMenuWindow))
+    guard let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+        return []
+    }
+    return entries.compactMap { entry -> CGRect? in
+        guard (entry[kCGWindowLayer as String] as? Int) == menuBarLayer,
+              (entry[kCGWindowOwnerName as String] as? String) == "Window Server",
+              (entry[kCGWindowName as String] as? String) == "Menubar",
+              let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: boundsDict),
+              rect.height >= 16, rect.height <= 120 else {
+            return nil
+        }
+        return rect
+    }
+}
+
+private func visibleDisplayFrame(
+    displayBounds: CGRect,
+    screenFrame: CGRect,
+    visibleFrame: CGRect,
+    menuBarFrames: [CGRect] = []
+) -> CGRect {
     let leftInset = visibleFrame.minX - screenFrame.minX
-    let topInset = screenFrame.maxY - visibleFrame.maxY
+    let screenTopInset = screenFrame.maxY - visibleFrame.maxY
+    let visibleBottom = displayBounds.minY + screenTopInset + visibleFrame.height
+    let menuBarTopInset = menuBarFrames.compactMap { bar -> CGFloat? in
+        guard abs(bar.minY - displayBounds.minY) <= 1,
+              bar.height >= 16, bar.height <= 120 else {
+            return nil
+        }
+        let intersection = bar.intersection(displayBounds)
+        guard !intersection.isNull, intersection.width >= displayBounds.width * 0.5 else {
+            return nil
+        }
+        return bar.height
+    }.max() ?? 0
+    let topInset = max(screenTopInset, menuBarTopInset)
+    let topY = displayBounds.minY + topInset
     return CGRect(
         x: displayBounds.minX + leftInset,
-        y: displayBounds.minY + topInset,
+        y: topY,
         width: visibleFrame.width,
-        height: visibleFrame.height
+        height: max(1, visibleBottom - topY)
     )
 }
 
-private func visibleDisplayFrame(for screen: NSScreen) -> CGRect {
+private func visibleDisplayFrame(for screen: NSScreen, menuBarFrames: [CGRect] = []) -> CGRect {
     guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
         return screen.visibleFrame
     }
     return visibleDisplayFrame(
         displayBounds: CGDisplayBounds(id.uint32Value),
         screenFrame: screen.frame,
-        visibleFrame: screen.visibleFrame
+        visibleFrame: screen.visibleFrame,
+        menuBarFrames: menuBarFrames
     )
 }
 
@@ -790,7 +828,26 @@ do {
             visibleFrame: CGRect(x: -2560, y: -231, width: 2560, height: 1375)
         )
         precondition(leftVisible == CGRect(x: -2560, y: 25, width: 2560, height: 1375))
-        result = ["passed": 6]
+        let secondaryWithMenubar = visibleDisplayFrame(
+            displayBounds: CGRect(x: -2560, y: 0, width: 2560, height: 1440),
+            screenFrame: CGRect(x: -2560, y: -271, width: 2560, height: 1440),
+            visibleFrame: CGRect(x: -2560, y: -271, width: 2560, height: 1440),
+            menuBarFrames: [
+                CGRect(x: 0, y: 0, width: 1800, height: 39),
+                CGRect(x: -2560, y: 0, width: 2560, height: 30)
+            ]
+        )
+        precondition(secondaryWithMenubar == CGRect(x: -2560, y: 30, width: 2560, height: 1410))
+        let secondaryAutoHiddenMenubar = visibleDisplayFrame(
+            displayBounds: CGRect(x: -2560, y: 0, width: 2560, height: 1440),
+            screenFrame: CGRect(x: -2560, y: -271, width: 2560, height: 1440),
+            visibleFrame: CGRect(x: -2560, y: -271, width: 2560, height: 1440),
+            menuBarFrames: [
+                CGRect(x: -2560, y: -30, width: 2560, height: 30)
+            ]
+        )
+        precondition(secondaryAutoHiddenMenubar == CGRect(x: -2560, y: 0, width: 2560, height: 1440))
+        result = ["passed": 8]
     case "bounds-check":
         precondition(!hasBoundsChanges(nil))
         precondition(!hasBoundsChanges([String: Any]()))
@@ -870,13 +927,14 @@ do {
         }
         result = active
     case "desktops":
+        let menuBars = onscreenMenuBarFrames()
         if let api = spacesAPI(), !api.spaces.isEmpty {
             result = api.spaces.map { space -> [String: Any] in
                 let id = (space["id"] as? UInt64) ?? 0
                 let displayID = space["display"] as? String ?? ""
                 let screen = NSScreen.screens.first(where: { displayIdentifier(for: $0) == displayID }) ?? NSScreen.screens.first
                 let spaceType = (space["type"] as? Int) == 4 ? "fullscreen" : "user"
-                let frame = screen.map { visibleDisplayFrame(for: $0) } ?? .zero
+                let frame = screen.map { visibleDisplayFrame(for: $0, menuBarFrames: menuBars) } ?? .zero
                 return ["id": "space:\(id)", "screenId": space["display"] as? String ?? "",
                         "active": space["active"] as? Bool ?? false,
                         "size": ["width": screen?.frame.width ?? 0, "height": screen?.frame.height ?? 0],
@@ -890,7 +948,7 @@ do {
         })
         result = NSScreen.screens.map { screen -> [String: Any] in
             let screenID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? "0"
-            let frame = visibleDisplayFrame(for: screen)
+            let frame = visibleDisplayFrame(for: screen, menuBarFrames: menuBars)
             return ["id": "screen:\(screenID)", "screenId": screenID, "active": true,
                     "size": ["width": screen.frame.width, "height": screen.frame.height],
                     "frame": ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height],

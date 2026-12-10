@@ -8797,7 +8797,7 @@ mod tests {
         assert!(desktops.as_array().is_some_and(|items| !items.is_empty()));
         assert!(desktops[0]["screenId"].is_string());
         assert!(desktops[0]["frame"]["width"].is_number());
-        assert_eq!(window_management_request("geometry-check", &json!({}))?["passed"], 6);
+        assert_eq!(window_management_request("geometry-check", &json!({}))?["passed"], 8);
         Ok(())
     }
 
