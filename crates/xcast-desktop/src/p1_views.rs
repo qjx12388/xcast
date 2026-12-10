@@ -13,11 +13,13 @@ use crate::{
     shortcuts::ShortcutEntry,
     window_workflows::{
         auto_grid_dimensions, compute_grid_cell_spec_rect, compute_grid_cell_target,
-        grid_position_slots_for_layout, is_xcast_self_window, list_tileable_app_groups,
-        parse_grid_position, plan_app_window_tiling, plan_specific_windows_tiling,
-        resolve_active_non_xcast_window, resolve_desktop_index, usable_active_desktops, AppMatch,
-        AppTileLayout, DesktopInfo, GridCellSpec, GridPositionSlot, TileScope, WindowGaps,
-        WindowInfo,
+        grid_position_slots_for_layout, is_xcast_self_window, list_active_displays,
+        list_tileable_app_groups, parse_display_move_query, parse_grid_position,
+        plan_app_window_tiling, plan_move_tiled_windows_to_display, plan_specific_windows_tiling,
+        resolve_active_non_xcast_window, resolve_desktop_index,
+        resolve_move_tiled_source_desktop_id, usable_active_desktops, AppMatch, AppTileLayout,
+        DesktopInfo, GridCellSpec, GridPositionSlot, MoveTiledSourceMode, PinnedTileState,
+        TileScope, WindowGaps, WindowInfo,
     },
 };
 use serde_json::{json, Value};
@@ -2738,6 +2740,14 @@ pub fn tile_app_windows_view(
     }
 
     if active_desktops.len() > 1 {
+        secondary_actions.push(json!({
+            "id": "move-tiled-next-display",
+            "title": i18n::text("Move Tiled Windows to Next Display"),
+        }));
+        secondary_actions.push(json!({
+            "id": "move-tiled-to-display",
+            "title": i18n::text("Move Tiled Windows to Display…"),
+        }));
         let switch_display_section = i18n::text("Switch Target Display");
         for (idx, desktop) in active_desktops.iter().enumerate() {
             let is_selected = resolved_desktop_id == Some(desktop.id.as_str());
@@ -3078,6 +3088,364 @@ pub fn tile_app_windows_view(
     })
 }
 
+pub fn move_tiled_display_view(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    pinned: Option<&PinnedTileState>,
+    source_desktop_id: Option<&str>,
+    gaps: WindowGaps,
+    undo_batch_count: usize,
+    query: &str,
+) -> Value {
+    let active_displays = list_active_displays(desktops);
+    let pinned_ref = pinned.filter(|state| !state.is_empty());
+    let pinned_count = pinned_ref.map_or(0, PinnedTileState::len);
+
+    if active_displays.len() < 2 {
+        let mut actions = Vec::new();
+        if pinned_count > 0 {
+            actions.push(json!({
+                "id": "unlock-tiles",
+                "title": i18n::text("Unlock Tiled Windows"),
+            }));
+        }
+        if undo_batch_count > 0 {
+            actions.push(json!({
+                "id": "restore-batch",
+                "title": i18n::text("Restore Last Tiled Windows"),
+            }));
+        }
+        actions.push(json!({
+            "id": "refresh",
+            "title": i18n::text("Refresh Windows"),
+        }));
+        return json!({
+            "kind": "list",
+            "xcastMoveTiledDisplay": true,
+            "isShowingDetail": true,
+            "subtitle": i18n::text("Requires at least two active displays"),
+            "undoBatchCount": undo_batch_count,
+            "pinnedTileCount": pinned_count,
+            "items": [],
+            "empty": i18n::text("Connect a second active display to move tiled windows"),
+            "actions": actions,
+        });
+    }
+
+    let resolved_source_id = resolve_move_tiled_source_desktop_id(
+        windows,
+        desktops,
+        pinned_ref,
+        source_desktop_id,
+    )
+    .unwrap_or_else(|| active_displays[0].id.clone());
+    let source_idx = active_displays
+        .iter()
+        .position(|d| d.id == resolved_source_id)
+        .unwrap_or(0);
+    let source_desktop = active_displays[source_idx];
+
+    let mut secondary_actions = Vec::new();
+    if pinned_count > 0 {
+        secondary_actions.push(json!({
+            "id": "unlock-tiles",
+            "title": i18n::text("Unlock Tiled Windows"),
+        }));
+    }
+    if undo_batch_count > 0 {
+        secondary_actions.push(json!({
+            "id": "restore-batch",
+            "title": i18n::text("Restore Last Tiled Windows"),
+        }));
+    }
+    secondary_actions.push(json!({
+        "id": "refresh",
+        "title": i18n::text("Refresh Windows"),
+    }));
+    let switch_source_section = i18n::text("Switch Source Display");
+    for (idx, desktop) in active_displays.iter().enumerate() {
+        let mark = if idx == source_idx { " ✓" } else { "" };
+        secondary_actions.push(json!({
+            "id": format!("switch-source:{}", desktop.id),
+            "title": format!(
+                "{} ({}){mark}",
+                format_display_name(idx),
+                format_display_resolution(desktop)
+            ),
+            "section_title": switch_source_section,
+        }));
+    }
+
+    let monitor_icon = crate::resolve_quicklink_icon(Some("monitor-16"));
+    let total = active_displays.len();
+    let next_idx = (source_idx + 1) % total;
+    let prev_idx = (source_idx + total - 1) % total;
+    let trimmed_query = query.trim();
+    let exact_query_target = if trimmed_query.is_empty() {
+        None
+    } else {
+        parse_display_move_query(trimmed_query, desktops, &source_desktop.id)
+    };
+
+    let mut items = Vec::with_capacity(total.saturating_sub(1));
+    let mut source_mode_pinned = false;
+
+    for offset in 1..total {
+        let target_idx = (source_idx + offset) % total;
+        let target = active_displays[target_idx];
+        let direction_label = if target_idx == next_idx {
+            Some(i18n::text("Next Display"))
+        } else if target_idx == prev_idx {
+            Some(i18n::text("Previous Display"))
+        } else {
+            None
+        };
+
+        let title = format!(
+            "{} ({})",
+            format_display_name(target_idx),
+            format_display_resolution(target)
+        );
+        let plan_result = plan_move_tiled_windows_to_display(
+            windows,
+            desktops,
+            pinned_ref,
+            Some(&source_desktop.id),
+            None,
+            Some(&target.id),
+            gaps,
+        );
+
+        let (subtitle, accessories, detail_md, metadata, searchable_extra) = match plan_result {
+            Ok(plan) => {
+                if matches!(plan.source_mode, MoveTiledSourceMode::PinnedLayout { .. }) {
+                    source_mode_pinned = true;
+                }
+                let count = plan.assignments.len();
+                let win_word = i18n::text(if count == 1 { "window" } else { "windows" });
+                let lock_suffix = if plan.preserve_lock {
+                    format!(" ({})", i18n::text("Locked"))
+                } else {
+                    String::new()
+                };
+                let subtitle = if let Some(dir) = direction_label.as_deref() {
+                    format!("{dir} · {count} {win_word} · {}{lock_suffix}", plan.layout_title)
+                } else {
+                    format!("{count} {win_word} · {}{lock_suffix}", plan.layout_title)
+                };
+                let mut acc = Vec::new();
+                if total > 2 {
+                    if let Some(dir) = direction_label.as_deref() {
+                        acc.push(json!({"text": dir}));
+                    }
+                }
+                acc.push(json!({"text": format!("{count} {win_word}")}));
+
+                let mut md = format!(
+                    "### {} → {}\n\n",
+                    format_display_name(source_idx),
+                    format_display_name(target_idx)
+                );
+                let mode_text = match &plan.source_mode {
+                    MoveTiledSourceMode::PinnedLayout { .. } => {
+                        format!("{} ({})", i18n::text("Pinned Layout"), plan.layout_title)
+                    }
+                    MoveTiledSourceMode::DisplayProportional => {
+                        i18n::text("Proportional Display Layout")
+                    }
+                };
+                md.push_str(&format!("**{}:** {mode_text}\n\n", i18n::text("Mode")));
+                md.push_str(&format!("#### {}\n", i18n::text("Planned Window Positions")));
+                for assignment in &plan.assignments {
+                    let base_title = if assignment.window_title.trim().is_empty() {
+                        windows
+                            .iter()
+                            .find(|w| w.id == assignment.window_id)
+                            .map(|w| w.app_name.trim())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("Window")
+                    } else {
+                        assignment.window_title.as_str()
+                    };
+                    let app_prefix = windows
+                        .iter()
+                        .find(|w| w.id == assignment.window_id)
+                        .map(|w| w.app_name.trim())
+                        .filter(|s| !s.is_empty() && *s != base_title)
+                        .map(|app| format!("{app} — "))
+                        .unwrap_or_default();
+                    md.push_str(&format!(
+                        "- **{}**: {app_prefix}{base_title} → `({}, {}, {}×{})`\n",
+                        assignment.slot_label,
+                        assignment.target.x.round() as i64,
+                        assignment.target.y.round() as i64,
+                        assignment.target.width.round() as i64,
+                        assignment.target.height.round() as i64,
+                    ));
+                }
+                let mut warnings = Vec::new();
+                if plan.skipped_fullscreen > 0 {
+                    warnings.push(format!(
+                        "{}: {}",
+                        i18n::text("Fullscreen Skipped"),
+                        plan.skipped_fullscreen
+                    ));
+                }
+                if plan.skipped_unpositionable > 0 {
+                    warnings.push(format!(
+                        "{}: {}",
+                        i18n::text("Unpositionable Skipped"),
+                        plan.skipped_unpositionable
+                    ));
+                }
+                if !warnings.is_empty() {
+                    md.push_str(&format!("\n> {}\n", warnings.join(" · ")));
+                }
+                let meta = vec![
+                    json!({
+                        "title": i18n::text("Source"),
+                        "text": format!(
+                            "{} ({})",
+                            format_display_name(source_idx),
+                            format_display_resolution(source_desktop)
+                        )
+                    }),
+                    json!({
+                        "title": i18n::text("Target"),
+                        "text": title.clone()
+                    }),
+                    json!({
+                        "title": i18n::text("Windows"),
+                        "text": format!("{count}")
+                    }),
+                    json!({
+                        "title": i18n::text("Layout"),
+                        "text": plan.layout_title.clone()
+                    }),
+                    json!({
+                        "title": i18n::text("Lock"),
+                        "text": if plan.preserve_lock {
+                            i18n::text("Preserve & Transfer")
+                        } else {
+                            i18n::text("Unlocked")
+                        }
+                    }),
+                ];
+                (subtitle, json!(acc), md, meta, plan.layout_title)
+            }
+            Err(err) => {
+                let err_str = err.to_string();
+                let acc = direction_label
+                    .as_deref()
+                    .map(|dir| json!([{"text": dir}]))
+                    .unwrap_or_else(|| json!([]));
+                let md = format!(
+                    "### {} → {}\n\n> {err_str}",
+                    format_display_name(source_idx),
+                    format_display_name(target_idx)
+                );
+                let meta = vec![
+                    json!({
+                        "title": i18n::text("Source"),
+                        "text": format!(
+                            "{} ({})",
+                            format_display_name(source_idx),
+                            format_display_resolution(source_desktop)
+                        )
+                    }),
+                    json!({
+                        "title": i18n::text("Target"),
+                        "text": title.clone()
+                    }),
+                ];
+                (err_str, acc, md, meta, String::new())
+            }
+        };
+
+        let is_exact = exact_query_target.as_deref() == Some(target.id.as_str());
+        let dir_keywords = if target_idx == next_idx && target_idx == prev_idx {
+            "next previous prev other"
+        } else if target_idx == next_idx {
+            "next other"
+        } else if target_idx == prev_idx {
+            "previous prev"
+        } else {
+            ""
+        };
+        let haystack = format!(
+            "{title} {subtitle} {} {} {} display {} {dir_keywords} {searchable_extra}",
+            target.id,
+            target.screen_id,
+            format_display_resolution(target),
+            target_idx + 1,
+        );
+        if !trimmed_query.is_empty() && !is_exact && !tokens_match_haystack(trimmed_query, &haystack) {
+            continue;
+        }
+
+        let mut actions = vec![json!({
+            "id": "move-to-target",
+            "title": i18n::text("Move Tiled Windows Here"),
+        })];
+        actions.extend(secondary_actions.iter().cloned());
+
+        let mut item = json!({
+            "id": format!("target:{}", target.id),
+            "targetDesktopId": target.id,
+            "sourceDesktopId": source_desktop.id,
+            "exactMatch": is_exact,
+            "title": title,
+            "subtitle": subtitle,
+            "accessories": accessories,
+            "keywords": [
+                target.id,
+                target.screen_id,
+                format_display_resolution(target),
+                format!("display {}", target_idx + 1),
+                dir_keywords,
+            ],
+            "actions": actions,
+            "detail": {
+                "markdown": detail_md,
+                "metadata": metadata,
+            },
+        });
+        if let Some(path) = monitor_icon.as_deref() {
+            item["icon_path"] = json!(path);
+        }
+        if is_exact {
+            items.insert(0, item);
+        } else {
+            items.push(item);
+        }
+    }
+
+    let mode_badge = if source_mode_pinned {
+        i18n::text("Pinned Layout")
+    } else {
+        i18n::text("Display Layout")
+    };
+    let view_subtitle = format!(
+        "{}: {} ({}) · {mode_badge}",
+        i18n::text("Source"),
+        format_display_name(source_idx),
+        format_display_resolution(source_desktop),
+    );
+
+    json!({
+        "kind": "list",
+        "xcastMoveTiledDisplay": true,
+        "isShowingDetail": true,
+        "subtitle": view_subtitle,
+        "sourceDesktopId": source_desktop.id,
+        "undoBatchCount": undo_batch_count,
+        "pinnedTileCount": pinned_count,
+        "items": items,
+        "empty": i18n::text("No matching target display"),
+        "actions": secondary_actions,
+    })
+}
+
 fn position_slot_row_title(slot: &GridPositionSlot) -> String {
     let slot_num = slot.index + 1;
     let r = slot.cell.row + 1;
@@ -3170,6 +3538,14 @@ pub fn position_window_view(
     ];
 
     if active_desktops.len() > 1 {
+        secondary_actions.push(json!({
+            "id": "move-tiled-next-display",
+            "title": i18n::text("Move Tiled Windows to Next Display"),
+        }));
+        secondary_actions.push(json!({
+            "id": "move-tiled-to-display",
+            "title": i18n::text("Move Tiled Windows to Display…"),
+        }));
         let switch_display_section = i18n::text("Switch Target Display");
         for (idx, desktop) in active_desktops.iter().enumerate() {
             let is_selected = resolved_desktop_id == Some(desktop.id.as_str());
@@ -4380,5 +4756,144 @@ mod tests {
             .collect();
         assert!(!xcast_ids.contains(&"tile-app"));
         assert!(!xcast_ids.contains(&"toggle-tile-select"));
+    }
+
+    #[test]
+    fn move_tiled_display_view_handles_single_dual_negative_x_and_query_filtering() {
+        let single_desktop = vec![sample_desktop("space:1", 0.0, 1800.0, 1084.0)];
+        let windows_one = vec![sample_window(
+            "2:1",
+            "Chrome",
+            "com.google.Chrome",
+            "Tab",
+            "space:1",
+            true,
+            false,
+        )];
+        let single_view = move_tiled_display_view(
+            &windows_one,
+            &single_desktop,
+            None,
+            None,
+            WindowGaps::default(),
+            0,
+            "",
+        );
+        assert_eq!(single_view["xcastMoveTiledDisplay"], true);
+        assert_eq!(single_view["items"].as_array().unwrap().len(), 0);
+        assert!(single_view["empty"]
+            .as_str()
+            .unwrap()
+            .contains("Connect a second active display"));
+
+        // Dual displays with negative X (-2560, 0) and active pinned Quarters session.
+        let dual_desktops = vec![
+            sample_desktop("space:2", -2560.0, 2560.0, 1440.0),
+            sample_desktop("space:1", 0.0, 1800.0, 1084.0),
+        ];
+        let mut windows = Vec::new();
+        let mut entries = Vec::new();
+        for i in 1..=4 {
+            let wid = format!("20:{i}");
+            let rect = xcast_core::window_layouts::WindowRect {
+                x: f64::from((i - 1) % 2) * 900.0,
+                y: 25.0 + f64::from((i - 1) / 2) * 542.0,
+                width: 900.0,
+                height: 542.0,
+            };
+            let mut win = sample_window(
+                &wid,
+                "Chrome",
+                "com.google.Chrome",
+                &format!("Tab {i}"),
+                "space:1",
+                i == 1,
+                false,
+            );
+            win.bounds = Some(rect);
+            windows.push(win);
+            entries.push(xcast_core::window_layouts::PinnedTileWindow {
+                window_id: wid,
+                locked_rect: rect,
+                desktop_id: "space:1".to_owned(),
+                app_name: "Chrome".to_owned(),
+            });
+        }
+        let mut pinned = PinnedTileState::default();
+        pinned.set_session_with_layout(
+            "Chrome · Quarters (2×2)",
+            Some(AppTileLayout::Quarters),
+            Some("space:1".to_owned()),
+            entries,
+        );
+
+        let pinned_view = move_tiled_display_view(
+            &windows,
+            &dual_desktops,
+            Some(&pinned),
+            None,
+            WindowGaps::default(),
+            1,
+            "",
+        );
+        assert_eq!(pinned_view["sourceDesktopId"], "space:1");
+        assert!(pinned_view["subtitle"]
+            .as_str()
+            .unwrap()
+            .contains("Pinned Layout"));
+        let items = pinned_view["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["targetDesktopId"], "space:2");
+        assert!(items[0]["subtitle"].as_str().unwrap().contains("Locked"));
+        let md = items[0]["detail"]["markdown"].as_str().unwrap();
+        assert!(md.contains("(-2560,"));
+
+        // Query filtering by "next" and "2560".
+        let q_next = move_tiled_display_view(
+            &windows,
+            &dual_desktops,
+            Some(&pinned),
+            None,
+            WindowGaps::default(),
+            1,
+            "next",
+        );
+        assert_eq!(q_next["items"].as_array().unwrap().len(), 1);
+        let q_res = move_tiled_display_view(
+            &windows,
+            &dual_desktops,
+            None,
+            None,
+            WindowGaps::default(),
+            0,
+            "2560",
+        );
+        assert_eq!(q_res["items"].as_array().unwrap().len(), 1);
+        assert!(q_res["items"][0]["subtitle"]
+            .as_str()
+            .unwrap()
+            .contains("Display Layout"));
+
+        // tile_app_windows_view exposes move-tiled actions when > 1 active display exists.
+        let tile_view = tile_app_windows_view(
+            &windows,
+            &dual_desktops,
+            None,
+            None,
+            TileScope::ActiveDisplay,
+            WindowGaps::default(),
+            0,
+            pinned.len(),
+            None,
+            "",
+        );
+        let tile_action_ids: Vec<&str> = tile_view["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(tile_action_ids.contains(&"move-tiled-next-display"));
+        assert!(tile_action_ids.contains(&"move-tiled-to-display"));
     }
 }
