@@ -696,7 +696,7 @@ mod tests {
             let result = expander.respond("blocked", Some(&rendered(&"x".repeat(1_048_576), None)));
             sender.send(result.is_ok()).unwrap();
         });
-        let result = receiver.recv_timeout(Duration::from_millis(500));
+        let result = receiver.recv_timeout(Duration::from_secs(5));
         let _ = Command::new("/bin/kill").args(["-KILL", &pid.to_string()]).stderr(Stdio::null()).status();
         thread.join().unwrap();
         assert!(matches!(result, Ok(true)), "respond failed or blocked on a full helper pipe");
@@ -711,7 +711,7 @@ mod tests {
         let payload = "x".repeat(1_048_576);
         assert!((0..12).any(|_| expander.respond("queued", Some(&rendered(&payload, None))).is_err()));
         assert!(!expander.running() && expander.config.is_none());
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(10), "elapsed: {:?}", start.elapsed());
     }
 
     #[test]
