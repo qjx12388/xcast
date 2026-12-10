@@ -3788,6 +3788,10 @@ pub struct PinnedTileWindow {
 #[serde(rename_all = "camelCase")]
 pub struct PinnedTileState {
     pub layout_title: String,
+    #[serde(default)]
+    pub layout: Option<AppTileLayout>,
+    #[serde(default)]
+    pub source_desktop_id: Option<String>,
     pub entries: Vec<PinnedTileWindow>,
 }
 
@@ -3801,11 +3805,29 @@ impl PinnedTileState {
     }
 
     pub fn set_session(&mut self, layout_title: impl Into<String>, entries: Vec<PinnedTileWindow>) {
+        let source_desktop_id = entries
+            .first()
+            .map(|entry| entry.desktop_id.trim().to_owned())
+            .filter(|id| !id.is_empty());
+        self.set_session_with_layout(layout_title, None, source_desktop_id, entries);
+    }
+
+    pub fn set_session_with_layout(
+        &mut self,
+        layout_title: impl Into<String>,
+        layout: Option<AppTileLayout>,
+        source_desktop_id: Option<String>,
+        entries: Vec<PinnedTileWindow>,
+    ) {
         if entries.is_empty() {
             self.clear();
             return;
         }
         self.layout_title = layout_title.into();
+        self.layout = layout;
+        self.source_desktop_id = source_desktop_id
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty());
         self.entries = entries;
     }
 
@@ -3814,6 +3836,8 @@ impl PinnedTileState {
         self.entries.retain(|entry| entry.window_id != id);
         if self.entries.is_empty() {
             self.layout_title.clear();
+            self.layout = None;
+            self.source_desktop_id = None;
         }
         self.entries.len() != before
     }
@@ -3822,6 +3846,8 @@ impl PinnedTileState {
         let count = self.entries.len();
         self.entries.clear();
         self.layout_title.clear();
+        self.layout = None;
+        self.source_desktop_id = None;
         count
     }
 
@@ -3849,6 +3875,8 @@ impl PinnedTileState {
         });
         if self.entries.is_empty() {
             self.layout_title.clear();
+            self.layout = None;
+            self.source_desktop_id = None;
         }
         before - self.entries.len()
     }
@@ -3895,6 +3923,816 @@ impl PinnedTileState {
         }
         drifted
     }
+}
+
+// ============================================================================
+// One-Step Move Tiled Windows & Layout to Another Display
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DisplayMoveDirection {
+    Next,
+    Previous,
+}
+
+/// Returns usable active user desktops sorted deterministically by
+/// `(frame.x, frame.y, screen_id, id)` with unique non-empty `screen_id`,
+/// matching `usable_active_desktops` and `WindowPreset::NextDisplay`.
+pub fn list_active_displays(desktops: &[DesktopInfo]) -> Vec<&DesktopInfo> {
+    let mut active: Vec<&DesktopInfo> = desktops
+        .iter()
+        .filter(|desktop| {
+            desktop.active
+                && desktop.desktop_type != "fullscreen"
+                && desktop.frame.width > 0.0
+                && desktop.frame.height > 0.0
+        })
+        .collect();
+    if active.is_empty() {
+        active = desktops
+            .iter()
+            .filter(|desktop| {
+                desktop.desktop_type != "fullscreen"
+                    && desktop.frame.width > 0.0
+                    && desktop.frame.height > 0.0
+            })
+            .collect();
+    }
+    active.sort_by(|left, right| {
+        left.frame
+            .x
+            .total_cmp(&right.frame.x)
+            .then_with(|| left.frame.y.total_cmp(&right.frame.y))
+            .then_with(|| left.screen_id.cmp(&right.screen_id))
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    let mut seen_ids = HashSet::with_capacity(active.len());
+    let mut seen_screens = HashSet::with_capacity(active.len());
+    active.retain(|desktop| {
+        if !seen_ids.insert(desktop.id.as_str()) {
+            return false;
+        }
+        if desktop.screen_id.is_empty() {
+            true
+        } else {
+            seen_screens.insert(desktop.screen_id.as_str())
+        }
+    });
+    active
+}
+
+fn resolve_explicit_active_display<'a>(
+    id: &str,
+    desktops: &'a [DesktopInfo],
+    active_displays: &[&'a DesktopInfo],
+    role: &str,
+) -> Result<&'a DesktopInfo> {
+    if let Some(found) = active_displays.iter().copied().find(|d| d.id == id) {
+        return Ok(found);
+    }
+    if let Some(found) = desktops.iter().find(|d| d.id == id) {
+        if found.desktop_type == "fullscreen" {
+            bail!("{role} display `{id}` is a fullscreen Space");
+        }
+        if !found.active {
+            bail!("{role} display `{id}` is an inactive Space");
+        }
+        bail!("{role} display `{id}` is not a usable active display");
+    }
+    bail!("{role} display `{id}` is unavailable");
+}
+
+pub fn resolve_move_target_display<'a>(
+    source_desktop_id: &str,
+    desktops: &'a [DesktopInfo],
+    direction: Option<DisplayMoveDirection>,
+    explicit_target_desktop_id: Option<&str>,
+) -> Result<&'a DesktopInfo> {
+    let active_displays = list_active_displays(desktops);
+    if active_displays.is_empty() {
+        bail!("No active desktop display available");
+    }
+    if active_displays.len() < 2 {
+        bail!("Only one active display is available");
+    }
+
+    let source_id = source_desktop_id.trim();
+    let source_desktop = desktops
+        .iter()
+        .find(|d| !source_id.is_empty() && d.id == source_id);
+    let source_idx = active_displays
+        .iter()
+        .position(|d| !source_id.is_empty() && d.id == source_id)
+        .or_else(|| {
+            source_desktop
+                .filter(|src| !src.screen_id.is_empty())
+                .and_then(|src| {
+                    active_displays
+                        .iter()
+                        .position(|d| d.screen_id == src.screen_id)
+                })
+        });
+
+    if let Some(tid) = explicit_target_desktop_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let target = resolve_explicit_active_display(tid, desktops, &active_displays, "Target")?;
+        let is_same_display = target.id == source_id
+            || source_idx.is_some_and(|idx| {
+                let src = active_displays[idx];
+                src.id == target.id
+                    || (!src.screen_id.is_empty() && src.screen_id == target.screen_id)
+            })
+            || source_desktop.is_some_and(|src| {
+                !src.screen_id.is_empty() && src.screen_id == target.screen_id
+            });
+        if is_same_display {
+            bail!("Target display `{tid}` is the same as the source display");
+        }
+        return Ok(target);
+    }
+
+    let cur_idx = match source_idx {
+        Some(idx) => idx,
+        None if source_id.is_empty() => 0,
+        None => bail!("Source display `{source_id}` is unavailable"),
+    };
+
+    let dir = direction.unwrap_or(DisplayMoveDirection::Next);
+    let target_idx = match dir {
+        DisplayMoveDirection::Next => (cur_idx + 1) % active_displays.len(),
+        DisplayMoveDirection::Previous => {
+            (cur_idx + active_displays.len() - 1) % active_displays.len()
+        }
+    };
+    Ok(active_displays[target_idx])
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MoveTiledSourceMode {
+    PinnedLayout {
+        layout: Option<AppTileLayout>,
+        layout_title: String,
+    },
+    DisplayProportional,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MoveTiledPlan {
+    pub source_desktop_id: String,
+    pub target_desktop_id: String,
+    pub target_screen_id: String,
+    pub source_mode: MoveTiledSourceMode,
+    pub layout: Option<AppTileLayout>,
+    pub layout_title: String,
+    pub preserve_lock: bool,
+    pub assignments: Vec<AppTileAssignment>,
+    pub skipped_fullscreen: usize,
+    pub skipped_unpositionable: usize,
+    pub wrapped_count: usize,
+}
+
+fn is_valid_rect(rect: WindowRect) -> bool {
+    rect.x.is_finite()
+        && rect.y.is_finite()
+        && rect.width.is_finite()
+        && rect.height.is_finite()
+        && rect.width > 0.0
+        && rect.height > 0.0
+}
+
+fn map_axis_edge_rounded(
+    rect_start: f64,
+    rect_len: f64,
+    src_start: f64,
+    src_len: f64,
+    dst_start: f64,
+    dst_end: f64,
+) -> (f64, f64) {
+    let src_len = src_len.max(1.0);
+    let dst_len = (dst_end - dst_start).max(1.0);
+    let rect_len = rect_len.max(1.0);
+    let rect_end = rect_start + rect_len;
+
+    if rect_end <= src_start || rect_start >= src_start + src_len {
+        let scaled_len = ((rect_len / src_len) * dst_len)
+            .round()
+            .clamp(1.0, dst_len);
+        let pos = if rect_end <= src_start {
+            dst_start
+        } else {
+            (dst_end - scaled_len).max(dst_start)
+        };
+        return (pos, scaled_len);
+    }
+
+    let rel0 = ((rect_start - src_start) / src_len).clamp(0.0, 1.0);
+    let rel1 = ((rect_end - src_start) / src_len).clamp(rel0, 1.0);
+    let mut p0 = (dst_start + rel0 * dst_len)
+        .round()
+        .clamp(dst_start, dst_end - 1.0);
+    let mut p1 = (dst_start + rel1 * dst_len)
+        .round()
+        .clamp(dst_start + 1.0, dst_end);
+    if p1 <= p0 {
+        if p0 + 1.0 <= dst_end {
+            p1 = p0 + 1.0;
+        } else {
+            p0 = (dst_end - 1.0).max(dst_start);
+            p1 = dst_end;
+        }
+    }
+    (p0, (p1 - p0).max(1.0))
+}
+
+fn map_rect_proportionally(
+    rect: WindowRect,
+    src: WindowRect,
+    dst: WindowRect,
+    resizable: bool,
+) -> WindowRect {
+    let dst_x0 = dst.x.round();
+    let dst_y0 = dst.y.round();
+    let dst_x1 = (dst.x + dst.width).round().max(dst_x0 + 1.0);
+    let dst_y1 = (dst.y + dst.height).round().max(dst_y0 + 1.0);
+    let dst_w = dst_x1 - dst_x0;
+    let dst_h = dst_y1 - dst_y0;
+
+    if !resizable {
+        let src_w = src.width.max(1.0);
+        let src_h = src.height.max(1.0);
+        let rel_x = ((rect.x - src.x) / src_w).clamp(0.0, 1.0);
+        let rel_y = ((rect.y - src.y) / src_h).clamp(0.0, 1.0);
+        let width = rect.width.round().max(1.0);
+        let height = rect.height.round().max(1.0);
+        let max_x = dst_x0 + (dst_w - width).max(0.0);
+        let max_y = dst_y0 + (dst_h - height).max(0.0);
+        let x = (dst_x0 + rel_x * dst_w).round().clamp(dst_x0, max_x);
+        let y = (dst_y0 + rel_y * dst_h).round().clamp(dst_y0, max_y);
+        return WindowRect {
+            x,
+            y,
+            width,
+            height,
+        };
+    }
+
+    let (x, width) = map_axis_edge_rounded(
+        rect.x,
+        rect.width,
+        src.x,
+        src.width,
+        dst_x0,
+        dst_x1,
+    );
+    let (y, height) = map_axis_edge_rounded(
+        rect.y,
+        rect.height,
+        src.y,
+        src.height,
+        dst_y0,
+        dst_y1,
+    );
+    WindowRect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+fn fullscreen_window_on_source_display(
+    window: &WindowInfo,
+    source_desktop: &DesktopInfo,
+    desktops: &[DesktopInfo],
+    active_owned: &[DesktopInfo],
+) -> bool {
+    if window.desktop_id == source_desktop.id {
+        return true;
+    }
+    if !window.desktop_id.is_empty() {
+        if let Some(win_desktop) = desktops.iter().find(|d| d.id == window.desktop_id) {
+            return !win_desktop.screen_id.is_empty()
+                && win_desktop.screen_id == source_desktop.screen_id;
+        }
+        return false;
+    }
+    active_owned
+        .get(resolve_desktop_index(window, active_owned))
+        .is_some_and(|d| d.id == source_desktop.id)
+}
+
+fn pinned_entry_source_rect(
+    entry: &PinnedTileWindow,
+    window: &WindowInfo,
+    source_frame: WindowRect,
+) -> Option<WindowRect> {
+    if !window.resizable {
+        return window
+            .bounds
+            .filter(|r| is_valid_rect(*r))
+            .or_else(|| is_valid_rect(entry.locked_rect).then_some(entry.locked_rect));
+    }
+    if is_valid_rect(entry.locked_rect) && entry.locked_rect.overlap_area(&source_frame) > 0.0 {
+        Some(entry.locked_rect)
+    } else {
+        window
+            .bounds
+            .filter(|r| is_valid_rect(*r))
+            .or_else(|| is_valid_rect(entry.locked_rect).then_some(entry.locked_rect))
+    }
+}
+
+fn make_undo_snapshot(window: &WindowInfo, source_desktop_id: &str) -> UndoSnapshot {
+    UndoSnapshot {
+        desktop_id: if !window.desktop_id.is_empty() {
+            window.desktop_id.clone()
+        } else {
+            source_desktop_id.to_owned()
+        },
+        bounds: match window.bounds {
+            Some(rect) => SavedBounds::Rect(rect),
+            None => SavedBounds::Fullscreen,
+        },
+    }
+}
+
+pub fn plan_move_tiled_windows_to_display(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    pinned: Option<&PinnedTileState>,
+    explicit_source_desktop_id: Option<&str>,
+    direction: Option<DisplayMoveDirection>,
+    explicit_target_desktop_id: Option<&str>,
+    gaps: WindowGaps,
+) -> Result<MoveTiledPlan> {
+    let active_displays = list_active_displays(desktops);
+    if active_displays.is_empty() {
+        bail!("No active desktop display available");
+    }
+    if active_displays.len() < 2 {
+        bail!("Only one active display is available");
+    }
+    let active_owned: Vec<DesktopInfo> = active_displays.iter().map(|d| (*d).clone()).collect();
+
+    let explicit_source = if let Some(src_id) = explicit_source_desktop_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(resolve_explicit_active_display(
+            src_id,
+            desktops,
+            &active_displays,
+            "Source",
+        )?)
+    } else {
+        None
+    };
+
+    // Case A: Active Pinned Tile Session exists on the source display.
+    if let Some(pinned_state) = pinned.filter(|state| !state.is_empty()) {
+        let mut seen_ids = HashSet::with_capacity(pinned_state.entries.len());
+        let mut live_pinned: Vec<(&PinnedTileWindow, &WindowInfo)> =
+            Vec::with_capacity(pinned_state.entries.len());
+        for entry in &pinned_state.entries {
+            let id = entry.window_id.trim();
+            if id.is_empty() || !seen_ids.insert(id) {
+                continue;
+            }
+            if let Some(win) = windows
+                .iter()
+                .find(|w| w.id == id && !is_xcast_self_window(w))
+            {
+                live_pinned.push((entry, win));
+            }
+        }
+
+        let is_movable_pinned_on =
+            |entry: &PinnedTileWindow, win: &WindowInfo, desktop: &DesktopInfo| -> bool {
+                if win.fullscreen
+                    || !win.positionable
+                    || window_is_on_inactive_space(win, desktops, &active_owned)
+                    || !window_on_target_desktop(win, desktop, desktops, &active_owned)
+                {
+                    return false;
+                }
+                if pinned_state.layout.is_none() {
+                    pinned_entry_source_rect(entry, win, desktop.frame).is_some()
+                } else {
+                    true
+                }
+            };
+
+        let pinned_source = if let Some(explicit) = explicit_source {
+            live_pinned
+                .iter()
+                .any(|(entry, win)| is_movable_pinned_on(entry, win, explicit))
+                .then_some(explicit)
+        } else {
+            pinned_state
+                .source_desktop_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .and_then(|sid| active_displays.iter().copied().find(|d| d.id == sid))
+                .filter(|src| {
+                    live_pinned
+                        .iter()
+                        .any(|(entry, win)| is_movable_pinned_on(entry, win, src))
+                })
+                .or_else(|| {
+                    live_pinned.iter().find_map(|(entry, win)| {
+                        if win.fullscreen
+                            || !win.positionable
+                            || window_is_on_inactive_space(win, desktops, &active_owned)
+                        {
+                            return None;
+                        }
+                        let candidate =
+                            active_displays[resolve_desktop_index(win, &active_owned)];
+                        is_movable_pinned_on(entry, win, candidate).then_some(candidate)
+                    })
+                })
+        };
+
+        if let Some(source_desktop) = pinned_source {
+            let target_desktop = resolve_move_target_display(
+                &source_desktop.id,
+                desktops,
+                direction,
+                explicit_target_desktop_id,
+            )?;
+            validate_frame(source_desktop.frame)?;
+            validate_frame(target_desktop.frame)?;
+
+            let mut movable_pinned: Vec<(&PinnedTileWindow, &WindowInfo)> =
+                Vec::with_capacity(live_pinned.len());
+            let mut skipped_fullscreen = 0usize;
+            let mut skipped_unpositionable = 0usize;
+
+            for (entry, win) in live_pinned {
+                if win.fullscreen {
+                    if fullscreen_window_on_source_display(
+                        win,
+                        source_desktop,
+                        desktops,
+                        &active_owned,
+                    ) {
+                        skipped_fullscreen += 1;
+                    }
+                    continue;
+                }
+                if window_is_on_inactive_space(win, desktops, &active_owned)
+                    || !window_on_target_desktop(win, source_desktop, desktops, &active_owned)
+                {
+                    continue;
+                }
+                if !win.positionable {
+                    skipped_unpositionable += 1;
+                    continue;
+                }
+                if pinned_state.layout.is_none()
+                    && pinned_entry_source_rect(entry, win, source_desktop.frame).is_none()
+                {
+                    skipped_unpositionable += 1;
+                    continue;
+                }
+                movable_pinned.push((entry, win));
+            }
+
+            if !movable_pinned.is_empty() {
+                if let Some(layout) = pinned_state.layout {
+                    let ordered_live_pinned_ids: Vec<String> = movable_pinned
+                        .iter()
+                        .map(|(_, win)| win.id.clone())
+                        .collect();
+                    let mut tile_plan = plan_specific_windows_tiling(
+                        windows,
+                        desktops,
+                        &ordered_live_pinned_ids,
+                        Some(&target_desktop.id),
+                        layout,
+                        gaps,
+                    )?;
+                    for assignment in &mut tile_plan.assignments {
+                        assignment.desktop_id = Some(target_desktop.id.clone());
+                        if assignment.previous.desktop_id.is_empty() {
+                            assignment.previous.desktop_id = source_desktop.id.clone();
+                        }
+                    }
+                    let layout_title = if !pinned_state.layout_title.trim().is_empty() {
+                        pinned_state.layout_title.clone()
+                    } else {
+                        layout.title()
+                    };
+                    return Ok(MoveTiledPlan {
+                        source_desktop_id: source_desktop.id.clone(),
+                        target_desktop_id: target_desktop.id.clone(),
+                        target_screen_id: target_desktop.screen_id.clone(),
+                        source_mode: MoveTiledSourceMode::PinnedLayout {
+                            layout: Some(layout),
+                            layout_title: layout_title.clone(),
+                        },
+                        layout: Some(layout),
+                        layout_title,
+                        preserve_lock: true,
+                        assignments: tile_plan.assignments,
+                        skipped_fullscreen: skipped_fullscreen + tile_plan.skipped_fullscreen,
+                        skipped_unpositionable: skipped_unpositionable
+                            + tile_plan.skipped_unpositionable,
+                        wrapped_count: tile_plan.wrapped_count,
+                    });
+                }
+
+                let mut assignments = Vec::with_capacity(movable_pinned.len());
+                for (idx, (entry, win)) in movable_pinned.iter().enumerate() {
+                    let src_rect = pinned_entry_source_rect(entry, win, source_desktop.frame)
+                        .expect("validated source rect");
+                    let target = map_rect_proportionally(
+                        src_rect,
+                        source_desktop.frame,
+                        target_desktop.frame,
+                        win.resizable,
+                    );
+                    assignments.push(AppTileAssignment {
+                        window_id: win.id.clone(),
+                        window_title: win.title.clone(),
+                        slot_index: idx,
+                        slot_label: format!("Pinned #{}", idx + 1),
+                        desktop_id: Some(target_desktop.id.clone()),
+                        previous: make_undo_snapshot(win, &source_desktop.id),
+                        target,
+                        resizable: win.resizable,
+                        wrapped: false,
+                    });
+                }
+                let layout_title = if !pinned_state.layout_title.trim().is_empty() {
+                    pinned_state.layout_title.clone()
+                } else {
+                    "Pinned Layout".to_owned()
+                };
+                return Ok(MoveTiledPlan {
+                    source_desktop_id: source_desktop.id.clone(),
+                    target_desktop_id: target_desktop.id.clone(),
+                    target_screen_id: target_desktop.screen_id.clone(),
+                    source_mode: MoveTiledSourceMode::PinnedLayout {
+                        layout: None,
+                        layout_title: layout_title.clone(),
+                    },
+                    layout: None,
+                    layout_title,
+                    preserve_lock: true,
+                    assignments,
+                    skipped_fullscreen,
+                    skipped_unpositionable,
+                    wrapped_count: 0,
+                });
+            }
+        }
+    }
+
+    // Case B: No active pinned tile session on the source display (Unlocked Proportional Fallback).
+    let source_desktop = if let Some(explicit) = explicit_source {
+        explicit
+    } else if let Some(active_win) = windows.iter().find(|w| {
+        w.active
+            && !is_xcast_self_window(w)
+            && !w.fullscreen
+            && !window_is_on_inactive_space(w, desktops, &active_owned)
+    }) {
+        active_displays[resolve_desktop_index(active_win, &active_owned)]
+    } else if let Some(with_movable) = active_displays.iter().copied().find(|display| {
+        windows.iter().any(|w| {
+            !is_xcast_self_window(w)
+                && !w.fullscreen
+                && w.positionable
+                && w.bounds.is_some_and(is_valid_rect)
+                && window_on_target_desktop(w, display, desktops, &active_owned)
+        })
+    }) {
+        with_movable
+    } else if let Some(with_any) = active_displays.iter().copied().find(|display| {
+        windows.iter().any(|w| {
+            !is_xcast_self_window(w)
+                && ((w.fullscreen
+                    && fullscreen_window_on_source_display(w, display, desktops, &active_owned))
+                    || window_on_target_desktop(w, display, desktops, &active_owned))
+        })
+    }) {
+        with_any
+    } else {
+        active_displays[0]
+    };
+
+    let target_desktop = resolve_move_target_display(
+        &source_desktop.id,
+        desktops,
+        direction,
+        explicit_target_desktop_id,
+    )?;
+    validate_frame(source_desktop.frame)?;
+    validate_frame(target_desktop.frame)?;
+
+    let mut eligible: Vec<&WindowInfo> = Vec::new();
+    let mut skipped_fullscreen = 0usize;
+    let mut skipped_unpositionable = 0usize;
+
+    for window in windows {
+        if is_xcast_self_window(window) {
+            continue;
+        }
+        if window.fullscreen {
+            if fullscreen_window_on_source_display(window, source_desktop, desktops, &active_owned)
+            {
+                skipped_fullscreen += 1;
+            }
+            continue;
+        }
+        if window_is_on_inactive_space(window, desktops, &active_owned) {
+            continue;
+        }
+        if !window_on_target_desktop(window, source_desktop, desktops, &active_owned) {
+            continue;
+        }
+        if !window.positionable || !window.bounds.is_some_and(is_valid_rect) {
+            skipped_unpositionable += 1;
+            continue;
+        }
+        eligible.push(window);
+    }
+
+    if eligible.is_empty() {
+        if skipped_fullscreen > 0 || skipped_unpositionable > 0 {
+            bail!(
+                "No movable windows on display `{}` ({skipped_fullscreen} fullscreen, {skipped_unpositionable} unpositionable skipped)",
+                source_desktop.id
+            );
+        }
+        bail!("No movable windows found on display `{}`", source_desktop.id);
+    }
+
+    sort_windows_for_tiling(&mut eligible);
+
+    let mut assignments = Vec::with_capacity(eligible.len());
+    for (idx, window) in eligible.iter().enumerate() {
+        let src_rect = window.bounds.expect("validated bounds");
+        let target = map_rect_proportionally(
+            src_rect,
+            source_desktop.frame,
+            target_desktop.frame,
+            window.resizable,
+        );
+        assignments.push(AppTileAssignment {
+            window_id: window.id.clone(),
+            window_title: window.title.clone(),
+            slot_index: idx,
+            slot_label: format!("Window #{}", idx + 1),
+            desktop_id: Some(target_desktop.id.clone()),
+            previous: make_undo_snapshot(window, &source_desktop.id),
+            target,
+            resizable: window.resizable,
+            wrapped: false,
+        });
+    }
+
+    Ok(MoveTiledPlan {
+        source_desktop_id: source_desktop.id.clone(),
+        target_desktop_id: target_desktop.id.clone(),
+        target_screen_id: target_desktop.screen_id.clone(),
+        source_mode: MoveTiledSourceMode::DisplayProportional,
+        layout: None,
+        layout_title: "Display Layout".to_owned(),
+        preserve_lock: false,
+        assignments,
+        skipped_fullscreen,
+        skipped_unpositionable,
+        wrapped_count: 0,
+    })
+}
+
+pub fn parse_display_move_query(
+    raw: &str,
+    desktops: &[DesktopInfo],
+    source_desktop_id: &str,
+) -> Option<String> {
+    let normalized = normalize_query_text(raw);
+    if normalized.is_empty() {
+        return None;
+    }
+    let active = list_active_displays(desktops);
+    if active.len() < 2 {
+        return None;
+    }
+
+    match normalized.as_str() {
+        "next" | "next display" | "next-display" | "other" | "other display" => {
+            return resolve_move_target_display(
+                source_desktop_id,
+                desktops,
+                Some(DisplayMoveDirection::Next),
+                None,
+            )
+            .ok()
+            .map(|d| d.id.clone());
+        }
+        "prev" | "previous" | "prev display" | "previous display" | "prev-display"
+        | "previous-display" => {
+            return resolve_move_target_display(
+                source_desktop_id,
+                desktops,
+                Some(DisplayMoveDirection::Previous),
+                None,
+            )
+            .ok()
+            .map(|d| d.id.clone());
+        }
+        _ => {}
+    }
+
+    let is_valid_target = |candidate: &DesktopInfo| -> bool {
+        resolve_move_target_display(source_desktop_id, desktops, None, Some(&candidate.id)).is_ok()
+    };
+
+    if let Some(exact) = active.iter().copied().find(|d| {
+        d.id.eq_ignore_ascii_case(&normalized)
+            || (!d.screen_id.is_empty() && d.screen_id.eq_ignore_ascii_case(&normalized))
+    }) {
+        return is_valid_target(exact).then(|| exact.id.clone());
+    }
+
+    for prefix in [
+        "display ",
+        "display-",
+        "screen ",
+        "screen-",
+        "monitor ",
+        "monitor-",
+        "#",
+    ] {
+        if let Some(rest) = normalized.strip_prefix(prefix) {
+            if let Ok(index) = rest.trim().parse::<usize>() {
+                if index == 0 || index > active.len() {
+                    return None;
+                }
+                let candidate = active[index - 1];
+                return is_valid_target(candidate).then(|| candidate.id.clone());
+            }
+        }
+    }
+
+    if normalized.chars().all(|c| c.is_ascii_digit()) {
+        let num = normalized.parse::<usize>().ok()?;
+        if num == 0 {
+            return None;
+        }
+        if num <= active.len() {
+            let candidate = active[num - 1];
+            return is_valid_target(candidate).then(|| candidate.id.clone());
+        }
+        if num >= 100 {
+            return active
+                .iter()
+                .copied()
+                .find(|d| {
+                    if !is_valid_target(d) {
+                        return false;
+                    }
+                    let w = d.frame.width.round() as usize;
+                    let h = d.frame.height.round() as usize;
+                    w == num || h == num || format!("{w}x{h}").contains(&normalized)
+                })
+                .map(|d| d.id.clone());
+        }
+        return None;
+    }
+
+    let compact = normalized.replace(' ', "");
+    let query_tokens: Vec<&str> = normalized
+        .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '·' | ','))
+        .filter(|tok| !tok.is_empty())
+        .collect();
+    active
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(idx, d)| {
+            if !is_valid_target(d) {
+                return false;
+            }
+            let w = d.frame.width.round() as i64;
+            let h = d.frame.height.round() as i64;
+            let res = format!("{w}x{h}");
+            let id_lower = d.id.to_lowercase();
+            let screen_lower = d.screen_id.to_lowercase();
+            let full_label = format!("display {} {res} {id_lower} {screen_lower}", idx + 1);
+            id_lower.contains(&normalized)
+                || screen_lower.contains(&normalized)
+                || res.contains(&compact)
+                || (query_tokens.len() > 1
+                    && query_tokens.iter().all(|tok| full_label.contains(tok)))
+        })
+        .map(|(_, d)| d.id.clone())
 }
 
 #[cfg(test)]
@@ -6089,5 +6927,831 @@ mod tests {
             reflow_clamped_tile_assignments(&plan_h, &settled_h, h_frame, WindowGaps::default())
                 .expect("height-only clamping should reflow");
         assert!(reflowed_h.iter().all(|a| a.target.width >= 640.0));
+    }
+
+    #[test]
+    fn pinned_tile_state_layout_metadata_backward_compat_and_serde() {
+        let entry = |id: &str, desktop_id: &str| PinnedTileWindow {
+            window_id: id.to_owned(),
+            locked_rect: WindowRect {
+                x: 0.0,
+                y: 39.0,
+                width: 900.0,
+                height: 542.0,
+            },
+            desktop_id: desktop_id.to_owned(),
+            app_name: "Google Chrome".to_owned(),
+        };
+
+        let mut state = PinnedTileState::default();
+        assert_eq!(state.layout, None);
+        assert_eq!(state.source_desktop_id, None);
+
+        // Backward-compatible set_session sets layout=None and derives source_desktop_id from first entry.
+        state.set_session(
+            "Chrome · Quarters",
+            vec![entry("10:1", "space:1"), entry("10:2", "space:1")],
+        );
+        assert_eq!(state.layout, None);
+        assert_eq!(state.source_desktop_id.as_deref(), Some("space:1"));
+        assert_eq!(state.len(), 2);
+
+        // set_session_with_layout records explicit layout & source_desktop_id.
+        state.set_session_with_layout(
+            "Chrome · Quarters (2×2)",
+            Some(AppTileLayout::Quarters),
+            Some("space:1".to_owned()),
+            vec![entry("10:1", "space:1")],
+        );
+        assert_eq!(state.layout, Some(AppTileLayout::Quarters));
+        assert_eq!(state.source_desktop_id.as_deref(), Some("space:1"));
+
+        // Serde round-trip with new fields and backward-compatible deserialization of legacy JSON.
+        let serialized = serde_json::to_string(&state).unwrap();
+        let roundtrip: PinnedTileState = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(roundtrip, state);
+
+        let legacy_json = json!({
+            "layoutTitle": "Legacy Session",
+            "entries": [{
+                "windowId": "10:1",
+                "lockedRect": { "x": 0.0, "y": 39.0, "width": 900.0, "height": 542.0 },
+                "desktopId": "space:1",
+                "appName": "Chrome"
+            }]
+        });
+        let legacy: PinnedTileState = serde_json::from_value(legacy_json).unwrap();
+        assert_eq!(legacy.layout_title, "Legacy Session");
+        assert_eq!(legacy.layout, None);
+        assert_eq!(legacy.source_desktop_id, None);
+        assert_eq!(legacy.entries.len(), 1);
+
+        // Detaching the final window resets layout & source_desktop_id.
+        assert!(state.detach_window("10:1"));
+        assert!(state.is_empty());
+        assert_eq!(state.layout, None);
+        assert_eq!(state.source_desktop_id, None);
+
+        // clear() resets layout & source_desktop_id.
+        state.set_session_with_layout(
+            "Chrome · Eighths",
+            Some(AppTileLayout::Eighths),
+            Some("space:1".to_owned()),
+            vec![entry("10:1", "space:1"), entry("10:2", "space:1")],
+        );
+        assert_eq!(state.clear(), 2);
+        assert!(state.is_empty());
+        assert!(state.layout_title.is_empty());
+        assert_eq!(state.layout, None);
+        assert_eq!(state.source_desktop_id, None);
+    }
+
+    #[test]
+    fn move_tiled_pinned_quarters_and_eighths_across_dual_negative_x_displays() {
+        let frame_d1 = WindowRect {
+            x: 0.0,
+            y: 39.0,
+            width: 1800.0,
+            height: 1084.0,
+        };
+        let frame_d2 = WindowRect {
+            x: -2560.0,
+            y: 0.0,
+            width: 2560.0,
+            height: 1440.0,
+        };
+        let desktops = vec![
+            desktop("space:1", "disp-1", true, "user", frame_d1),
+            desktop("space:2", "disp-2", true, "user", frame_d2),
+        ];
+
+        // 4 Quarters on Display 1 in custom slot order [10:4, 10:2, 10:1, 10:3] where 10:3 is active.
+        let q_rects_d1 = [
+            WindowRect { x: 0.0, y: 39.0, width: 900.0, height: 542.0 },
+            WindowRect { x: 900.0, y: 39.0, width: 900.0, height: 542.0 },
+            WindowRect { x: 0.0, y: 581.0, width: 900.0, height: 542.0 },
+            WindowRect { x: 900.0, y: 581.0, width: 900.0, height: 542.0 },
+        ];
+        let q_windows = vec![
+            app_window("10:1", "Google Chrome", "com.google.Chrome", "space:1", false, q_rects_d1[2]),
+            app_window("10:2", "Google Chrome", "com.google.Chrome", "space:1", false, q_rects_d1[1]),
+            app_window("10:3", "Google Chrome", "com.google.Chrome", "space:1", true, q_rects_d1[3]),
+            app_window("10:4", "Google Chrome", "com.google.Chrome", "space:1", false, q_rects_d1[0]),
+        ];
+        let pinned_order = ["10:4", "10:2", "10:1", "10:3"];
+        let mut pinned_q = PinnedTileState::default();
+        pinned_q.set_session_with_layout(
+            "Google Chrome · Quarters (2×2)",
+            Some(AppTileLayout::Quarters),
+            Some("space:1".to_owned()),
+            pinned_order
+                .iter()
+                .enumerate()
+                .map(|(i, id)| PinnedTileWindow {
+                    window_id: (*id).to_owned(),
+                    locked_rect: q_rects_d1[i],
+                    desktop_id: "space:1".to_owned(),
+                    app_name: "Google Chrome".to_owned(),
+                })
+                .collect(),
+        );
+
+        let plan_q = plan_move_tiled_windows_to_display(
+            &q_windows,
+            &desktops,
+            Some(&pinned_q),
+            None,
+            Some(DisplayMoveDirection::Next),
+            None,
+            WindowGaps::default(),
+        )
+        .unwrap();
+
+        assert_eq!(plan_q.source_desktop_id, "space:1");
+        assert_eq!(plan_q.target_desktop_id, "space:2");
+        assert_eq!(plan_q.target_screen_id, "disp-2");
+        assert_eq!(plan_q.layout, Some(AppTileLayout::Quarters));
+        assert_eq!(plan_q.layout_title, "Google Chrome · Quarters (2×2)");
+        assert_eq!(
+            plan_q.source_mode,
+            MoveTiledSourceMode::PinnedLayout {
+                layout: Some(AppTileLayout::Quarters),
+                layout_title: "Google Chrome · Quarters (2×2)".to_owned(),
+            }
+        );
+        assert!(plan_q.preserve_lock);
+        assert_eq!(plan_q.wrapped_count, 0);
+        assert_eq!(plan_q.assignments.len(), 4);
+
+        let expected_q_d2 = [
+            WindowRect { x: -2560.0, y: 0.0, width: 1280.0, height: 720.0 },
+            WindowRect { x: -1280.0, y: 0.0, width: 1280.0, height: 720.0 },
+            WindowRect { x: -2560.0, y: 720.0, width: 1280.0, height: 720.0 },
+            WindowRect { x: -1280.0, y: 720.0, width: 1280.0, height: 720.0 },
+        ];
+        for (idx, a) in plan_q.assignments.iter().enumerate() {
+            assert_eq!(a.window_id, pinned_order[idx]);
+            assert_eq!(a.slot_index, idx);
+            assert_eq!(a.desktop_id.as_deref(), Some("space:2"));
+            assert_eq!(a.target, expected_q_d2[idx]);
+            assert_eq!(
+                a.previous,
+                UndoSnapshot {
+                    desktop_id: "space:1".to_owned(),
+                    bounds: SavedBounds::Rect(q_rects_d1[idx]),
+                }
+            );
+        }
+
+        // Verify gaps are applied pixel-exact when re-planning pinned Quarters on Display 2.
+        let gaps = WindowGaps { outer: 12, inner: 8 };
+        let plan_q_gaps = plan_move_tiled_windows_to_display(
+            &q_windows,
+            &desktops,
+            Some(&pinned_q),
+            None,
+            Some(DisplayMoveDirection::Next),
+            None,
+            gaps,
+        )
+        .unwrap();
+        assert_eq!(plan_q_gaps.assignments[0].target.x, -2560.0 + 12.0);
+        assert_eq!(plan_q_gaps.assignments[0].target.y, 12.0);
+        assert_eq!(
+            plan_q_gaps.assignments[1].target.x
+                - (plan_q_gaps.assignments[0].target.x + plan_q_gaps.assignments[0].target.width),
+            8.0
+        );
+        assert_eq!(
+            plan_q_gaps.assignments[2].target.y
+                - (plan_q_gaps.assignments[0].target.y + plan_q_gaps.assignments[0].target.height),
+            8.0
+        );
+
+        // Pinned Eighths (8 windows, 4×2) moving Display 1 -> Display 2 yields exact 640×720 cells.
+        let mut e_windows = Vec::with_capacity(8);
+        let mut e_entries = Vec::with_capacity(8);
+        for i in 0..8usize {
+            let col = (i % 4) as f64;
+            let row = (i / 4) as f64;
+            let rect = WindowRect {
+                x: col * 450.0,
+                y: 39.0 + row * 542.0,
+                width: 450.0,
+                height: 542.0,
+            };
+            let id = format!("20:{}", 8 - i);
+            e_windows.push(app_window(&id, "Code", "com.microsoft.VSCode", "space:1", i == 5, rect));
+            e_entries.push(PinnedTileWindow {
+                window_id: id,
+                locked_rect: rect,
+                desktop_id: "space:1".to_owned(),
+                app_name: "Code".to_owned(),
+            });
+        }
+        let mut pinned_e = PinnedTileState::default();
+        pinned_e.set_session_with_layout(
+            "Code · Eighths (4×2)",
+            Some(AppTileLayout::Eighths),
+            None, // verifies fallback to first live pinned window's active display
+            e_entries.clone(),
+        );
+        let plan_e = plan_move_tiled_windows_to_display(
+            &e_windows,
+            &desktops,
+            Some(&pinned_e),
+            None,
+            None,
+            None,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        assert_eq!(plan_e.source_desktop_id, "space:1");
+        assert_eq!(plan_e.target_desktop_id, "space:2");
+        assert!(plan_e.preserve_lock);
+        assert_eq!(plan_e.layout, Some(AppTileLayout::Eighths));
+        assert_eq!(plan_e.assignments.len(), 8);
+        for (i, a) in plan_e.assignments.iter().enumerate() {
+            let col = (i % 4) as f64;
+            let row = (i / 4) as f64;
+            assert_eq!(a.window_id, e_entries[i].window_id);
+            assert_eq!(a.desktop_id.as_deref(), Some("space:2"));
+            assert_eq!(
+                a.target,
+                WindowRect {
+                    x: -2560.0 + col * 640.0,
+                    y: row * 720.0,
+                    width: 640.0,
+                    height: 720.0,
+                }
+            );
+            assert_eq!(a.previous.desktop_id, "space:1");
+            assert_eq!(a.previous.bounds, SavedBounds::Rect(e_entries[i].locked_rect));
+        }
+
+        // Legacy pinned session (layout == None via set_session) maps proportionally and keeps lock.
+        let mut pinned_legacy = PinnedTileState::default();
+        pinned_legacy.set_session(
+            "Google Chrome · Quarters",
+            pinned_order
+                .iter()
+                .enumerate()
+                .map(|(i, id)| PinnedTileWindow {
+                    window_id: (*id).to_owned(),
+                    locked_rect: q_rects_d1[i],
+                    desktop_id: "space:1".to_owned(),
+                    app_name: "Google Chrome".to_owned(),
+                })
+                .collect(),
+        );
+        let plan_legacy = plan_move_tiled_windows_to_display(
+            &q_windows,
+            &desktops,
+            Some(&pinned_legacy),
+            None,
+            Some(DisplayMoveDirection::Next),
+            None,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        assert!(plan_legacy.preserve_lock);
+        assert_eq!(plan_legacy.layout, None);
+        assert_eq!(
+            plan_legacy.source_mode,
+            MoveTiledSourceMode::PinnedLayout {
+                layout: None,
+                layout_title: "Google Chrome · Quarters".to_owned(),
+            }
+        );
+        for (idx, a) in plan_legacy.assignments.iter().enumerate() {
+            assert_eq!(a.window_id, pinned_order[idx]);
+            assert_eq!(a.desktop_id.as_deref(), Some("space:2"));
+            assert_eq!(a.target, expected_q_d2[idx]);
+        }
+    }
+
+    #[test]
+    fn move_tiled_unlocked_quarters_odd_thirds_and_non_resizable_clamping() {
+        let frame_d1 = WindowRect {
+            x: 0.0,
+            y: 39.0,
+            width: 1800.0,
+            height: 1084.0,
+        };
+        let frame_d2 = WindowRect {
+            x: -2560.0,
+            y: 0.0,
+            width: 2560.0,
+            height: 1440.0,
+        };
+        let desktops = vec![
+            desktop("space:1", "disp-1", true, "user", frame_d1),
+            desktop("space:2", "disp-2", true, "user", frame_d2),
+        ];
+
+        // 4 unlocked windows tiled in Quarters on Display 1.
+        let tl = WindowRect { x: 0.0, y: 39.0, width: 900.0, height: 542.0 };
+        let tr = WindowRect { x: 900.0, y: 39.0, width: 900.0, height: 542.0 };
+        let bl = WindowRect { x: 0.0, y: 581.0, width: 900.0, height: 542.0 };
+        let br = WindowRect { x: 900.0, y: 581.0, width: 900.0, height: 542.0 };
+        let windows = vec![
+            app_window("1:tl", "Chrome", "com.google.Chrome", "space:1", true, tl),
+            app_window("1:tr", "Chrome", "com.google.Chrome", "space:1", false, tr),
+            app_window("1:bl", "Terminal", "com.apple.Terminal", "space:1", false, bl),
+            app_window("1:br", "Notes", "com.apple.Notes", "space:1", false, br),
+        ];
+
+        let plan = plan_move_tiled_windows_to_display(
+            &windows,
+            &desktops,
+            None,
+            None,
+            Some(DisplayMoveDirection::Next),
+            None,
+            WindowGaps::default(),
+        )
+        .unwrap();
+
+        assert_eq!(plan.source_desktop_id, "space:1");
+        assert_eq!(plan.target_desktop_id, "space:2");
+        assert_eq!(plan.source_mode, MoveTiledSourceMode::DisplayProportional);
+        assert_eq!(plan.layout, None);
+        assert!(!plan.preserve_lock);
+        assert_eq!(plan.assignments.len(), 4);
+
+        let by_id: HashMap<&str, &AppTileAssignment> = plan
+            .assignments
+            .iter()
+            .map(|a| (a.window_id.as_str(), a))
+            .collect();
+        let r_tl = by_id["1:tl"].target;
+        let r_tr = by_id["1:tr"].target;
+        let r_bl = by_id["1:bl"].target;
+        let r_br = by_id["1:br"].target;
+
+        assert_eq!(r_tl, WindowRect { x: -2560.0, y: 0.0, width: 1280.0, height: 720.0 });
+        assert_eq!(r_tr, WindowRect { x: -1280.0, y: 0.0, width: 1280.0, height: 720.0 });
+        assert_eq!(r_bl, WindowRect { x: -2560.0, y: 720.0, width: 1280.0, height: 720.0 });
+        assert_eq!(r_br, WindowRect { x: -1280.0, y: 720.0, width: 1280.0, height: 720.0 });
+
+        // Exact 0px seams & 0px² overlap across every pair.
+        assert_eq!(r_tr.x - (r_tl.x + r_tl.width), 0.0);
+        assert_eq!(r_br.x - (r_bl.x + r_bl.width), 0.0);
+        assert_eq!(r_bl.y - (r_tl.y + r_tl.height), 0.0);
+        assert_eq!(r_br.y - (r_tr.y + r_tr.height), 0.0);
+        for i in 0..plan.assignments.len() {
+            let a = &plan.assignments[i];
+            assert_eq!(a.desktop_id.as_deref(), Some("space:2"));
+            assert_eq!(a.previous.desktop_id, "space:1");
+            for b in plan.assignments.iter().skip(i + 1) {
+                assert_eq!(a.target.overlap_area(&b.target), 0.0);
+            }
+        }
+
+        // Odd-resolution 3 columns on 1730×1091 -> 2560×1440 still have 0px seams & 0px² overlap.
+        let odd_d1 = WindowRect { x: 0.0, y: 25.0, width: 1730.0, height: 1091.0 };
+        let odd_desktops = vec![
+            desktop("space:a", "disp-a", true, "user", odd_d1),
+            desktop("space:b", "disp-b", true, "user", frame_d2),
+        ];
+        let c0 = compute_grid_cell_rect(odd_d1, WindowGaps::default(), 3, 1, 0, 0, 1, 1).unwrap();
+        let c1 = compute_grid_cell_rect(odd_d1, WindowGaps::default(), 3, 1, 1, 0, 1, 1).unwrap();
+        let c2 = compute_grid_cell_rect(odd_d1, WindowGaps::default(), 3, 1, 2, 0, 1, 1).unwrap();
+        let odd_wins = vec![
+            app_window("3:1", "App", "com.example.App", "space:a", true, c0),
+            app_window("3:2", "App", "com.example.App", "space:a", false, c1),
+            app_window("3:3", "App", "com.example.App", "space:a", false, c2),
+        ];
+        let odd_plan = plan_move_tiled_windows_to_display(
+            &odd_wins,
+            &odd_desktops,
+            None,
+            None,
+            Some(DisplayMoveDirection::Next),
+            None,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        let m0 = odd_plan.assignments[0].target;
+        let m1 = odd_plan.assignments[1].target;
+        let m2 = odd_plan.assignments[2].target;
+        assert_eq!(m0.x, -2560.0);
+        assert_eq!(m1.x - (m0.x + m0.width), 0.0);
+        assert_eq!(m2.x - (m1.x + m1.width), 0.0);
+        assert_eq!(m2.x + m2.width, 0.0);
+        assert_eq!(m0.overlap_area(&m1), 0.0);
+        assert_eq!(m1.overlap_area(&m2), 0.0);
+
+        // Non-resizable window near bottom-right corner preserves exact size & clamps inside Display 2.
+        let small_d2 = WindowRect {
+            x: -1280.0,
+            y: 0.0,
+            width: 1280.0,
+            height: 720.0,
+        };
+        let nr_desktops = vec![
+            desktop("space:1", "disp-1", true, "user", frame_d1),
+            desktop("space:small", "disp-small", true, "user", small_d2),
+        ];
+        let mut fixed_win = app_window(
+            "9:1",
+            "Calculator",
+            "com.apple.calculator",
+            "space:1",
+            true,
+            WindowRect {
+                x: 1650.0,
+                y: 950.0,
+                width: 420.0,
+                height: 310.0,
+            },
+        );
+        fixed_win.resizable = false;
+        let nr_plan = plan_move_tiled_windows_to_display(
+            &[fixed_win],
+            &nr_desktops,
+            None,
+            None,
+            Some(DisplayMoveDirection::Next),
+            None,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        assert_eq!(nr_plan.assignments.len(), 1);
+        let nr = &nr_plan.assignments[0];
+        assert!(!nr.resizable);
+        assert_eq!(nr.desktop_id.as_deref(), Some("space:small"));
+        assert_eq!(nr.target.width, 420.0);
+        assert_eq!(nr.target.height, 310.0);
+        assert!(nr.target.x >= small_d2.x);
+        assert!(nr.target.y >= small_d2.y);
+        assert!(nr.target.x + nr.target.width <= small_d2.x + small_d2.width);
+        assert!(nr.target.y + nr.target.height <= small_d2.y + small_d2.height);
+    }
+
+    #[test]
+    fn display_cycling_three_displays_explicit_target_and_error_handling() {
+        let f_left = WindowRect { x: -2560.0, y: 0.0, width: 2560.0, height: 1440.0 };
+        let f_mid = WindowRect { x: 0.0, y: 39.0, width: 1800.0, height: 1084.0 };
+        let f_right = WindowRect { x: 1800.0, y: 0.0, width: 1920.0, height: 1080.0 };
+        let desktops = vec![
+            desktop("space:mid", "disp-mid", true, "user", f_mid),
+            desktop("space:mid-2", "disp-mid", false, "user", f_mid),
+            desktop("space:mid-fs", "disp-mid", false, "fullscreen", f_mid),
+            desktop("space:right", "disp-right", true, "user", f_right),
+            desktop("space:left", "disp-left", true, "user", f_left),
+            desktop("space:left-2", "disp-left", false, "user", f_left),
+        ];
+
+        let active = list_active_displays(&desktops);
+        let ids: Vec<&str> = active.iter().map(|d| d.id.as_str()).collect();
+        assert_eq!(ids, vec!["space:left", "space:mid", "space:right"]);
+
+        // Next cycling: left -> mid -> right -> left.
+        assert_eq!(
+            resolve_move_target_display("space:left", &desktops, Some(DisplayMoveDirection::Next), None)
+                .unwrap()
+                .id,
+            "space:mid"
+        );
+        assert_eq!(
+            resolve_move_target_display("space:mid", &desktops, Some(DisplayMoveDirection::Next), None)
+                .unwrap()
+                .id,
+            "space:right"
+        );
+        assert_eq!(
+            resolve_move_target_display("space:right", &desktops, Some(DisplayMoveDirection::Next), None)
+                .unwrap()
+                .id,
+            "space:left"
+        );
+
+        // Previous cycling: left -> right -> mid -> left.
+        assert_eq!(
+            resolve_move_target_display("space:left", &desktops, Some(DisplayMoveDirection::Previous), None)
+                .unwrap()
+                .id,
+            "space:right"
+        );
+        assert_eq!(
+            resolve_move_target_display("space:right", &desktops, Some(DisplayMoveDirection::Previous), None)
+                .unwrap()
+                .id,
+            "space:mid"
+        );
+        assert_eq!(
+            resolve_move_target_display("space:mid", &desktops, Some(DisplayMoveDirection::Previous), None)
+                .unwrap()
+                .id,
+            "space:left"
+        );
+
+        // Explicit target display selection.
+        assert_eq!(
+            resolve_move_target_display("space:left", &desktops, None, Some("space:right"))
+                .unwrap()
+                .id,
+            "space:right"
+        );
+        assert_eq!(
+            resolve_move_target_display("space:right", &desktops, None, Some("space:left"))
+                .unwrap()
+                .id,
+            "space:left"
+        );
+
+        // Same-display, inactive Space, fullscreen Space, and unknown target rejections.
+        assert!(resolve_move_target_display("space:mid", &desktops, None, Some("space:mid")).is_err());
+        assert!(resolve_move_target_display("space:mid", &desktops, None, Some("space:mid-2")).is_err());
+        assert!(resolve_move_target_display("space:mid", &desktops, None, Some("space:mid-fs")).is_err());
+        assert!(resolve_move_target_display("space:mid", &desktops, None, Some("space:left-2")).is_err());
+        assert!(resolve_move_target_display("space:mid", &desktops, None, Some("space:missing")).is_err());
+
+        // Single-display error.
+        let single_display = vec![
+            desktop("space:mid", "disp-mid", true, "user", f_mid),
+            desktop("space:mid-2", "disp-mid", false, "user", f_mid),
+        ];
+        let err = resolve_move_target_display(
+            "space:mid",
+            &single_display,
+            Some(DisplayMoveDirection::Next),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "Only one active display is available");
+
+        let win = app_window("1:1", "Chrome", "com.google.Chrome", "space:mid", true, WindowRect {
+            x: 0.0,
+            y: 39.0,
+            width: 900.0,
+            height: 542.0,
+        });
+        let plan_err = plan_move_tiled_windows_to_display(
+            &[win],
+            &single_display,
+            None,
+            None,
+            Some(DisplayMoveDirection::Next),
+            None,
+            WindowGaps::default(),
+        )
+        .unwrap_err();
+        assert_eq!(plan_err.to_string(), "Only one active display is available");
+    }
+
+    #[test]
+    fn move_tiled_skips_fullscreen_xcast_unpositionable_and_respects_explicit_source() {
+        let frame_d1 = WindowRect { x: 0.0, y: 39.0, width: 1800.0, height: 1084.0 };
+        let frame_d2 = WindowRect { x: -2560.0, y: 0.0, width: 2560.0, height: 1440.0 };
+        let desktops = vec![
+            desktop("space:1", "disp-1", true, "user", frame_d1),
+            desktop("space:1-off", "disp-1", false, "user", frame_d1),
+            desktop("space:1-fs", "disp-1", false, "fullscreen", frame_d1),
+            desktop("space:2", "disp-2", true, "user", frame_d2),
+        ];
+
+        let xcast_win = app_window(
+            "1:xcast",
+            "XCast",
+            "dev.xcast.desktop",
+            "space:1",
+            true,
+            WindowRect { x: 500.0, y: 200.0, width: 750.0, height: 480.0 },
+        );
+        let chrome_left = app_window(
+            "10:1",
+            "Google Chrome",
+            "com.google.Chrome",
+            "space:1",
+            false,
+            WindowRect { x: 0.0, y: 39.0, width: 900.0, height: 1084.0 },
+        );
+        let chrome_right = app_window(
+            "10:2",
+            "Google Chrome",
+            "com.google.Chrome",
+            "space:1",
+            false,
+            WindowRect { x: 900.0, y: 39.0, width: 900.0, height: 1084.0 },
+        );
+        let mut fs_win = app_window(
+            "10:fs",
+            "Safari",
+            "com.apple.Safari",
+            "space:1-fs",
+            false,
+            WindowRect { x: 0.0, y: 0.0, width: 1800.0, height: 1169.0 },
+        );
+        fs_win.fullscreen = true;
+        fs_win.bounds = None;
+        let mut unpos_win = app_window(
+            "10:unpos",
+            "Dialog",
+            "com.example.Dialog",
+            "space:1",
+            false,
+            WindowRect { x: 400.0, y: 400.0, width: 300.0, height: 200.0 },
+        );
+        unpos_win.positionable = false;
+        let inactive_space_win = app_window(
+            "10:off",
+            "Notes",
+            "com.apple.Notes",
+            "space:1-off",
+            false,
+            WindowRect { x: 100.0, y: 100.0, width: 600.0, height: 400.0 },
+        );
+        let d2_win = app_window(
+            "20:1",
+            "Terminal",
+            "com.apple.Terminal",
+            "space:2",
+            false,
+            WindowRect { x: -2560.0, y: 0.0, width: 1280.0, height: 1440.0 },
+        );
+
+        let windows = vec![
+            xcast_win,
+            chrome_left,
+            chrome_right,
+            fs_win.clone(),
+            unpos_win.clone(),
+            inactive_space_win,
+            d2_win,
+        ];
+
+        // Explicit source space:1 moves only 10:1 and 10:2, skipping XCast, fullscreen, unpositionable, and inactive-Space windows.
+        let plan = plan_move_tiled_windows_to_display(
+            &windows,
+            &desktops,
+            None,
+            Some("space:1"),
+            Some(DisplayMoveDirection::Next),
+            None,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        assert_eq!(plan.source_desktop_id, "space:1");
+        assert_eq!(plan.target_desktop_id, "space:2");
+        assert_eq!(plan.skipped_fullscreen, 1);
+        assert_eq!(plan.skipped_unpositionable, 1);
+        let moved_ids: Vec<&str> = plan.assignments.iter().map(|a| a.window_id.as_str()).collect();
+        assert_eq!(moved_ids, vec!["10:1", "10:2"]);
+        assert_eq!(
+            plan.assignments[0].target,
+            WindowRect { x: -2560.0, y: 0.0, width: 1280.0, height: 1440.0 }
+        );
+        assert_eq!(
+            plan.assignments[1].target,
+            WindowRect { x: -1280.0, y: 0.0, width: 1280.0, height: 1440.0 }
+        );
+
+        // If a pinned session lives on space:1 but user explicitly asks to move space:2,
+        // Case A does not hijack space:1 and Case B moves space:2 cleanly.
+        let mut pinned_on_d1 = PinnedTileState::default();
+        pinned_on_d1.set_session_with_layout(
+            "Chrome · Halves",
+            Some(AppTileLayout::HalvesHorizontal),
+            Some("space:1".to_owned()),
+            vec![PinnedTileWindow {
+                window_id: "10:1".to_owned(),
+                locked_rect: WindowRect { x: 0.0, y: 39.0, width: 900.0, height: 1084.0 },
+                desktop_id: "space:1".to_owned(),
+                app_name: "Google Chrome".to_owned(),
+            }],
+        );
+        let d2_plan = plan_move_tiled_windows_to_display(
+            &windows,
+            &desktops,
+            Some(&pinned_on_d1),
+            Some("space:2"),
+            Some(DisplayMoveDirection::Next),
+            None,
+            WindowGaps::default(),
+        )
+        .unwrap();
+        assert_eq!(d2_plan.source_desktop_id, "space:2");
+        assert_eq!(d2_plan.target_desktop_id, "space:1");
+        assert!(!d2_plan.preserve_lock);
+        assert_eq!(d2_plan.assignments.len(), 1);
+        assert_eq!(d2_plan.assignments[0].window_id, "20:1");
+        assert_eq!(
+            d2_plan.assignments[0].target,
+            WindowRect { x: 0.0, y: 39.0, width: 900.0, height: 1084.0 }
+        );
+
+        // Explicit same-display target fails cleanly.
+        assert!(plan_move_tiled_windows_to_display(
+            &windows,
+            &desktops,
+            Some(&pinned_on_d1),
+            Some("space:1"),
+            None,
+            Some("space:1"),
+            WindowGaps::default(),
+        )
+        .is_err());
+
+        // Source display with only fullscreen/unpositionable windows returns clean error.
+        let unmovable_only = vec![fs_win, unpos_win];
+        assert!(plan_move_tiled_windows_to_display(
+            &unmovable_only,
+            &desktops,
+            None,
+            Some("space:1"),
+            Some(DisplayMoveDirection::Next),
+            None,
+            WindowGaps::default(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn parse_display_move_query_supports_direction_index_resolution_and_substrings() {
+        let f_left = WindowRect { x: -2560.0, y: 0.0, width: 2560.0, height: 1440.0 };
+        let f_mid = WindowRect { x: 0.0, y: 39.0, width: 1800.0, height: 1084.0 };
+        let f_right = WindowRect { x: 1800.0, y: 0.0, width: 1920.0, height: 1080.0 };
+        let desktops = vec![
+            desktop("space:mid", "disp-builtin", true, "user", f_mid),
+            desktop("space:left", "disp-dell", true, "user", f_left),
+            desktop("space:right", "disp-lg", true, "user", f_right),
+        ];
+
+        // Sorted active displays: [1: space:left (2560x1440), 2: space:mid (1800x1084), 3: space:right (1920x1080)].
+        assert_eq!(
+            parse_display_move_query("next", &desktops, "space:mid").as_deref(),
+            Some("space:right")
+        );
+        assert_eq!(
+            parse_display_move_query("Next Display", &desktops, "space:mid").as_deref(),
+            Some("space:right")
+        );
+        assert_eq!(
+            parse_display_move_query("prev", &desktops, "space:mid").as_deref(),
+            Some("space:left")
+        );
+        assert_eq!(
+            parse_display_move_query("previous", &desktops, "space:mid").as_deref(),
+            Some("space:left")
+        );
+        assert_eq!(
+            parse_display_move_query("1", &desktops, "space:mid").as_deref(),
+            Some("space:left")
+        );
+        assert_eq!(
+            parse_display_move_query("display 1", &desktops, "space:mid").as_deref(),
+            Some("space:left")
+        );
+        assert_eq!(
+            parse_display_move_query("3", &desktops, "space:mid").as_deref(),
+            Some("space:right")
+        );
+        assert_eq!(
+            parse_display_move_query("2560×1440", &desktops, "space:mid").as_deref(),
+            Some("space:left")
+        );
+        assert_eq!(
+            parse_display_move_query("2560x1440", &desktops, "space:mid").as_deref(),
+            Some("space:left")
+        );
+        assert_eq!(
+            parse_display_move_query("1920", &desktops, "space:mid").as_deref(),
+            Some("space:right")
+        );
+        assert_eq!(
+            parse_display_move_query("dell", &desktops, "space:mid").as_deref(),
+            Some("space:left")
+        );
+        assert_eq!(
+            parse_display_move_query("disp-lg", &desktops, "space:mid").as_deref(),
+            Some("space:right")
+        );
+        assert_eq!(
+            parse_display_move_query("display 3 1920x1080", &desktops, "space:mid").as_deref(),
+            Some("space:right")
+        );
+        assert_eq!(
+            parse_display_move_query("Display 1 (2560×1440)", &desktops, "space:mid").as_deref(),
+            Some("space:left")
+        );
+        assert_eq!(
+            parse_display_move_query("Display 3 · 1920×1080", &desktops, "space:mid").as_deref(),
+            Some("space:right")
+        );
+
+        // Same display, invalid indices, empty/unknown queries, and single display all return None.
+        assert_eq!(parse_display_move_query("2", &desktops, "space:mid"), None);
+        assert_eq!(parse_display_move_query("space:mid", &desktops, "space:mid"), None);
+        assert_eq!(parse_display_move_query("1800x1084", &desktops, "space:mid"), None);
+        assert_eq!(parse_display_move_query("0", &desktops, "space:mid"), None);
+        assert_eq!(parse_display_move_query("4", &desktops, "space:mid"), None);
+        assert_eq!(parse_display_move_query("", &desktops, "space:mid"), None);
+        assert_eq!(parse_display_move_query("   ", &desktops, "space:mid"), None);
+        assert_eq!(parse_display_move_query("nonexistent", &desktops, "space:mid"), None);
+
+        let single = vec![desktop("space:mid", "disp-builtin", true, "user", f_mid)];
+        assert_eq!(parse_display_move_query("next", &single, "space:mid"), None);
     }
 }
