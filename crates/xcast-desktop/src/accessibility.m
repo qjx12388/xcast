@@ -157,9 +157,28 @@ void xcast_ax_frame(const char *title, const char *identifier, double x, double 
     node.hitFrame = screenFrame(view, hitX, hitY, hitWidth, hitHeight);
 }
 
-void xcast_ax_update(const char *json) {
+int xcast_ax_prepare_update(const char *title, int layout) {
+    if (!title) return 0;
     @autoreleasepool {
-        NSDictionary *state = [NSJSONSerialization JSONObjectWithData:[[NSString stringWithUTF8String:json] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        NSString *windowKey = [NSString stringWithUTF8String:title];
+        NSWindow *window = nil;
+        for (NSWindow *candidate in NSApp.windows)
+            if ([candidate.title isEqualToString:windowKey]) { window = candidate; break; }
+        if (!window) return 0;
+        if (!layout && window.isVisible && !window.isMiniaturized) return 0;
+        NSDictionary *context = windows[windowKey];
+        if (context && [context[@"host"] pointerValue] == window.contentView && context[@"snapshot"]) {
+            return 1;
+        }
+        return 2;
+    }
+}
+
+void xcast_ax_update(const char *json) {
+    if (!json) return;
+    @autoreleasepool {
+        NSData *data = [NSData dataWithBytesNoCopy:(void *)json length:strlen(json) freeWhenDone:NO];
+        NSDictionary *state = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         NSWindow *window = nil;
         for (NSWindow *candidate in NSApp.windows)
             if ([candidate.title isEqualToString:state[@"window"]]) { window = candidate; break; }
@@ -180,8 +199,8 @@ void xcast_ax_update(const char *json) {
         }
         NSMutableDictionary *snapshot = [[state mutableCopy] autorelease];
         [snapshot removeObjectForKey:@"layout"];
-        // Hidden windows still publish semantics; unchanged snapshots retain their last layout.
-        if (state[@"layout"] && ![state[@"layout"] boolValue] && [context[@"snapshot"] isEqualToDictionary:snapshot]) return;
+        // Unchanged snapshots retain their existing native nodes and bounds; xcast_ax_frame keeps frames current.
+        if ([context[@"snapshot"] isEqualToDictionary:snapshot]) return;
         context[@"snapshot"] = snapshot;
         NSMutableDictionary *nodes = context[@"nodes"];
         NSArray *roots = context[@"roots"];
@@ -236,8 +255,9 @@ void xcast_ax_update(const char *json) {
     }
 }
 char *xcast_ax_events(void) {
+    if (!events || events.count == 0) return NULL;
     @autoreleasepool {
-        NSData *data = [NSJSONSerialization dataWithJSONObject:events ?: @[] options:0 error:nil];
+        NSData *data = [NSJSONSerialization dataWithJSONObject:events options:0 error:nil];
         char *result = strdup([[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease].UTF8String);
         [events removeAllObjects];
         return result;
