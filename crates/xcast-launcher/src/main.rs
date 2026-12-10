@@ -271,6 +271,73 @@ fn launcher_hotkey_should_hide(window_active: bool) -> bool {
     window_active
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WindowDismissAction {
+    HideApp,
+    MinimizeWindow,
+}
+
+const fn window_dismiss_action(is_macos: bool) -> WindowDismissAction {
+    if is_macos {
+        WindowDismissAction::HideApp
+    } else {
+        WindowDismissAction::MinimizeWindow
+    }
+}
+
+fn dismiss_launcher_window(window: &mut Window, cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    {
+        debug_assert_eq!(window_dismiss_action(true), WindowDismissAction::HideApp);
+        let _ = window;
+        cx.hide();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        debug_assert_eq!(
+            window_dismiss_action(false),
+            WindowDismissAction::MinimizeWindow
+        );
+        let _ = cx;
+        window.minimize_window();
+    }
+}
+
+fn is_valid_fallback_url(target: &str) -> bool {
+    let trimmed = target.trim();
+    (trimmed.starts_with("https://") || trimmed.starts_with("http://"))
+        && !trimmed.chars().any(char::is_control)
+        && !trimmed.chars().any(char::is_whitespace)
+}
+
+fn should_reset_and_dismiss_on_external_launch(kind: EntryKind, id: &str) -> bool {
+    matches!(
+        kind,
+        EntryKind::Application | EntryKind::Quicklink | EntryKind::File
+    ) || id.starts_with("xcast:fallback:")
+}
+
+fn command_hotkey_should_activate_window(store: &Store, entry: &Entry) -> bool {
+    if !should_reset_and_dismiss_on_external_launch(entry.kind, &entry.id) {
+        return true;
+    }
+    if entry.id.starts_with("xcast:fallback:") {
+        return !is_valid_fallback_url(&entry.target);
+    }
+    if entry.kind == EntryKind::Quicklink {
+        if resolve_quicklink_application(store, entry).is_err() {
+            return true;
+        }
+        let Ok((prepared, arguments)) = snippet::prepare_quicklink(store, &entry.target) else {
+            return true;
+        };
+        if !arguments.is_empty() || prepared.uses_selection().unwrap_or(false) {
+            return true;
+        }
+    }
+    false
+}
+
 fn cloud_dialog_escape_should_step_back(mode: CloudDialogMode) -> bool {
     mode != CloudDialogMode::Overview
 }
@@ -1983,6 +2050,52 @@ impl Launcher {
             return;
         }
         self.action_panel_open = false;
+        self.action_selected = 0;
+        self.action_input
+            .update(cx, |input, cx| input.set_text("", cx));
+        self.action_scroll.scroll_to_item(0);
+        window.focus(&self.input.focus_handle(cx));
+        cx.notify();
+    }
+
+    fn reset_to_root_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.action_panel_open = false;
+        self.action_selected = 0;
+        self.action_input
+            .update(cx, |input, cx| input.set_text("", cx));
+        self.action_scroll.scroll_to_item(0);
+        self.snippet_arguments = None;
+        self.run_command_dialog = None;
+        self.root_query.clear();
+        self.root_selected_id = None;
+        self.emoji_category = None;
+        self.emoji_variant_source = None;
+        self.emoji_variant_source_ai = false;
+        self.emoji_variant_restore = None;
+        self.emoji_variant_query.clear();
+        self.emoji_variant_ai_query = None;
+        self.status.clear();
+        let left_view = if self.emoji_picker {
+            self.leave_emoji_picker(window, cx);
+            true
+        } else {
+            false
+        };
+        let left_subview = if self.subview.is_some() {
+            self.leave_subview(window, cx);
+            true
+        } else {
+            false
+        };
+        if !left_view && !left_subview {
+            self.input.update(cx, |input, cx| {
+                input.set_placeholder(&i18n::text("Search apps and commands"), cx);
+                input.set_text("", cx);
+            });
+            self.refresh(cx);
+        }
+        self.selected = 0;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         window.focus(&self.input.focus_handle(cx));
         cx.notify();
     }
@@ -5374,7 +5487,7 @@ impl Launcher {
                                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                                 self.record_seen_clipboard_text(text);
                                 self.status = i18n::text("Copied to clipboard");
-                                window.minimize_window();
+                                dismiss_launcher_window(window, cx);
                                 cx.notify();
                                 return;
                             }
@@ -5384,7 +5497,7 @@ impl Launcher {
                             cx.write_to_clipboard(ClipboardItem::new_string(path_str.clone()));
                             self.record_seen_clipboard_text(path_str);
                             self.status = i18n::text("Copied file path to clipboard");
-                            window.minimize_window();
+                            dismiss_launcher_window(window, cx);
                             cx.notify();
                         }
                     }
@@ -5663,11 +5776,17 @@ impl Launcher {
                 }
                 SubView::ImageGeneration => {
                     if entry.id == "imggen:open-last" {
-                        if let Err(err) = xcast_launcher::platform_ops::open_local_path(
+                        match xcast_launcher::platform_ops::open_local_path(
                             std::path::Path::new(&entry.target),
                         ) {
-                            self.status = err.to_string();
-                            cx.notify();
+                            Ok(()) => {
+                                self.reset_to_root_search(window, cx);
+                                dismiss_launcher_window(window, cx);
+                            }
+                            Err(err) => {
+                                self.status = err.to_string();
+                                cx.notify();
+                            }
                         }
                     } else {
                         self.action(Action::ImageGenRun, window, cx);
@@ -5805,18 +5924,14 @@ impl Launcher {
         }
         if self.launching { return; }
         if entry.id.starts_with("xcast:fallback:") {
-            let trimmed = entry.target.trim();
-            if !(trimmed.starts_with("https://") || trimmed.starts_with("http://"))
-                || trimmed.chars().any(char::is_control)
-                || trimmed.chars().any(char::is_whitespace)
-            {
+            if !is_valid_fallback_url(&entry.target) {
                 self.status = i18n::text("Fallback URL must be a valid http(s) URL");
                 cx.notify();
                 return;
             }
             let mut browser_entry = entry;
             browser_entry.kind = EntryKind::Quicklink;
-            self.launch_entry(browser_entry, false, window, cx);
+            self.launch_entry(browser_entry, window, cx);
             return;
         }
         if entry.kind == EntryKind::ScriptCommand {
@@ -5824,7 +5939,7 @@ impl Launcher {
             return;
         }
         if entry.kind == EntryKind::Application {
-            self.launch_entry(entry, false, window, cx);
+            self.launch_entry(entry, window, cx);
         } else if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet) {
             self.status.clear();
             let prepared = if entry.kind == EntryKind::Quicklink {
@@ -5838,7 +5953,7 @@ impl Launcher {
                         match snippet::render_quicklink(&prepared_snippet, &[], None, || {
                             Ok(cx.read_from_clipboard().and_then(|item| item.text()))
                         }) {
-                            Ok(target) => { let mut rendered = entry; rendered.target = target; self.launch_entry(rendered, false, window, cx); }
+                            Ok(target) => { let mut rendered = entry; rendered.target = target; self.launch_entry(rendered, window, cx); }
                             Err(error) => self.status = error.to_string(),
                         }
                     } else {
@@ -5884,7 +5999,7 @@ impl Launcher {
         self.refresh(cx);
     }
 
-    fn launch_entry(&mut self, entry: Entry, from_form: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn launch_entry(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
         if self.launching { return; }
         let open_with = match resolve_quicklink_application(&self.store, &entry) {
             Ok(app) => app,
@@ -5909,13 +6024,29 @@ impl Launcher {
                 this.launching = false;
                 match result {
                     Ok(()) => {
-                        if from_form { this.snippet_arguments = None; window.focus(&this.input.focus_handle(cx)); }
-                        if let Err(error) = this.store.record_launcher_use(&entry.id) { this.status = error.to_string(); }
-                        window.minimize_window();
+                        let record_error = this.store.record_launcher_use(&entry.id).err();
+                        if should_reset_and_dismiss_on_external_launch(entry.kind, &entry.id) {
+                            this.reset_to_root_search(window, cx);
+                            if let Some(error) = record_error {
+                                this.status = error.to_string();
+                                cx.notify();
+                            }
+                            dismiss_launcher_window(window, cx);
+                        } else {
+                            if let Some(error) = record_error {
+                                this.status = error.to_string();
+                            }
+                            this.refresh(cx);
+                        }
                     }
-                    Err(error) => this.status = error.to_string(),
+                    Err(error) => {
+                        this.status = error.to_string();
+                        this.refresh(cx);
+                        if !window.is_window_active() {
+                            activate_launcher(this, window, cx);
+                        }
+                    }
                 }
-                this.refresh(cx);
             });
         }).detach();
     }
@@ -6738,7 +6869,7 @@ impl Launcher {
                         cx.write_to_clipboard(ClipboardItem::new_string(content));
                         self.leave_emoji_picker(window, cx);
                         self.status = i18n::text("Copied");
-                        window.minimize_window();
+                        dismiss_launcher_window(window, cx);
                     }
                 }
                 Action::EmojiAiToggle | Action::EmojiAiSaveToggle => {
@@ -6911,7 +7042,7 @@ impl Launcher {
                                 selection.as_deref(),
                                 || Ok(cx.read_from_clipboard().and_then(|item| item.text())),
                             )?;
-                            self.launch_entry(entry, true, window, cx);
+                            self.launch_entry(entry, window, cx);
                         } else {
                             let value = snippet::render(
                                 form.prepared_snippet.as_ref().context("Missing snippet snapshot")?,
@@ -7199,7 +7330,7 @@ impl Launcher {
                                     self.clipboard_queue.len(),
                                     i18n::text("remaining")
                                 );
-                                window.minimize_window();
+                                dismiss_launcher_window(window, cx);
                             } else {
                                 self.status = i18n::text("Queued clipboard item has no text payload");
                             }
@@ -7316,13 +7447,15 @@ impl Launcher {
                 Action::FileOpen => {
                     if let Some(file) = self.file_search_results.get(self.selected) {
                         xcast_launcher::platform_ops::open_local_path(&file.path)?;
-                        window.minimize_window();
+                        self.reset_to_root_search(window, cx);
+                        dismiss_launcher_window(window, cx);
                     }
                 }
                 Action::FileReveal => {
                     if let Some(file) = self.file_search_results.get(self.selected) {
                         xcast_launcher::platform_ops::reveal_in_file_manager(&file.path)?;
-                        window.minimize_window();
+                        self.reset_to_root_search(window, cx);
+                        dismiss_launcher_window(window, cx);
                     }
                 }
                 Action::FileCopyPath => {
@@ -7348,8 +7481,8 @@ impl Launcher {
                                 .unwrap_or("Game installation drive or folder is unavailable")
                         );
                         xcast_launcher::platform_ops::open_game_uri(&game.launch_uri)?;
-                        self.status = format!("{}: {}", i18n::text("Launching"), game.title);
-                        window.minimize_window();
+                        self.reset_to_root_search(window, cx);
+                        dismiss_launcher_window(window, cx);
                     }
                 }
                 Action::GameReveal => {
@@ -7361,6 +7494,8 @@ impl Launcher {
                             .and_then(|g| g.install_dir.as_ref())
                             .context("Install folder unavailable")?;
                         xcast_launcher::platform_ops::reveal_in_file_manager(dir)?;
+                        self.reset_to_root_search(window, cx);
+                        dismiss_launcher_window(window, cx);
                     }
                 }
                 Action::GameCopyUri => {
@@ -7382,22 +7517,27 @@ impl Launcher {
                     }
                 }
                 Action::SubmitRunCommand => {
-                    if let Some(dialog) = &mut self.run_command_dialog {
-                        let raw = dialog.input.read(cx).text().to_owned();
+                    if let Some(raw) = self
+                        .run_command_dialog
+                        .as_ref()
+                        .map(|dialog| dialog.input.read(cx).text().to_owned())
+                    {
                         match xcast_launcher::platform_ops::classify_run_target(&raw)? {
                             xcast_launcher::platform_ops::RunTarget::LocalPath(path) => {
                                 xcast_launcher::platform_ops::open_local_path(&path)?;
-                                self.run_command_dialog = None;
-                                window.minimize_window();
+                                self.reset_to_root_search(window, cx);
+                                dismiss_launcher_window(window, cx);
                             }
                             xcast_launcher::platform_ops::RunTarget::WebUrl(url) => {
                                 xcast_launcher::platform_ops::open_web_url(&url)?;
-                                self.run_command_dialog = None;
-                                window.minimize_window();
+                                self.reset_to_root_search(window, cx);
+                                dismiss_launcher_window(window, cx);
                             }
                             xcast_launcher::platform_ops::RunTarget::ShellCommand(cmd) => {
-                                dialog.pending_shell = Some(cmd);
-                                dialog.output = None;
+                                if let Some(dialog) = &mut self.run_command_dialog {
+                                    dialog.pending_shell = Some(cmd);
+                                    dialog.output = None;
+                                }
                             }
                         }
                     }
@@ -7527,7 +7667,8 @@ impl Launcher {
                 Action::WindowFocus => {
                     if let Some(win) = self.window_cache.get(self.selected) {
                         xcast_launcher::platform_ops::focus_window(&win.id)?;
-                        window.minimize_window();
+                        self.reset_to_root_search(window, cx);
+                        dismiss_launcher_window(window, cx);
                     } else if let Some(entry) = self.results.get(self.selected) {
                         self.status = entry.subtitle.clone();
                     }
@@ -10491,10 +10632,7 @@ impl Launcher {
             } else if !self.input.read(cx).text().is_empty() {
                 self.input.update(cx, |input, cx| input.set_text("", cx));
             } else {
-                #[cfg(target_os = "macos")]
-                cx.hide();
-                #[cfg(not(target_os = "macos"))]
-                window.minimize_window();
+                dismiss_launcher_window(window, cx);
             }
             cx.stop_propagation();
             return;
@@ -15359,16 +15497,7 @@ fn main() -> Result<()> {
         let _ = handle.update(cx, |_, window, cx| {
             window.on_window_should_close(cx, move |window, cx| {
                 if close_flag.load(Ordering::Relaxed) && !quit_flag.load(Ordering::Relaxed) {
-                    #[cfg(target_os = "macos")]
-                    {
-                        let _ = window;
-                        cx.hide();
-                    }
-                    #[cfg(not(target_os = "macos"))]
-                    {
-                        let _ = cx;
-                        window.minimize_window();
-                    }
+                    dismiss_launcher_window(window, cx);
                     false
                 } else {
                     true
@@ -15422,10 +15551,7 @@ fn main() -> Result<()> {
                                     if registry.is_launcher(event.id) {
                                         if launcher_hotkey_should_hide(window.is_window_active()) {
                                             activate = false;
-                                            #[cfg(target_os = "macos")]
-                                            cx.hide();
-                                            #[cfg(not(target_os = "macos"))]
-                                            window.minimize_window();
+                                            dismiss_launcher_window(window, cx);
                                         } else {
                                             activate = true;
                                         }
@@ -15442,8 +15568,24 @@ fn main() -> Result<()> {
                                             activate = true;
                                             cx.notify();
                                         } else if let Some(entry) = this.index.entries().iter().find(|entry| entry.id == id).cloned() {
-                                            window.activate_window();
+                                            if this.subview.is_some() {
+                                                this.root_query.clear();
+                                                this.root_selected_id = None;
+                                                this.leave_subview(window, cx);
+                                            }
+                                            let should_activate = command_hotkey_should_activate_window(&this.store, &entry);
+                                            if should_activate {
+                                                cx.activate(true);
+                                                window.activate_window();
+                                            }
+                                            this.status.clear();
                                             this.run_entry(entry, window, cx);
+                                            if !should_activate
+                                                && !this.launching
+                                                && (!this.status.is_empty() || this.snippet_arguments.is_some())
+                                            {
+                                                activate = true;
+                                            }
                                         } else {
                                             this.status = format!("Shortcut target is no longer available: {id}");
                                             activate = true;
@@ -18666,5 +18808,145 @@ mod ai_cli_tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn external_launch_dismiss_and_reset_decision_covers_all_entry_kinds() {
+        assert_eq!(window_dismiss_action(true), WindowDismissAction::HideApp);
+        assert_eq!(
+            window_dismiss_action(false),
+            WindowDismissAction::MinimizeWindow
+        );
+
+        assert!(should_reset_and_dismiss_on_external_launch(
+            EntryKind::Application,
+            "app:/Applications/Safari.app"
+        ));
+        assert!(should_reset_and_dismiss_on_external_launch(
+            EntryKind::Quicklink,
+            "link:docs"
+        ));
+        assert!(should_reset_and_dismiss_on_external_launch(
+            EntryKind::File,
+            "imggen:open-last"
+        ));
+        assert!(should_reset_and_dismiss_on_external_launch(
+            EntryKind::Command,
+            "xcast:fallback:google"
+        ));
+
+        for (kind, id) in [
+            (EntryKind::Command, "xcast:settings"),
+            (EntryKind::Command, "xcast:clipboard-history"),
+            (EntryKind::Command, "xcast:file-search"),
+            (EntryKind::Command, "xcast:win:left-half"),
+            (EntryKind::Snippet, "snip:sig"),
+            (EntryKind::Note, "note:todo"),
+            (EntryKind::Calculator, "calc:1+1"),
+            (EntryKind::ScriptCommand, "script:hello"),
+            (EntryKind::Extension, "ext:demo"),
+        ] {
+            assert!(
+                !should_reset_and_dismiss_on_external_launch(kind, id),
+                "expected {kind:?} ({id}) not to trigger external-launch reset/dismiss"
+            );
+        }
+
+        assert!(is_valid_fallback_url("https://example.com/search?q=xcast"));
+        assert!(is_valid_fallback_url("http://localhost:8080/test"));
+        assert!(!is_valid_fallback_url(""));
+        assert!(!is_valid_fallback_url("javascript:alert(1)"));
+        assert!(!is_valid_fallback_url("https://example.com/has space"));
+        assert!(!is_valid_fallback_url("https://example.com/\nnewline"));
+    }
+
+    #[test]
+    fn command_hotkey_activation_skips_non_interactive_external_launches() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let make = |id: &str, kind: EntryKind, target: &str| Entry {
+            id: id.into(),
+            kind,
+            title: id.into(),
+            subtitle: String::new(),
+            target: target.into(),
+        };
+
+        // External apps and non-interactive quicklinks launch without flashing the launcher window.
+        let app = make(
+            "app:/Applications/Safari.app",
+            EntryKind::Application,
+            "/Applications/Safari.app",
+        );
+        assert!(!command_hotkey_should_activate_window(&store, &app));
+
+        let static_link = make("link:static", EntryKind::Quicklink, "https://example.com");
+        store.upsert(&static_link).unwrap();
+        assert!(!command_hotkey_should_activate_window(&store, &static_link));
+
+        store
+            .set_quicklink_metadata(&static_link.id, Some("globe"), Some("Safari"))
+            .unwrap();
+        assert!(!command_hotkey_should_activate_window(&store, &static_link));
+
+        // Invalid Open With metadata must activate so the error message is shown.
+        store
+            .set_quicklink_metadata(&static_link.id, Some("globe"), Some("-unsafe-flag"))
+            .unwrap();
+        assert!(command_hotkey_should_activate_window(&store, &static_link));
+
+        // Interactive quicklinks (arguments or selection) must activate for their input form.
+        let arg_link = make(
+            "link:search",
+            EntryKind::Quicklink,
+            "https://example.com/?q={argument name=\"query\"}",
+        );
+        store.upsert(&arg_link).unwrap();
+        assert!(command_hotkey_should_activate_window(&store, &arg_link));
+
+        let selection_link = make(
+            "link:selection",
+            EntryKind::Quicklink,
+            "https://example.com/?q={selection}",
+        );
+        store.upsert(&selection_link).unwrap();
+        assert!(command_hotkey_should_activate_window(&store, &selection_link));
+
+        // Fallback URLs skip activation when valid, and activate when invalid so the error is shown.
+        let valid_fallback = make(
+            "xcast:fallback:google",
+            EntryKind::Command,
+            "https://www.google.com/search?q=rust",
+        );
+        assert!(!command_hotkey_should_activate_window(
+            &store,
+            &valid_fallback
+        ));
+        let invalid_fallback = make(
+            "xcast:fallback:bad",
+            EntryKind::Command,
+            "file:///etc/passwd",
+        );
+        assert!(command_hotkey_should_activate_window(
+            &store,
+            &invalid_fallback
+        ));
+
+        // Interactive commands, subviews, notes, snippets, scripts, and extensions keep activation.
+        for interactive in [
+            make("xcast:settings", EntryKind::Command, ""),
+            make("xcast:clipboard-history", EntryKind::Command, ""),
+            make("xcast:emoji-symbols", EntryKind::Command, ""),
+            make("note:1", EntryKind::Note, "hello"),
+            make("snip:1", EntryKind::Snippet, "hello"),
+            make("script:1", EntryKind::ScriptCommand, "/tmp/demo.sh"),
+            make("ext:1", EntryKind::Extension, "demo"),
+        ] {
+            assert!(
+                command_hotkey_should_activate_window(&store, &interactive),
+                "expected command hotkey for {} ({:?}) to activate window",
+                interactive.id,
+                interactive.kind
+            );
+        }
     }
 }
