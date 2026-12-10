@@ -851,6 +851,7 @@ mod tests {
             let until = Instant::now() + TIMEOUT + Duration::from_secs(2);
             while Instant::now() < until {
                 if let Ok((mut stream, _)) = listener.accept() {
+                    stream.set_nonblocking(false).unwrap();
                     stream
                         .set_read_timeout(Some(Duration::from_secs(1)))
                         .unwrap();

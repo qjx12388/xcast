@@ -161,6 +161,10 @@ fn accept_loop(listener: UnixListener, events: SyncSender<()>, stop: Arc<AtomicB
 }
 
 fn handle_client(stream: &mut UnixStream, events: &SyncSender<()>) {
+    // BSD/macOS accept() inherits O_NONBLOCK from the non-blocking listener.
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
     let _ = stream.set_read_timeout(Some(LOCAL_IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(LOCAL_IO_TIMEOUT));
     let mut request = [0u8; 65];
@@ -237,6 +241,22 @@ mod tests {
         let (_primary, _receiver) = primary(dir.path());
         activate(dir.path()).unwrap();
         activate(dir.path()).unwrap();
+    }
+
+    #[test]
+    fn slow_client_after_accept_still_activates() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_primary, receiver) = primary(dir.path());
+        let mut stream = UnixStream::connect(dir.path().join("instance.sock")).unwrap();
+        // Give accept_loop (>10ms poll) time to accept and block in handle_client::read.
+        thread::sleep(Duration::from_millis(40));
+        stream.set_read_timeout(Some(LOCAL_IO_TIMEOUT)).unwrap();
+        stream.set_write_timeout(Some(LOCAL_IO_TIMEOUT)).unwrap();
+        stream.write_all(ACTIVATE_REQUEST).unwrap();
+        let mut reply = [0u8; 16];
+        let read = stream.read(&mut reply).unwrap();
+        assert_eq!(&reply[..read], ACTIVATE_REPLY);
+        assert!(receiver.try_recv().is_ok());
     }
 
     #[test]
