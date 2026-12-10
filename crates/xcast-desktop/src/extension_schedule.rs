@@ -33,7 +33,7 @@ fn default_enabled() -> bool {
     true
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 struct Record {
     last_started: Option<u64>,
     last_finished: Option<u64>,
@@ -110,31 +110,71 @@ impl ScheduleCatalog {
         Ok(())
     }
 
+    fn build_reconciled_records(
+        existing: &HashMap<String, Record>,
+        specs: impl IntoIterator<Item = CommandSpec>,
+    ) -> Result<HashMap<String, Record>> {
+        let mut next = HashMap::new();
+        let mut consumed = HashSet::new();
+        for spec in specs {
+            if spec.interval_seconds < MIN_INTERVAL {
+                anyhow::bail!("background interval must be at least 60 seconds");
+            }
+            let id = key(&spec.extension, &spec.command);
+            let record = if consumed.insert(id.clone()) {
+                match existing.get(&id) {
+                    Some(record) => record.clone(),
+                    None => Record {
+                        last_started: None,
+                        last_finished: None,
+                        disabled: !spec.enabled || spec.disabled_by_default,
+                    },
+                }
+            } else {
+                Record {
+                    last_started: None,
+                    last_finished: None,
+                    disabled: !spec.enabled || spec.disabled_by_default,
+                }
+            };
+            next.insert(id, record);
+        }
+        Ok(next)
+    }
+
     /// Rebuild the catalog from installed manifests. Existing timestamps are
     /// retained by stable extension/command identity. Disabled-by-default is
     /// an install-time preference; callers pass the user's current enabled
     /// state and it is not silently made permanent here.
     #[cfg(test)]
     pub fn reconcile(&mut self, specs: impl IntoIterator<Item = CommandSpec>) -> Result<()> {
+        let specs: Vec<CommandSpec> = specs.into_iter().collect();
+        let next = Self::build_reconciled_records(&self.state.records, specs.iter().cloned())?;
+        let file_exists = self.path.is_file();
+        if next == self.state.records && (file_exists || next.is_empty()) {
+            return Ok(());
+        }
+        if next.is_empty() && !file_exists {
+            self.state.records = next;
+            return Ok(());
+        }
         let _lock = FileLock::acquire(&self.path)?;
         self.reconcile_unlocked(specs)
     }
 
     fn reconcile_unlocked(&mut self, specs: impl IntoIterator<Item = CommandSpec>) -> Result<()> {
-        let mut next = HashMap::new();
-        for spec in specs {
-            if spec.interval_seconds < MIN_INTERVAL {
-                anyhow::bail!("background interval must be at least 60 seconds");
+        let next = Self::build_reconciled_records(&self.state.records, specs)?;
+        let file_exists = self.path.is_file();
+        if next == self.state.records {
+            if !next.is_empty() && !file_exists {
+                return self.persist_unlocked();
             }
-            let key = key(&spec.extension, &spec.command);
-            let is_new = !self.state.records.contains_key(&key);
-            let mut record = self.state.records.remove(&key).unwrap_or_default();
-            if is_new {
-                record.disabled = !spec.enabled || spec.disabled_by_default;
-            }
-            next.insert(key, record);
+            return Ok(());
         }
         self.state.records = next;
+        if self.state.records.is_empty() && !file_exists {
+            return Ok(());
+        }
         self.persist_unlocked()
     }
 
@@ -158,6 +198,33 @@ impl ScheduleCatalog {
         self.claim_due_unlocked(specs, now)
     }
 
+    fn has_due_command(&self, specs: &[CommandSpec], now: SystemTime) -> Result<bool> {
+        let now = now.duration_since(UNIX_EPOCH)?.as_secs();
+        for spec in specs {
+            if spec.interval_seconds < MIN_INTERVAL || !spec.enabled {
+                continue;
+            }
+            let id = key(&spec.extension, &spec.command);
+            if self.running.contains(&id) {
+                continue;
+            }
+            let Some(record) = self.state.records.get(&id) else {
+                return Ok(true);
+            };
+            if record.disabled {
+                continue;
+            }
+            let next_at = record
+                .last_started
+                .map(|at| at.saturating_add(spec.interval_seconds))
+                .unwrap_or(now);
+            if now >= next_at {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Atomically refresh, reconcile and claim a scheduler tick. This keeps a
     /// concurrent CLI enable/disable from being overwritten by stale memory.
     pub fn sync_and_claim(
@@ -165,6 +232,19 @@ impl ScheduleCatalog {
         specs: &[CommandSpec],
         now: SystemTime,
     ) -> Result<Vec<DueCommand>> {
+        let file_exists = self.path.is_file();
+        if specs.is_empty() && self.state.records.is_empty() && !file_exists {
+            return Ok(Vec::new());
+        }
+        // Read-only precheck avoids acquiring `.lock` / writing `.tmp` / renaming
+        // on steady-state 15s ticks when nothing changed and no command is due.
+        self.refresh_unlocked()?;
+        let next = Self::build_reconciled_records(&self.state.records, specs.iter().cloned())?;
+        let needs_reconcile_write =
+            next != self.state.records || (!next.is_empty() && !self.path.is_file());
+        if !needs_reconcile_write && !self.has_due_command(specs, now)? {
+            return Ok(Vec::new());
+        }
         let _lock = FileLock::acquire(&self.path)?;
         self.refresh_unlocked()?;
         self.reconcile_unlocked(specs.iter().cloned())?;
@@ -394,6 +474,62 @@ mod tests {
         assert!(scheduler
             .claim_due(&[spec(true)], UNIX_EPOCH + Duration::from_secs(100))?
             .is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn empty_sync_and_reconcile_skip_lock_and_file_creation_when_missing() -> Result<()> {
+        let dir = tempdir()?;
+        let path = dir.path().join("schedule.json");
+        let now = UNIX_EPOCH + Duration::from_secs(1_000);
+        let mut catalog = ScheduleCatalog::load(&path)?;
+        assert!(catalog.sync_and_claim(&[], now)?.is_empty());
+        catalog.reconcile([])?;
+        assert!(!path.exists(), "empty schedule must not create state file");
+        assert!(
+            !path.with_extension("lock").exists(),
+            "empty schedule must not create lock file"
+        );
+        assert!(
+            !path.with_extension("tmp").exists(),
+            "empty schedule must not create temp file"
+        );
+        assert_eq!(fs::read_dir(dir.path())?.count(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn unchanged_reconcile_and_sync_avoid_rewriting_schedule_file() -> Result<()> {
+        use std::os::unix::fs::MetadataExt;
+
+        let dir = tempdir()?;
+        let path = dir.path().join("schedule.json");
+        let now = UNIX_EPOCH + Duration::from_secs(2_000);
+        let specs = [spec(true)];
+        let mut catalog = ScheduleCatalog::load(&path)?;
+        assert_eq!(catalog.sync_and_claim(&specs, now)?.len(), 1);
+        catalog.finish("notes", "sync", now + Duration::from_secs(2))?;
+        let inode_before = fs::metadata(&path)?.ino();
+
+        // Repeated reconcile and non-due sync ticks must not rewrite/rename the file.
+        catalog.reconcile(specs.clone())?;
+        assert!(catalog
+            .sync_and_claim(&specs, now + Duration::from_secs(30))?
+            .is_empty());
+        assert_eq!(
+            fs::metadata(&path)?.ino(),
+            inode_before,
+            "unchanged schedule tick should not rewrite/rename schedule file"
+        );
+
+        // Once the interval elapses, claiming due work does persist (new atomic rename inode).
+        assert_eq!(
+            catalog
+                .sync_and_claim(&specs, now + Duration::from_secs(60))?
+                .len(),
+            1
+        );
+        assert_ne!(fs::metadata(&path)?.ino(), inode_before);
         Ok(())
     }
 }

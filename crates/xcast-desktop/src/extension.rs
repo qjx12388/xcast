@@ -652,13 +652,18 @@ pub(crate) fn bundled_helper(name: &str) -> Option<PathBuf> {
 }
 
 pub fn bridge_root() -> PathBuf {
-    if let Some(bridge) = env::current_exe()
-        .ok()
-        .and_then(|path| bundled_bridge(&path))
-    {
-        return bridge;
-    }
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/bridge")
+    static BRIDGE_ROOT: OnceLock<PathBuf> = OnceLock::new();
+    BRIDGE_ROOT
+        .get_or_init(|| {
+            if let Some(bridge) = env::current_exe()
+                .ok()
+                .and_then(|path| bundled_bridge(&path))
+            {
+                return bridge;
+            }
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/bridge")
+        })
+        .clone()
 }
 
 fn run_inner(
@@ -800,7 +805,10 @@ fn run_inner(
             let mut bytes = Vec::new();
             let read = (&mut reader).take(1_048_577).read_until(b'\n', &mut bytes);
             let line = match read {
-                Ok(0) => break,
+                Ok(0) => {
+                    let _ = tx.send(BridgeOutput::WorkerClosed);
+                    break;
+                }
                 Ok(_) if bytes.last() == Some(&b'\n') => String::from_utf8(bytes)
                     .map(|line| line.trim_end_matches('\n').to_owned())
                     .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
@@ -840,7 +848,7 @@ fn run_inner(
         let processes = processes.clone();
         Some(thread::spawn(move || {
             loop {
-                match safety_wait.recv_timeout(Duration::from_secs(1)) {
+                match safety_wait.recv_timeout(Duration::from_secs(15)) {
                     Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                 }
@@ -883,29 +891,63 @@ fn run_inner(
             request["launchType"] = launch["type"].clone();
         }
         writeln!(stdin, "{request}")?;
+        let has_controls = controls.is_some();
+        if let Some(controls_rx) = controls {
+            let control_tx = ai_tx.clone();
+            thread::spawn(move || {
+                while let Ok(control) = controls_rx.recv() {
+                    if control_tx.send(BridgeOutput::Control(control)).is_err() {
+                        return;
+                    }
+                }
+                let _ = control_tx.send(BridgeOutput::ControlDisconnected);
+            });
+        }
         let mut response_bytes = 0usize;
         let mut request_count = 1usize;
         let mut started = false;
         let mut action_deadline = None;
-        let mut deferred_controls = std::collections::VecDeque::new();
+        let mut deferred_controls: std::collections::VecDeque<Value> =
+            std::collections::VecDeque::new();
         let mut approved_launches = Vec::new();
-        let mut safety_check = Instant::now();
         let mut selected_file_paths = HashSet::new();
         loop {
-            if _store_lock.is_some() && safety_check.elapsed() >= Duration::from_secs(1) {
-                crate::extension_safety::check_archive(&directory)?;
-                safety_check = Instant::now();
-            }
             oauth_reservations.prune();
-            if controls.is_some()
+            if has_controls
                 && ((!started && Instant::now() >= deadline)
                     || action_deadline.is_some_and(|until| Instant::now() >= until))
             {
                 bail!("extension timed out");
             }
-            if let Some(controls) = controls.as_ref() {
-                match controls.try_recv() {
-                    Ok(control) => {
+            if has_controls && action_deadline.is_none() {
+                if let Some(mut control) = deferred_controls.pop_front() {
+                    request_count += 1;
+                    control["request_id"] = json!(request_count.to_string());
+                    writeln!(stdin, "{control}")?;
+                    action_deadline = Some(Instant::now() + TIMEOUT);
+                }
+            }
+            let (message, from_host) = if has_controls {
+                let wait_for = if !started {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        bail!("extension timed out");
+                    }
+                    remaining
+                } else if let Some(until) = action_deadline {
+                    let remaining = until.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        bail!("extension timed out");
+                    }
+                    remaining
+                } else {
+                    // Idle interactive session: wake immediately (<1ms) on any control,
+                    // worker message, host result, or worker exit; only wake periodically
+                    // to prune stale OAuth loopback reservations.
+                    Duration::from_secs(5)
+                };
+                match rx.recv_timeout(wait_for) {
+                    Ok(BridgeOutput::Control(control)) => {
                         if !control["type"].as_str().is_some_and(supported_control) {
                             bail!("unsupported extension control");
                         }
@@ -922,24 +964,17 @@ fn run_inner(
                             return Ok(());
                         }
                         deferred_controls.push_back(control);
+                        continue;
                     }
-                    Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
-                    Err(mpsc::TryRecvError::Empty) => {}
-                }
-                if action_deadline.is_none() {
-                    if let Some(mut control) = deferred_controls.pop_front() {
-                        request_count += 1;
-                        control["request_id"] = json!(request_count.to_string());
-                        writeln!(stdin, "{control}")?;
-                        action_deadline = Some(Instant::now() + TIMEOUT);
-                    }
-                }
-            }
-            let (message, from_host) = if controls.is_some() || _store_lock.is_some() {
-                if controls.is_none() && Instant::now() >= deadline { bail!("extension timed out"); }
-                match rx.recv_timeout(Duration::from_millis(50)) {
+                    Ok(BridgeOutput::ControlDisconnected) => return Ok(()),
+                    Ok(BridgeOutput::WorkerClosed) => bail!("extension bridge exited"),
                     Ok(output) => parse_bridge_output(output)?,
-                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        if !started || action_deadline.is_some() {
+                            bail!("extension timed out");
+                        }
+                        continue;
+                    }
                     Err(mpsc::RecvTimeoutError::Disconnected) => bail!("extension bridge exited"),
                 }
             } else {
@@ -1025,7 +1060,7 @@ fn run_inner(
                         // Headless callers consume the first result and then
                         // close the worker. Interactive hosts keep view and
                         // menu-bar sessions alive for controls/effects.
-                        if controls.is_none() || mode == Some("no-view") {
+                        if !has_controls || mode == Some("no-view") {
                             return Ok(());
                         }
                         continue;
@@ -1035,7 +1070,7 @@ fn run_inner(
                         message["error"].as_str().unwrap_or("unknown error")
                     );
                 }
-                Some("result") if controls.is_some() => {
+                Some("result") if has_controls => {
                     action_deadline = None;
                     if message["ok"] != true {
                         if let Some(events) = &events {
@@ -1448,41 +1483,373 @@ fn update_command_metadata(
     Ok(Value::Null)
 }
 
-pub fn capture_selected_text_for_pid(target_pid: Option<u32>) -> Option<String> {
-    match crate::native_apple::capture_selected_text(target_pid, false, None) {
-        Ok(cap) => {
-            if cap.method == "blocked-secure" {
-                return None;
-            }
-            (!cap.text.is_empty()).then_some(cap.text)
+#[derive(Debug, PartialEq, Eq)]
+enum AxSelectedText {
+    Text(String),
+    BlockedSecure,
+    None,
+}
+
+#[cfg(target_os = "macos")]
+mod macos_ax {
+    use super::AxSelectedText;
+    use std::ffi::c_void;
+
+    type CFTypeRef = *const c_void;
+    type CFStringRef = *const c_void;
+    type AXUIElementRef = *const c_void;
+    type AXValueRef = *const c_void;
+    type CFTypeID = usize;
+    type CFIndex = isize;
+    type AXError = i32;
+
+    const K_AX_ERROR_SUCCESS: AXError = 0;
+    const K_AX_VALUE_TYPE_CF_RANGE: u32 = 4;
+    const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+    const MAX_SELECTED_TEXT_BYTES: usize = 1_048_576;
+    const AX_LOOKUP_TIMEOUT_SECS: f32 = 0.08;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CFRange {
+        location: CFIndex,
+        length: CFIndex,
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFRelease(cf: CFTypeRef);
+        fn CFGetTypeID(cf: CFTypeRef) -> CFTypeID;
+        fn CFStringGetTypeID() -> CFTypeID;
+        fn CFStringCreateWithBytes(
+            alloc: CFTypeRef,
+            bytes: *const u8,
+            num_bytes: CFIndex,
+            encoding: u32,
+            is_external_representation: u8,
+        ) -> CFStringRef;
+        fn CFStringGetLength(the_string: CFStringRef) -> CFIndex;
+        fn CFStringGetBytes(
+            the_string: CFStringRef,
+            range: CFRange,
+            encoding: u32,
+            loss_byte: u8,
+            is_external_representation: u8,
+            buffer: *mut u8,
+            max_buf_len: CFIndex,
+            used_buf_len: *mut CFIndex,
+        ) -> CFIndex;
+    }
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXIsProcessTrusted() -> u8;
+        fn AXUIElementGetTypeID() -> CFTypeID;
+        fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
+        fn AXUIElementCreateSystemWide() -> AXUIElementRef;
+        fn AXUIElementGetPid(element: AXUIElementRef, pid: *mut i32) -> AXError;
+        fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, timeout_in_seconds: f32) -> AXError;
+        fn AXUIElementCopyAttributeValue(
+            element: AXUIElementRef,
+            attribute: CFStringRef,
+            value: *mut CFTypeRef,
+        ) -> AXError;
+        fn AXUIElementCopyParameterizedAttributeValue(
+            element: AXUIElementRef,
+            parameterized_attribute: CFStringRef,
+            parameter: CFTypeRef,
+            result: *mut CFTypeRef,
+        ) -> AXError;
+        fn AXValueGetTypeID() -> CFTypeID;
+        fn AXValueGetType(value: AXValueRef) -> u32;
+        fn AXValueGetValue(value: AXValueRef, the_type: u32, value_ptr: *mut c_void) -> u8;
+    }
+
+    struct CfOwned(CFTypeRef);
+
+    impl CfOwned {
+        fn new(ptr: CFTypeRef) -> Option<Self> {
+            (!ptr.is_null()).then_some(Self(ptr))
         }
-        Err(_) => capture_selected_text_osascript(),
+
+        fn as_ptr(&self) -> CFTypeRef {
+            self.0
+        }
+    }
+
+    impl Drop for CfOwned {
+        fn drop(&mut self) {
+            unsafe { CFRelease(self.0) };
+        }
+    }
+
+    unsafe fn cf_string(text: &str) -> Option<CfOwned> {
+        CfOwned::new(CFStringCreateWithBytes(
+            std::ptr::null(),
+            text.as_ptr(),
+            text.len() as CFIndex,
+            K_CF_STRING_ENCODING_UTF8,
+            0,
+        ))
+    }
+
+    unsafe fn cf_string_range_to_rust(
+        raw: CFTypeRef,
+        range: Option<CFRange>,
+        max_bytes: usize,
+    ) -> Option<String> {
+        if raw.is_null() || CFGetTypeID(raw) != CFStringGetTypeID() {
+            return None;
+        }
+        let cf_str = raw as CFStringRef;
+        let total_len = CFStringGetLength(cf_str);
+        let range = match range {
+            Some(r) => {
+                if r.location < 0
+                    || r.length <= 0
+                    || r.location > total_len
+                    || r.length > total_len - r.location
+                {
+                    return None;
+                }
+                r
+            }
+            None => {
+                if total_len <= 0 {
+                    return Some(String::new());
+                }
+                CFRange {
+                    location: 0,
+                    length: total_len,
+                }
+            }
+        };
+        if (range.length as usize) > max_bytes {
+            return None;
+        }
+        let mut used_len: CFIndex = 0;
+        let converted = CFStringGetBytes(
+            cf_str,
+            range,
+            K_CF_STRING_ENCODING_UTF8,
+            0,
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut used_len,
+        );
+        if converted != range.length || used_len <= 0 || (used_len as usize) > max_bytes {
+            return None;
+        }
+        let mut buf = vec![0u8; used_len as usize];
+        let mut written: CFIndex = 0;
+        let converted_copy = CFStringGetBytes(
+            cf_str,
+            range,
+            K_CF_STRING_ENCODING_UTF8,
+            0,
+            0,
+            buf.as_mut_ptr(),
+            used_len,
+            &mut written,
+        );
+        if converted_copy != range.length || written <= 0 || (written as usize) > buf.len() {
+            return None;
+        }
+        buf.truncate(written as usize);
+        String::from_utf8(buf).ok()
+    }
+
+    unsafe fn ax_copy_attr(elem: AXUIElementRef, name: &str) -> Option<CfOwned> {
+        let key = cf_string(name)?;
+        let mut out: CFTypeRef = std::ptr::null();
+        if AXUIElementCopyAttributeValue(elem, key.as_ptr(), &mut out) == K_AX_ERROR_SUCCESS {
+            CfOwned::new(out)
+        } else {
+            None
+        }
+    }
+
+    unsafe fn ax_string_attr(elem: AXUIElementRef, name: &str, max_bytes: usize) -> Option<String> {
+        let raw = ax_copy_attr(elem, name)?;
+        cf_string_range_to_rust(raw.as_ptr(), None, max_bytes)
+    }
+
+    pub(super) fn is_secure_role_or_subrole(role: Option<&str>, subrole: Option<&str>) -> bool {
+        role == Some("AXSecureTextField") || subrole == Some("AXSecureTextField")
+    }
+
+    pub(super) fn capture_selected_text_in_process(target_pid: Option<u32>) -> AxSelectedText {
+        unsafe {
+            if AXIsProcessTrusted() == 0 {
+                return AxSelectedText::None;
+            }
+            let self_pid = std::process::id();
+            let frontmost_pid = crate::window_lifecycle::frontmost_app_pid();
+            let resolved_pid = target_pid
+                .filter(|&pid| pid != 0 && pid != self_pid)
+                .or(frontmost_pid)
+                .or_else(crate::window_lifecycle::last_external_app_pid);
+            let Some(pid) = resolved_pid.and_then(|pid| i32::try_from(pid).ok()) else {
+                return AxSelectedText::None;
+            };
+
+            let focused = (|| -> Option<CfOwned> {
+                if let Some(app_elem) = CfOwned::new(AXUIElementCreateApplication(pid)) {
+                    let _ = AXUIElementSetMessagingTimeout(app_elem.as_ptr(), AX_LOOKUP_TIMEOUT_SECS);
+                    if let Some(raw) = ax_copy_attr(app_elem.as_ptr(), "AXFocusedUIElement") {
+                        if CFGetTypeID(raw.as_ptr()) == AXUIElementGetTypeID() {
+                            return Some(raw);
+                        }
+                    }
+                }
+                if frontmost_pid == Some(pid as u32) {
+                    if let Some(sys_elem) = CfOwned::new(AXUIElementCreateSystemWide()) {
+                        let _ = AXUIElementSetMessagingTimeout(
+                            sys_elem.as_ptr(),
+                            AX_LOOKUP_TIMEOUT_SECS,
+                        );
+                        if let Some(raw) = ax_copy_attr(sys_elem.as_ptr(), "AXFocusedUIElement") {
+                            if CFGetTypeID(raw.as_ptr()) == AXUIElementGetTypeID() {
+                                let mut focused_pid: i32 = 0;
+                                if AXUIElementGetPid(raw.as_ptr(), &mut focused_pid)
+                                    == K_AX_ERROR_SUCCESS
+                                    && focused_pid != self_pid as i32
+                                {
+                                    return Some(raw);
+                                }
+                            }
+                        }
+                    }
+                }
+                None
+            })();
+
+            let Some(focused) = focused else {
+                return AxSelectedText::None;
+            };
+            let _ = AXUIElementSetMessagingTimeout(focused.as_ptr(), AX_LOOKUP_TIMEOUT_SECS);
+
+            // Never extract text from secure password fields.
+            let role = ax_string_attr(focused.as_ptr(), "AXRole", 128);
+            let subrole = ax_string_attr(focused.as_ptr(), "AXSubrole", 128);
+            if is_secure_role_or_subrole(role.as_deref(), subrole.as_deref()) {
+                return AxSelectedText::BlockedSecure;
+            }
+
+            if let Some(selected) =
+                ax_string_attr(focused.as_ptr(), "AXSelectedText", MAX_SELECTED_TEXT_BYTES)
+            {
+                if !selected.is_empty() {
+                    return AxSelectedText::Text(selected);
+                }
+            }
+
+            // Fallback for controls that expose AXSelectedTextRange + AXStringForRange / AXValue.
+            if let Some(range_val) = ax_copy_attr(focused.as_ptr(), "AXSelectedTextRange") {
+                if CFGetTypeID(range_val.as_ptr()) == AXValueGetTypeID()
+                    && AXValueGetType(range_val.as_ptr()) == K_AX_VALUE_TYPE_CF_RANGE
+                {
+                    let mut cf_range = CFRange {
+                        location: 0,
+                        length: 0,
+                    };
+                    if AXValueGetValue(
+                        range_val.as_ptr(),
+                        K_AX_VALUE_TYPE_CF_RANGE,
+                        (&mut cf_range as *mut CFRange).cast(),
+                    ) != 0
+                        && cf_range.location >= 0
+                        && cf_range.length > 0
+                    {
+                        if let Some(param_key) = cf_string("AXStringForRange") {
+                            let mut param_out: CFTypeRef = std::ptr::null();
+                            if AXUIElementCopyParameterizedAttributeValue(
+                                focused.as_ptr(),
+                                param_key.as_ptr(),
+                                range_val.as_ptr(),
+                                &mut param_out,
+                            ) == K_AX_ERROR_SUCCESS
+                            {
+                                if let Some(param_owned) = CfOwned::new(param_out) {
+                                    if let Some(ranged) = cf_string_range_to_rust(
+                                        param_owned.as_ptr(),
+                                        None,
+                                        MAX_SELECTED_TEXT_BYTES,
+                                    ) {
+                                        if !ranged.is_empty() {
+                                            return AxSelectedText::Text(ranged);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(full_val) = ax_copy_attr(focused.as_ptr(), "AXValue") {
+                            if let Some(slice) = cf_string_range_to_rust(
+                                full_val.as_ptr(),
+                                Some(cf_range),
+                                MAX_SELECTED_TEXT_BYTES,
+                            ) {
+                                if !slice.is_empty() {
+                                    return AxSelectedText::Text(slice);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            AxSelectedText::None
+        }
+    }
+}
+
+pub fn capture_selected_text_for_pid(target_pid: Option<u32>) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        match macos_ax::capture_selected_text_in_process(target_pid) {
+            AxSelectedText::Text(text) => Some(text),
+            AxSelectedText::BlockedSecure | AxSelectedText::None => None,
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = target_pid;
+        None
+    }
+}
+
+/// Fast in-process AX selected-text capture with optional Cmd+C copy fallback
+/// (preserving secure-field blocking even when `allow_copy_fallback` is true).
+#[allow(dead_code)]
+pub fn capture_selected_text_with_fallback(
+    target_pid: Option<u32>,
+    allow_copy_fallback: bool,
+) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        match macos_ax::capture_selected_text_in_process(target_pid) {
+            AxSelectedText::Text(text) => return Some(text),
+            AxSelectedText::BlockedSecure => return None,
+            AxSelectedText::None => {}
+        }
+        if !allow_copy_fallback {
+            return None;
+        }
+        match crate::native_apple::capture_selected_text(target_pid, true, None) {
+            Ok(cap) if cap.method != "blocked-secure" && !cap.text.is_empty() => Some(cap.text),
+            _ => None,
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (target_pid, allow_copy_fallback);
+        None
     }
 }
 
 pub fn capture_selected_text() -> Option<String> {
     capture_selected_text_for_pid(None)
-}
-
-fn capture_selected_text_osascript() -> Option<String> {
-    // Read the foreground application's Accessibility selection before XCast takes focus.
-    // An empty selection, an inaccessible control, or denied Accessibility permission
-    // all leave getSelectedText unavailable to the extension.
-    let script = "on run argv\ntell application \"System Events\"\nset appProcess to first application process whose frontmost is true\nif (unix id of appProcess) is (item 1 of argv as integer) then error \"XCast is frontmost\"\nset uiElement to value of attribute \"AXFocusedUIElement\" of appProcess\nreturn value of attribute \"AXSelectedText\" of uiElement\nend tell\nend run";
-    let output = Command::new("/usr/bin/osascript")
-        .arg("-e")
-        .arg(script)
-        .arg(std::process::id().to_string())
-        .output()
-        .ok()?;
-    if !output.status.success() || output.stdout.len() > 1_048_576 {
-        return None;
-    }
-    let mut value = String::from_utf8(output.stdout).ok()?;
-    if value.ends_with('\n') {
-        value.pop();
-    }
-    (!value.is_empty()).then_some(value)
 }
 
 /// Return the PID of the application that owns the current keyboard focus.
@@ -3091,35 +3458,7 @@ fn host_call(
             installed_applications()
         }
         Some("get_default_application") => workspace_applications(&payload["path"], true),
-        Some("get_frontmost_application") => {
-            // NSWorkspace exposes the active application without requiring
-            // Accessibility permission. System Events is still required for
-            // Finder selection below, but it is unnecessarily restrictive for
-            // this read-only application query.
-            let script = r#"ObjC.import('AppKit');
-function run() {
-  var app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
-  if (!app) throw Error('no frontmost application');
-  var path = ObjC.unwrap(app.bundleURL.path);
-  var name = ObjC.unwrap(app.localizedName) || path.split('/').pop().replace(/\\.app$/, '');
-  var bundle = $.NSBundle.bundleWithPath(path);
-  var result = {name: name, path: path};
-  if (bundle && bundle.bundleIdentifier) result.bundleId = ObjC.unwrap(bundle.bundleIdentifier);
-  return JSON.stringify(result);
-}"#;
-            let output = Command::new("/usr/bin/osascript")
-                .arg("-l")
-                .arg("JavaScript")
-                .arg(script)
-                .output()?;
-            if !output.status.success() {
-                bail!(
-                    "frontmost application lookup failed: {}",
-                    String::from_utf8_lossy(&output.stderr).trim()
-                );
-            }
-            serde_json::from_slice(&output.stdout).context("invalid frontmost application result")
-        }
+        Some("get_frontmost_application") => frontmost_application_info(),
         Some("get_selected_finder_items") => {
             let script = r#"function run() {
   var processes = Application('System Events').applicationProcesses.whose({frontmost: true})();
@@ -3148,6 +3487,77 @@ function run() {
             approve_sensitive_operation("trash", details, storage, directory)
         }),
         _ => bail!("unsupported extension host method"),
+    }
+}
+
+fn frontmost_application_info() -> Result<Value> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc::{class, msg_send, sel, sel_impl};
+
+        unsafe fn nsstring_to_rust(obj: cocoa::base::id) -> Option<String> {
+            if obj.is_null() {
+                return None;
+            }
+            let raw: *const std::os::raw::c_char = msg_send![obj, UTF8String];
+            if raw.is_null() {
+                return None;
+            }
+            let value = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
+            (!value.is_empty()).then_some(value)
+        }
+
+        unsafe {
+            let pool: cocoa::base::id = msg_send![class!(NSAutoreleasePool), new];
+            let result = (|| -> Result<Value> {
+                let workspace: cocoa::base::id = msg_send![class!(NSWorkspace), sharedWorkspace];
+                if workspace.is_null() {
+                    bail!("frontmost application lookup failed: workspace unavailable");
+                }
+                let app: cocoa::base::id = msg_send![workspace, frontmostApplication];
+                if app.is_null() {
+                    bail!("frontmost application lookup failed: no frontmost application");
+                }
+                let bundle_url: cocoa::base::id = msg_send![app, bundleURL];
+                let ns_path: cocoa::base::id = if !bundle_url.is_null() {
+                    msg_send![bundle_url, path]
+                } else {
+                    std::ptr::null_mut()
+                };
+                let path = nsstring_to_rust(ns_path)
+                    .context("frontmost application lookup failed: bundle path unavailable")?;
+                let localized: cocoa::base::id = msg_send![app, localizedName];
+                let name = nsstring_to_rust(localized).unwrap_or_else(|| {
+                    Path::new(&path)
+                        .file_name()
+                        .map(|part| part.to_string_lossy().into_owned())
+                        .map(|part| part.strip_suffix(".app").unwrap_or(&part).to_owned())
+                        .unwrap_or_default()
+                });
+                let app_bundle_id: cocoa::base::id = msg_send![app, bundleIdentifier];
+                let bundle_id = nsstring_to_rust(app_bundle_id).or_else(|| {
+                    let bundle: cocoa::base::id = msg_send![class!(NSBundle), bundleWithPath: ns_path];
+                    if bundle.is_null() {
+                        return None;
+                    }
+                    let id_obj: cocoa::base::id = msg_send![bundle, bundleIdentifier];
+                    nsstring_to_rust(id_obj)
+                });
+                let mut map = serde_json::Map::new();
+                map.insert("name".into(), Value::String(name));
+                map.insert("path".into(), Value::String(path));
+                if let Some(bundle_id) = bundle_id {
+                    map.insert("bundleId".into(), Value::String(bundle_id));
+                }
+                Ok(Value::Object(map))
+            })();
+            let _: () = msg_send![pool, drain];
+            result
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        bail!("frontmost application lookup is only supported on macOS")
     }
 }
 
@@ -3745,6 +4155,9 @@ fn sandbox_string(path: &Path) -> String {
 enum BridgeOutput {
     Worker(std::io::Result<String>),
     Host(Value),
+    Control(Value),
+    ControlDisconnected,
+    WorkerClosed,
 }
 
 fn parse_bridge_output(output: BridgeOutput) -> Result<(Value, bool)> {
@@ -3755,22 +4168,32 @@ fn parse_bridge_output(output: BridgeOutput) -> Result<(Value, bool)> {
         )),
         BridgeOutput::Worker(Err(error)) => Err(error).context("read extension bridge"),
         BridgeOutput::Host(value) => Ok((value, true)),
+        BridgeOutput::Control(_) | BridgeOutput::ControlDisconnected => {
+            bail!("unexpected extension control message")
+        }
+        BridgeOutput::WorkerClosed => bail!("extension bridge exited"),
     }
 }
 
 fn receive(rx: &mpsc::Receiver<BridgeOutput>, deadline: Instant) -> Result<(Value, bool)> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        bail!("extension timed out");
-    }
-    let output = match rx.recv_timeout(remaining) {
-        Ok(output) => output,
-        Err(mpsc::RecvTimeoutError::Timeout) => bail!("extension timed out"),
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            bail!("extension bridge exited without a result")
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            bail!("extension timed out");
         }
-    };
-    parse_bridge_output(output)
+        let output = match rx.recv_timeout(remaining) {
+            Ok(output) => output,
+            Err(mpsc::RecvTimeoutError::Timeout) => bail!("extension timed out"),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                bail!("extension bridge exited without a result")
+            }
+        };
+        match output {
+            BridgeOutput::Control(_) | BridgeOutput::ControlDisconnected => continue,
+            BridgeOutput::WorkerClosed => bail!("extension bridge exited without a result"),
+            other => return parse_bridge_output(other),
+        }
+    }
 }
 
 // ===========================================================================
@@ -8797,7 +9220,45 @@ mod tests {
         assert!(desktops.as_array().is_some_and(|items| !items.is_empty()));
         assert!(desktops[0]["screenId"].is_string());
         assert!(desktops[0]["frame"]["width"].is_number());
-        assert_eq!(window_management_request("geometry-check", &json!({}))?["passed"], 8);
+        assert_eq!(
+            window_management_request("geometry-check", &json!({}))?["passed"],
+            8
+        );
+        assert_eq!(
+            window_management_request("bounds-check", &json!({}))?["passed"],
+            12
+        );
+        assert_eq!(
+            window_management_request("matching-check", &json!({}))?["passed"],
+            18
+        );
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn in_process_frontmost_app_and_secure_ax_guards_work() -> Result<()> {
+        assert_eq!(bridge_root(), bridge_root());
+        assert!(macos_ax::is_secure_role_or_subrole(
+            Some("AXSecureTextField"),
+            None
+        ));
+        assert!(macos_ax::is_secure_role_or_subrole(
+            Some("AXTextField"),
+            Some("AXSecureTextField")
+        ));
+        assert!(!macos_ax::is_secure_role_or_subrole(
+            Some("AXTextField"),
+            Some("AXSearchField")
+        ));
+        assert!(!macos_ax::is_secure_role_or_subrole(Some("AXTextArea"), None));
+
+        let info = frontmost_application_info()?;
+        assert!(info["name"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(info["path"].as_str().is_some_and(|s| s.starts_with('/')));
+        if let Some(bundle_id) = info.get("bundleId") {
+            assert!(bundle_id.as_str().is_some_and(|s| !s.is_empty()));
+        }
         Ok(())
     }
 

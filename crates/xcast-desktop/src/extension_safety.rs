@@ -3,7 +3,7 @@ use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::Write,
     os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
@@ -347,13 +347,16 @@ pub(crate) fn check_runtime_image(id: &str, image: &str) -> Result<()> {
         &package.version.to_string(),
     )
 }
+fn is_store_registry_image(image: &str) -> bool {
+    image.contains("/publishers/")
+        || image.starts_with("localhost:5002/")
+        || image.starts_with("127.0.0.1:5002/")
+}
+
 fn migrate_runtime(id: &str, image: &str) -> Result<()> {
     // Manual runtimes keep working offline. Pre-gateway store images need reinstalling when
     // their origin cannot be reconstructed from the signed catalog.
-    let registry_image = image.contains("/publishers/")
-        || image.starts_with("localhost:5002/")
-        || image.starts_with("127.0.0.1:5002/");
-    if !registry_image {
+    if !is_store_registry_image(image) {
         return Ok(());
     }
     // Older store runtimes had no source receipt. Match their deterministic identity before use.
@@ -421,16 +424,73 @@ pub(crate) fn runtime_image(id: &str) -> Result<Option<String>> {
 pub(crate) fn check_runtime(id: &str) -> Result<()> {
     runtime_image(id).map(|_| ())
 }
+const MONITOR_INTERVAL: Duration = Duration::from_secs(30);
+const NON_STORE_RECHECK_TICKS: u32 = 10;
+
+fn can_cache_runtime_as_non_store(known_receipt: bool, docker_image: Option<&str>) -> bool {
+    !known_receipt && docker_image.is_none_or(|image| !is_store_registry_image(image))
+}
+
+fn monitor_runtime(id: &str, verified_non_store: &mut HashSet<String>) -> Result<()> {
+    if uuid::Uuid::parse_str(id).is_err() {
+        return Ok(());
+    }
+    let known = container_path(id)?.exists();
+    if known {
+        verified_non_store.remove(id);
+        return check_runtime(id);
+    }
+    if verified_non_store.contains(id) {
+        return Ok(());
+    }
+    // Unreceipted UUID runtime: inspect Docker so pre-gateway store containers or
+    // deleted receipt files still go through migrate_runtime() and safety_stop().
+    match crate::container_runtime::status(id) {
+        Ok(Some(instance)) => {
+            if let Err(error) = check_runtime_image(id, &instance.image) {
+                crate::container_runtime::safety_stop(id)
+                    .context("failed to stop restricted store runtime")?;
+                return Err(error);
+            }
+            let now_known = container_path(id)?.exists();
+            if can_cache_runtime_as_non_store(now_known, Some(&instance.image)) {
+                verified_non_store.insert(id.to_owned());
+            }
+            Ok(())
+        }
+        Ok(None) => {
+            if can_cache_runtime_as_non_store(false, None) {
+                verified_non_store.insert(id.to_owned());
+            }
+            Ok(())
+        }
+        // Docker unavailable: do not cache as non-store so it is rechecked once Docker starts.
+        Err(_) => Ok(()),
+    }
+}
+
 pub(crate) fn start_monitor() {
-    std::thread::spawn(|| loop {
-        if let Ok(runtimes) = crate::remote_extensions::runtimes() {
-            for runtime in runtimes {
-                if let Err(error) = check_runtime(&runtime.id) {
-                    eprintln!("Store safety: {error}");
+    std::thread::spawn(|| {
+        let mut verified_non_store: HashSet<String> = HashSet::new();
+        let mut tick: u32 = 0;
+        loop {
+            tick = tick.wrapping_add(1);
+            if tick.is_multiple_of(NON_STORE_RECHECK_TICKS) {
+                verified_non_store.clear();
+            }
+            if let Ok(runtimes) = crate::remote_extensions::runtimes() {
+                if runtimes.is_empty() {
+                    verified_non_store.clear();
+                } else {
+                    for runtime in runtimes {
+                        if let Err(error) = monitor_runtime(&runtime.id, &mut verified_non_store) {
+                            eprintln!("Store safety: {error}");
+                        }
+                    }
                 }
             }
+            std::thread::sleep(MONITOR_INTERVAL);
         }
-        std::thread::sleep(Duration::from_secs(5));
     });
 }
 
@@ -543,5 +603,25 @@ mod tests {
         next.revision = 3;
         assert!(validate_update(Some(&safety), &next, 1001).is_ok());
         assert!(check(&next, "extensions", "demo", publisher, "1.0.0", 1001).is_ok());
+    }
+
+    #[test]
+    fn non_store_cache_policy_never_skips_receipted_or_store_registry_runtimes() {
+        assert!(can_cache_runtime_as_non_store(false, None));
+        assert!(can_cache_runtime_as_non_store(false, Some("ghcr.io/user/custom:latest")));
+        assert!(!can_cache_runtime_as_non_store(true, None));
+        assert!(!can_cache_runtime_as_non_store(true, Some("ghcr.io/user/custom:latest")));
+        assert!(!can_cache_runtime_as_non_store(
+            false,
+            Some("registry.example/publishers/acme/demo:1.0.0")
+        ));
+        assert!(!can_cache_runtime_as_non_store(
+            false,
+            Some("127.0.0.1:5002/demo:1.0.0")
+        ));
+        assert!(!can_cache_runtime_as_non_store(
+            false,
+            Some("localhost:5002/demo:1.0.0")
+        ));
     }
 }
