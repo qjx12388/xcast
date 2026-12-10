@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
     io::{BufRead, BufReader, Write},
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::mpsc,
@@ -73,6 +73,40 @@ fn passive_accessibility_granted() -> bool {
     true
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    ino: u64,
+    len: u64,
+    mtime_sec: i64,
+    mtime_nsec: i64,
+    ctime_sec: i64,
+    ctime_nsec: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DbStamp {
+    main: FileStamp,
+    wal: Option<FileStamp>,
+}
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    Some(FileStamp {
+        ino: meta.ino(),
+        len: meta.len(),
+        mtime_sec: meta.mtime(),
+        mtime_nsec: meta.mtime_nsec(),
+        ctime_sec: meta.ctime(),
+        ctime_nsec: meta.ctime_nsec(),
+    })
+}
+
+fn db_stamp(data: &Path) -> Option<DbStamp> {
+    let main = file_stamp(&data.join("xcast.sqlite"))?;
+    let wal = file_stamp(&data.join("xcast.sqlite-wal"));
+    Some(DbStamp { main, wal })
+}
+
 #[derive(Default)]
 pub struct Expander {
     child: Option<Child>,
@@ -84,6 +118,14 @@ pub struct Expander {
     config: Option<Value>,
     retry_at: Option<Instant>,
     permission_blocked: bool,
+    dirty: bool,
+    db_stamp: Option<DbStamp>,
+    last_enabled: Option<bool>,
+    last_has_snippets: bool,
+    #[cfg(test)]
+    serialize_count: usize,
+    #[cfg(test)]
+    db_query_count: usize,
     pub status: String,
 }
 
@@ -110,6 +152,39 @@ impl Expander {
         self.config = None;
         self.permission_blocked = false;
         self.retry_at = None;
+        self.dirty = true;
+        self.db_stamp = None;
+        self.last_enabled = None;
+        self.last_has_snippets = false;
+    }
+
+    /// Marks the cached database state dirty so the next `sync()` unconditionally
+    /// reloads text expansion settings and snippets from SQLite.
+    #[allow(dead_code)]
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    /// Forces an immediate database reload and helper reconciliation regardless of
+    /// file-stamp caching (for explicit local snippet/settings edits).
+    #[allow(dead_code)]
+    pub fn force_sync(&mut self, store: &Store, data: &Path) -> Result<bool> {
+        self.dirty = true;
+        self.sync(store, data)
+    }
+
+    fn serialize_config(&mut self, value: &Value) -> Result<Vec<u8>> {
+        #[cfg(test)]
+        {
+            self.serialize_count += 1;
+        }
+        let mut bytes = serde_json::to_vec(value)?;
+        if bytes.len() > 8 * 1_048_576 {
+            self.stop();
+            bail!("text expansion configuration exceeds 8 MiB");
+        }
+        bytes.push(b'\n');
+        Ok(bytes)
     }
 
     #[allow(dead_code)]
@@ -134,6 +209,7 @@ impl Expander {
             self.permission_blocked = false;
             self.retry_at = None;
             self.config = None;
+            self.dirty = true;
             self.status = "Accessibility granted; restarting Text Expansion…".into();
             true
         } else {
@@ -200,6 +276,10 @@ impl Expander {
                 // failed reload, including unreadable or oversized settings.
                 self.stop();
                 self.config = None;
+                self.dirty = true;
+                self.db_stamp = None;
+                self.last_enabled = None;
+                self.last_has_snippets = false;
                 self.status = format!("Text Expansion stopped: {error}");
                 Err(error)
             }
@@ -210,42 +290,11 @@ impl Expander {
         self.reconcile_with_permission_check(store, data, passive_accessibility_granted)
     }
 
-    fn reconcile_with_permission_check(
+    fn maintain_helper(
         &mut self,
-        store: &Store,
         data: &Path,
         passive_permission_check: impl FnOnce() -> bool,
     ) -> Result<bool> {
-        let before = self.status.clone();
-        let settings = store.text_expansion_settings()?;
-        // Pausing must not depend on whether the keyword map can be loaded.
-        if !settings.enabled {
-            self.stop();
-            self.config = None;
-            self.permission_blocked = false;
-            self.retry_at = None;
-            self.status = "Text Expansion paused".into();
-            return Ok(before != self.status);
-        }
-        let snippets = store.snippet_expansions()?;
-        let next = json!({"enabled":settings.enabled,"excluded_apps":settings.excluded_apps,"snippets":snippets});
-        let changed = self.config.as_ref() != Some(&next);
-        if changed {
-            self.permission_blocked = false;
-            self.retry_at = None;
-        }
-        if snippets.is_empty() {
-            self.stop();
-            self.config = Some(next);
-            self.status = "Assign a snippet keyword (⌘⇧K) before enabling expansion".into();
-            return Ok(before != self.status);
-        }
-        let mut bytes = serde_json::to_vec(&next)?;
-        if bytes.len() > 8 * 1_048_576 {
-            self.stop();
-            bail!("text expansion configuration exceeds 8 MiB");
-        }
-        bytes.push(b'\n');
         self.collect_events();
         if let Some(child) = &mut self.child {
             if let Some(exit) = child.try_wait()? {
@@ -294,10 +343,94 @@ impl Expander {
             started = true;
             self.status = "Starting Text Expansion…".into();
         }
+        Ok(started)
+    }
+
+    fn reconcile_with_permission_check(
+        &mut self,
+        store: &Store,
+        data: &Path,
+        passive_permission_check: impl FnOnce() -> bool,
+    ) -> Result<bool> {
+        let before = self.status.clone();
+        let current_stamp = db_stamp(data);
+        let can_skip_db_reload = !self.dirty
+            && current_stamp.is_some()
+            && current_stamp == self.db_stamp
+            && self.last_enabled.is_some()
+            && (!self.last_has_snippets || self.config.is_some());
+        if can_skip_db_reload {
+            if self.last_enabled == Some(false) || !self.last_has_snippets {
+                return Ok(before != self.status);
+            }
+            let cached_config = self.config.clone();
+            let started = self.maintain_helper(data, passive_permission_check)?;
+            if started && self.child.is_some() {
+                if let Some(config) = self.config.clone().or(cached_config) {
+                    let bytes = self.serialize_config(&config)?;
+                    self.send_input(bytes)?;
+                    self.config = Some(config);
+                    self.dirty = false;
+                }
+            }
+            return Ok(before != self.status);
+        }
+
+        #[cfg(test)]
+        {
+            self.db_query_count += 1;
+        }
+        let settings = store.text_expansion_settings()?;
+        // Pausing must not depend on whether the keyword map can be loaded.
+        if !settings.enabled {
+            self.stop();
+            self.config = None;
+            self.permission_blocked = false;
+            self.retry_at = None;
+            self.dirty = false;
+            self.db_stamp = current_stamp;
+            self.last_enabled = Some(false);
+            self.last_has_snippets = false;
+            self.status = "Text Expansion paused".into();
+            return Ok(before != self.status);
+        }
+        let snippets = store.snippet_expansions()?;
+        let next = json!({"enabled":settings.enabled,"excluded_apps":settings.excluded_apps,"snippets":snippets});
+        let changed = self.config.as_ref() != Some(&next);
+        if changed {
+            self.permission_blocked = false;
+            self.retry_at = None;
+        }
+        if snippets.is_empty() {
+            self.stop();
+            self.config = Some(next);
+            self.dirty = false;
+            self.db_stamp = current_stamp;
+            self.last_enabled = Some(true);
+            self.last_has_snippets = false;
+            self.status = "Assign a snippet keyword (⌘⇧K) before enabling expansion".into();
+            return Ok(before != self.status);
+        }
+        // Only serialize & check the 8 MiB limit when the configuration actually changed
+        // or hasn't been validated yet; unchanged steady-state ticks skip serialization.
+        let mut pending_bytes = if changed || self.config.is_none() {
+            Some(self.serialize_config(&next)?)
+        } else {
+            None
+        };
+        let started = self.maintain_helper(data, passive_permission_check)?;
         if (changed || self.config.is_none() || started) && self.child.is_some() {
+            let bytes = match pending_bytes.take() {
+                Some(bytes) => bytes,
+                None => self.serialize_config(&next)?,
+            };
             self.send_input(bytes)?;
         }
         self.config = Some(next);
+        self.dirty = false;
+        self.db_stamp = current_stamp;
+        self.last_enabled = Some(true);
+        self.last_has_snippets = true;
         Ok(before != self.status)
     }
 }
@@ -950,5 +1083,124 @@ mod tests {
         // Helper was launched (either running or immediately exited with code 2 on hosts without TCC).
         assert!(expander.running() || expander.status.contains("Starting Text Expansion"));
         expander.stop();
+    }
+
+    #[test]
+    fn unchanged_reconcile_skips_json_serialization_and_disk_db_recompiles() {
+        // Part A: in-memory DB skips serde_json::to_vec when config is unchanged.
+        let mem_store = Store::open(Path::new(":memory:")).unwrap();
+        mem_store
+            .upsert(&xcast_core::Entry {
+                id: "snippet:mem".into(),
+                kind: xcast_core::EntryKind::Snippet,
+                title: "mem".into(),
+                subtitle: String::new(),
+                target: "expanded".into(),
+            })
+            .unwrap();
+        mem_store.set_snippet_keyword("snippet:mem", ";mem").unwrap();
+        mem_store
+            .set_text_expansion_settings(&xcast_core::TextExpansionSettings {
+                enabled: true,
+                ..Default::default()
+            })
+            .unwrap();
+        let mut mem_expander = Expander::default();
+        mem_expander.child = Some(
+            Command::new("/bin/cat")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        mem_expander
+            .sync(&mem_store, Path::new("/nonexistent-unused"))
+            .unwrap();
+        assert_eq!(mem_expander.serialize_count, 1);
+        mem_expander
+            .sync(&mem_store, Path::new("/nonexistent-unused"))
+            .unwrap();
+        assert_eq!(
+            mem_expander.serialize_count, 1,
+            "unchanged sync must not re-serialize config JSON"
+        );
+        mem_store
+            .set_snippet_keyword("snippet:mem", ";mem2")
+            .unwrap();
+        mem_expander
+            .sync(&mem_store, Path::new("/nonexistent-unused"))
+            .unwrap();
+        assert_eq!(mem_expander.serialize_count, 2);
+        mem_expander.stop();
+
+        // Part B: on-disk DB skips both SQLite snippet recompiles and JSON serialization when DB stamp is unchanged.
+        let dir = tempfile::tempdir().unwrap();
+        let disk_store = Store::open(&dir.path().join("xcast.sqlite")).unwrap();
+        disk_store
+            .upsert(&xcast_core::Entry {
+                id: "snippet:disk".into(),
+                kind: xcast_core::EntryKind::Snippet,
+                title: "disk".into(),
+                subtitle: String::new(),
+                target: "hello world".into(),
+            })
+            .unwrap();
+        disk_store
+            .set_snippet_keyword("snippet:disk", ";disk")
+            .unwrap();
+        disk_store
+            .set_text_expansion_settings(&xcast_core::TextExpansionSettings {
+                enabled: true,
+                ..Default::default()
+            })
+            .unwrap();
+        let mut disk_expander = Expander::default();
+        disk_expander.child = Some(
+            Command::new("/bin/cat")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        disk_expander.sync(&disk_store, dir.path()).unwrap();
+        assert_eq!(disk_expander.db_query_count, 1);
+        assert_eq!(disk_expander.serialize_count, 1);
+
+        // Steady-state tick: DB files untouched -> skips both SQLite query and JSON serialization.
+        disk_expander.sync(&disk_store, dir.path()).unwrap();
+        assert_eq!(
+            disk_expander.db_query_count, 1,
+            "unchanged DB stamp must skip full snippet recompile"
+        );
+        assert_eq!(disk_expander.serialize_count, 1);
+
+        // Explicit dirty trigger forces DB re-check, but still skips serialization if snippets unchanged.
+        disk_expander.mark_dirty();
+        disk_expander.sync(&disk_store, dir.path()).unwrap();
+        assert_eq!(disk_expander.db_query_count, 2);
+        assert_eq!(disk_expander.serialize_count, 1);
+
+        // Unrelated non-snippet DB write updates DB stamp -> rechecks DB, skips serialization.
+        disk_store
+            .upsert(&xcast_core::Entry {
+                id: "note:unrelated".into(),
+                kind: xcast_core::EntryKind::Note,
+                title: "unrelated".into(),
+                subtitle: String::new(),
+                target: "body".into(),
+            })
+            .unwrap();
+        disk_expander.sync(&disk_store, dir.path()).unwrap();
+        assert_eq!(disk_expander.db_query_count, 3);
+        assert_eq!(disk_expander.serialize_count, 1);
+
+        // Snippet keyword edit updates DB stamp -> rechecks DB and re-serializes changed config.
+        disk_store
+            .set_snippet_keyword("snippet:disk", ";disk2")
+            .unwrap();
+        disk_expander.sync(&disk_store, dir.path()).unwrap();
+        assert_eq!(disk_expander.db_query_count, 4);
+        assert_eq!(disk_expander.serialize_count, 2);
+        disk_expander.stop();
     }
 }

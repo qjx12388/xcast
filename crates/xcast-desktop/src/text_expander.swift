@@ -59,6 +59,147 @@ struct Insertion {
 }
 var insertion: Insertion?
 var focusFailureSince: Date?
+var daemonMode = false
+var insertionTimer: Timer?
+var fallbackTimer: Timer?
+var focusObserver: AXObserver?
+var focusObserverSource: CFRunLoopSource?
+var focusObserverPid: pid_t = 0
+var focusRefreshScheduled = false
+let maxFocusInitRetries = 3
+var focusRetryCount = 0
+var focusRetryPid: pid_t = 0
+var focusRetryScheduled = false
+
+func shouldSkipFocusQuery(frontmostPid: pid_t, parentPid: pid_t, selfPid: pid_t) -> Bool {
+    frontmostPid <= 0 || frontmostPid == parentPid || frontmostPid == selfPid
+}
+
+func nextFocusRetryDelay(retryCount: Int, maxRetries: Int = maxFocusInitRetries) -> TimeInterval? {
+    guard retryCount >= 0 && retryCount < maxRetries else { return nil }
+    return 0.15 * Double(1 << retryCount)
+}
+
+func resetFocusRetries(for pid: pid_t = 0) {
+    focusRetryCount = 0
+    focusRetryPid = pid
+}
+
+func scheduleFocusRetryIfNeeded(for pid: pid_t) {
+    guard daemonMode, config.enabled, insertion == nil, !focusRetryScheduled else { return }
+    guard !shouldSkipFocusQuery(frontmostPid: pid, parentPid: getppid(), selfPid: ProcessInfo.processInfo.processIdentifier) else {
+        return
+    }
+    if focusRetryPid != pid {
+        focusRetryPid = pid
+        focusRetryCount = 0
+    }
+    guard let delay = nextFocusRetryDelay(retryCount: focusRetryCount) else { return }
+    focusRetryCount += 1
+    focusRetryScheduled = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        focusRetryScheduled = false
+        guard daemonMode, config.enabled, insertion == nil,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+        refreshFocus()
+    }
+}
+
+func needsInsertionTimer(hasInsertion: Bool) -> Bool {
+    hasInsertion
+}
+
+func needsFallbackTimer(hasInteractive: Bool, hasInsertion: Bool) -> Bool {
+    hasInteractive || hasInsertion
+}
+
+func syncTimers() {
+    guard daemonMode else { return }
+    if needsInsertionTimer(hasInsertion: insertion != nil) {
+        if insertionTimer == nil {
+            insertionTimer = Timer.scheduledTimer(withTimeInterval: 0.005, repeats: true) { _ in
+                advanceInsertion()
+            }
+        }
+    } else {
+        insertionTimer?.invalidate()
+        insertionTimer = nil
+    }
+    if needsFallbackTimer(hasInteractive: interactive != nil, hasInsertion: insertion != nil) {
+        if fallbackTimer == nil {
+            fallbackTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
+                if let pending = interactive {
+                    let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                    if !interactiveSafe(pending, requireFocus: pid == pending.pid) || (pid != pending.pid && pid != getppid()) {
+                        cancelInteractive()
+                    }
+                }
+                if insertion != nil {
+                    refreshFocus()
+                }
+            }
+        }
+    } else {
+        fallbackTimer?.invalidate()
+        fallbackTimer = nil
+    }
+}
+
+let axFocusCallback: AXObserverCallback = { _, _, _, _ in
+    refreshFocus()
+}
+
+func detachFocusObserver() {
+    if let source = focusObserverSource {
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        focusObserverSource = nil
+    }
+    focusObserver = nil
+    focusObserverPid = 0
+}
+
+@discardableResult
+func ensureFocusObserver(for pid: pid_t) -> Bool {
+    guard daemonMode else { return false }
+    if shouldSkipFocusQuery(frontmostPid: pid, parentPid: getppid(), selfPid: ProcessInfo.processInfo.processIdentifier) {
+        detachFocusObserver()
+        return false
+    }
+    if focusObserverPid == pid && focusObserver != nil {
+        return true
+    }
+    detachFocusObserver()
+    var observer: AXObserver?
+    guard AXObserverCreate(pid, axFocusCallback, &observer) == .success, let observer = observer else {
+        return false
+    }
+    let axApp = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(axApp, 0.05)
+    let focusErr = AXObserverAddNotification(observer, axApp, kAXFocusedUIElementChangedNotification as CFString, nil)
+    _ = AXObserverAddNotification(observer, axApp, kAXFocusedWindowChangedNotification as CFString, nil)
+    guard focusErr == .success || focusErr == .notificationAlreadyRegistered else {
+        return false
+    }
+    let source = AXObserverGetRunLoopSource(observer)
+    CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+    focusObserver = observer
+    focusObserverSource = source
+    focusObserverPid = pid
+    return true
+}
+
+func scheduleCoalescedFocusRefresh() {
+    guard daemonMode, config.enabled, !focusRefreshScheduled else { return }
+    if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+       shouldSkipFocusQuery(frontmostPid: pid, parentPid: getppid(), selfPid: ProcessInfo.processInfo.processIdentifier) {
+        return
+    }
+    focusRefreshScheduled = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        focusRefreshScheduled = false
+        refreshFocus()
+    }
+}
 struct Interactive {
     let id: String
     let pid: pid_t
@@ -101,6 +242,7 @@ func parseReply(_ object: [String: Any], id: String) -> InteractiveReply {
 func cancelInteractive() {
     guard let pending = interactive else { return }
     interactive = nil
+    syncTimers()
     emit(["request_id": pending.id, "cancelled": true])
 }
 
@@ -169,6 +311,7 @@ func beginInteractive(_ keyword: String, _ template: String, event: CGEvent) {
     let id = UUID().uuidString
     interactive = Interactive(id: id, pid: app.processIdentifier, field: field, keyword: keyword,
                               delimiter: delimiter, deadline: Date().addingTimeInterval(60))
+    syncTimers()
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
         guard var pending = interactive, pending.id == id,
               interactiveSafe(pending, requireFocus: true), let (value, range) = axValue(field) else {
@@ -219,6 +362,7 @@ func receiveInteractive(_ object: [String: Any]) {
             _ = setRange(current.field, original); cancelInteractive(); return
         }
         interactive = nil
+        syncTimers()
         if let cursor = cursor {
             guard interactiveSafe(current, requireFocus: true), let (after, _) = axValue(current.field), after.utf16.elementsEqual(expected.utf16),
                   setRange(current.field, CFRange(location: start + cursor, length: 0)),
@@ -232,7 +376,7 @@ func receiveInteractive(_ object: [String: Any]) {
     }
 }
 
-func cancelInsertion() { insertion = nil; matcher.reset(); focusFailureSince = nil }
+func cancelInsertion() { insertion = nil; matcher.reset(); focusFailureSince = nil; syncTimers() }
 
 // A busy editor can time out an AX query while consuming our Unicode events.
 // Stop posting immediately, then resume only after validating the same field.
@@ -258,16 +402,26 @@ func permissions() -> [String: Bool] {
 
 func refreshFocus() {
     guard config.enabled, let app = NSWorkspace.shared.frontmostApplication,
+          !shouldSkipFocusQuery(frontmostPid: app.processIdentifier, parentPid: getppid(), selfPid: ProcessInfo.processInfo.processIdentifier),
           !config.excluded_apps.contains(app.bundleIdentifier ?? "") else {
+        detachFocusObserver()
+        resetFocusRetries()
         blocked = true; focused = nil; cancelInsertion(); return
     }
-    let axApp = AXUIElementCreateApplication(app.processIdentifier)
+    let pid = app.processIdentifier
+    if focusRetryPid != pid {
+        resetFocusRetries(for: pid)
+    }
+    let observerAttached = ensureFocusObserver(for: pid)
+    let axApp = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(axApp, 0.05)
     var value: CFTypeRef?
     let focusResult = AXUIElementCopyAttributeValue(axApp, kAXFocusedUIElementAttribute as CFString, &value)
     guard focusResult == .success,
           let value = value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
-        focusUnavailable(); return
+        focusUnavailable()
+        scheduleFocusRetryIfNeeded(for: pid)
+        return
     }
     let field = unsafeBitCast(value, to: AXUIElement.self)
     if focused == nil || !CFEqual(focused!, field) { cancelInsertion(); focused = field }
@@ -276,9 +430,16 @@ func refreshFocus() {
     let result = AXUIElementCopyAttributeValue(field, kAXRoleAttribute as CFString, &role)
     let subresult = AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &subrole)
     if result == .cannotComplete || subresult == .cannotComplete {
-        focusUnavailable(); return
+        focusUnavailable()
+        scheduleFocusRetryIfNeeded(for: pid)
+        return
     }
     focusFailureSince = nil
+    if observerAttached {
+        resetFocusRetries(for: pid)
+    } else {
+        scheduleFocusRetryIfNeeded(for: pid)
+    }
     // AttributeUnsupported is normal for multiline text views; other AX failures block.
     blocked = result != .success || (subresult != .success && subresult != .attributeUnsupported)
         || (subrole as? String) == kAXSecureTextFieldSubrole
@@ -295,6 +456,7 @@ func replace(_ count: Int, _ text: String, delimiter: CGEvent, proxy: CGEventTap
     guard let delimiter = delimiter.copy() else { return }
     for _ in 0..<count { postKey(51, true, proxy: proxy); postKey(51, false, proxy: proxy) }
     insertion = Insertion(units: Array(text.utf16), deferred: [delimiter] + deferred)
+    syncTimers()
 }
 
 func post(_ event: CGEvent) {
@@ -313,7 +475,10 @@ func expandMatch(_ match: (Int, String, String), event: CGEvent, proxy: CGEventT
 }
 
 func advanceInsertion() {
-    guard !blocked, var pending = insertion else { return }
+    guard !blocked, var pending = insertion else {
+        if insertion == nil { syncTimers() }
+        return
+    }
     // Bound the number of event pairs: tiny chunks repeatedly
     // relayout long paragraphs in AppKit, while synchronous bursts overflow the
     // session queue. Post one surrogate-safe block per tick outside the tap.
@@ -349,6 +514,7 @@ func advanceInsertion() {
         return
     }
     insertion = nil
+    syncTimers()
 }
 
 func matchKey(_ event: CGEvent) -> (Int, String, String)? {
@@ -376,7 +542,11 @@ let callback: CGEventTapCallBack = { proxy, type, event, _ in
        type == .keyDown || (type != .keyDown && type != .keyUp) {
         cancelInteractive()
     }
-    guard type == .keyDown || type == .keyUp else { cancelInsertion(); return Unmanaged.passUnretained(event) }
+    guard type == .keyDown || type == .keyUp else {
+        cancelInsertion()
+        scheduleCoalescedFocusRefresh()
+        return Unmanaged.passUnretained(event)
+    }
     if insertion != nil {
         // The delimiter down event is first in the replay queue; its original
         // key-up and any following input are retained rather than interleaved.
@@ -389,6 +559,10 @@ let callback: CGEventTapCallBack = { proxy, type, event, _ in
         return Unmanaged.passUnretained(event)
     }
     guard type == .keyDown else { return Unmanaged.passUnretained(event) }
+    let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+    if config.enabled && (event.flags.contains(.maskCommand) || keyCode == 48 || keyCode == 53 || keyCode == 36) {
+        scheduleCoalescedFocusRefresh()
+    }
     guard interactive == nil, !blocked, config.enabled else {
         matcher.reset(); return Unmanaged.passUnretained(event)
     }
@@ -483,6 +657,19 @@ if args.contains("--self-test") {
     focusFailureSince = Date(timeIntervalSinceNow: -6)
     focusUnavailable()
     assert(insertion == nil && focused == nil && matcher.token.isEmpty)
+    assert(shouldSkipFocusQuery(frontmostPid: 0, parentPid: 100, selfPid: 200))
+    assert(shouldSkipFocusQuery(frontmostPid: 100, parentPid: 100, selfPid: 200))
+    assert(shouldSkipFocusQuery(frontmostPid: 200, parentPid: 100, selfPid: 200))
+    assert(!shouldSkipFocusQuery(frontmostPid: 300, parentPid: 100, selfPid: 200))
+    assert(!needsInsertionTimer(hasInsertion: false) && needsInsertionTimer(hasInsertion: true))
+    assert(!needsFallbackTimer(hasInteractive: false, hasInsertion: false))
+    assert(needsFallbackTimer(hasInteractive: true, hasInsertion: false))
+    assert(needsFallbackTimer(hasInteractive: false, hasInsertion: true))
+    assert(nextFocusRetryDelay(retryCount: 0) == 0.15)
+    assert(nextFocusRetryDelay(retryCount: 1) == 0.30)
+    assert(nextFocusRetryDelay(retryCount: 2) == 0.60)
+    assert(nextFocusRetryDelay(retryCount: 3) == nil)
+    assert(nextFocusRetryDelay(retryCount: -1) == nil)
     print("PASS: keyword, delimiters, boundary, backspace, overflow, reset, Unicode expansion, AX pause and deadline")
 } else if args.contains("--permissions") {
     emit(permissions())
@@ -491,6 +678,7 @@ if args.contains("--self-test") {
     _ = CGRequestListenEventAccess()
     emit(permissions())
 } else {
+    daemonMode = true
     let grants = permissions()
     guard grants.values.allSatisfy({ $0 }) else {
         emit(["status": "Text Expansion needs Accessibility and Input Monitoring. Grant access in System Settings, then retry Enable."])
@@ -507,21 +695,12 @@ if args.contains("--self-test") {
     NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
         if let pending = interactive, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
            pid != pending.pid && pid != getppid() { cancelInteractive() }
+        resetFocusRetries()
         blocked = true; focused = nil; cancelInsertion(); refreshFocus()
     }
     DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main) { _ in
         cancelInteractive(); cancelInsertion()
     }
-    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-        if let pending = interactive {
-            let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
-            if !interactiveSafe(pending, requireFocus: pid == pending.pid) || (pid != pending.pid && pid != getppid()) {
-                cancelInteractive()
-            }
-        }
-        refreshFocus()
-    }
-    Timer.scheduledTimer(withTimeInterval: 0.005, repeats: true) { _ in advanceInsertion() }
     // A dedicated stdin reader keeps config parsing out of the event tap callback.
     DispatchQueue.global().async {
         while let line = readLine() {
@@ -535,7 +714,7 @@ if args.contains("--self-test") {
                 cancelInteractive()
                 config = value
                 matcher.snippets = Dictionary(value.snippets.map { ($0.keyword, $0.text) }, uniquingKeysWith: { _, new in new })
-                cancelInsertion(); refreshFocus()
+                cancelInsertion(); resetFocusRetries(); refreshFocus()
                 emit(["status": value.enabled ? "Text Expansion active · local only" : "Text Expansion paused"])
             }
         }
