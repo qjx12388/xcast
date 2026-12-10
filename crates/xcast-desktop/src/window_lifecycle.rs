@@ -17,6 +17,10 @@ use cocoa::{
 use gpui::{actions, App, Focusable, KeyBinding, Menu, MenuItem, SystemMenuType, WindowHandle};
 #[cfg(target_os = "macos")]
 use objc::{class, msg_send, sel, sel_impl};
+use std::sync::atomic::{AtomicI32, Ordering};
+
+static FRONTMOST_APP_PID: AtomicI32 = AtomicI32::new(0);
+static LAST_EXTERNAL_APP_PID: AtomicI32 = AtomicI32::new(0);
 
 actions!(
     window_lifecycle,
@@ -125,20 +129,185 @@ pub fn apply_dock_visibility(show_in_dock: bool) {
     }
 }
 
-pub fn frontmost_app_pid() -> Option<u32> {
+fn filter_external_pid(raw_pid: i32, self_pid: u32) -> Option<u32> {
+    let pid = u32::try_from(raw_pid).ok()?;
+    (pid != 0 && pid != self_pid).then_some(pid)
+}
+
+fn record_frontmost_pid_into(
+    frontmost: &AtomicI32,
+    last_external: &AtomicI32,
+    raw_pid: i32,
+    self_pid: u32,
+) {
+    let clamped = raw_pid.max(0);
+    frontmost.store(clamped, Ordering::Release);
+    if let Some(external) = filter_external_pid(clamped, self_pid) {
+        last_external.store(external as i32, Ordering::Release);
+    }
+}
+
+fn clear_terminated_pid_in(frontmost: &AtomicI32, last_external: &AtomicI32, pid: i32) {
+    if pid > 0 {
+        let _ = frontmost.compare_exchange(pid, 0, Ordering::AcqRel, Ordering::Acquire);
+        let _ = last_external.compare_exchange(pid, 0, Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn record_frontmost_pid(raw_pid: i32) {
+    record_frontmost_pid_into(
+        &FRONTMOST_APP_PID,
+        &LAST_EXTERNAL_APP_PID,
+        raw_pid,
+        std::process::id(),
+    );
+}
+
+#[cfg(target_os = "macos")]
+fn clear_terminated_pid(pid: i32) {
+    clear_terminated_pid_in(&FRONTMOST_APP_PID, &LAST_EXTERNAL_APP_PID, pid);
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn query_frontmost_pid_uncached() -> i32 {
+    let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
+    if workspace == nil {
+        return 0;
+    }
+    let app: id = msg_send![workspace, frontmostApplication];
+    if app == nil {
+        return 0;
+    }
+    let pid: i32 = msg_send![app, processIdentifier];
+    pid.max(0)
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn notification_app_pid(notification: id) -> Option<i32> {
+    if notification == nil {
+        return None;
+    }
+    let user_info: id = msg_send![notification, userInfo];
+    if user_info == nil {
+        return None;
+    }
+    let key = NSString::alloc(nil).init_str("NSWorkspaceApplicationKey");
+    let app: id = msg_send![user_info, objectForKey: key];
+    let _: () = msg_send![key, release];
+    if app == nil {
+        return None;
+    }
+    let pid: i32 = msg_send![app, processIdentifier];
+    Some(pid)
+}
+
+/// Ensures the one-time `NSWorkspaceDidActivateApplicationNotification` observer
+/// is installed and seeded so `frontmost_app_pid()` can read an `AtomicI32` with zero IPC.
+pub fn ensure_frontmost_observer() {
     #[cfg(target_os = "macos")]
     unsafe {
-        let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
-        if workspace == nil {
-            return None;
-        }
-        let app: id = msg_send![workspace, frontmostApplication];
-        if app == nil {
-            return None;
-        }
-        let pid: i32 = msg_send![app, processIdentifier];
-        let pid = u32::try_from(pid).ok()?;
-        (pid != 0 && pid != std::process::id()).then_some(pid)
+        use objc::{
+            declare::ClassDecl,
+            runtime::{Class, Object, Sel},
+        };
+        use std::sync::Once;
+
+        static INSTALL: Once = Once::new();
+        INSTALL.call_once(|| {
+            extern "C" fn workspace_did_activate(_: &Object, _: Sel, notification: id) {
+                unsafe {
+                    let pid = notification_app_pid(notification)
+                        .unwrap_or_else(|| query_frontmost_pid_uncached());
+                    record_frontmost_pid(pid);
+                }
+            }
+
+            extern "C" fn workspace_did_terminate(_: &Object, _: Sel, notification: id) {
+                unsafe {
+                    if let Some(pid) = notification_app_pid(notification) {
+                        clear_terminated_pid(pid);
+                    }
+                }
+            }
+
+            let cls: *const Class = if let Some(existing) = Class::get("XCastFrontmostAppObserver")
+            {
+                existing
+            } else if let Some(mut decl) =
+                ClassDecl::new("XCastFrontmostAppObserver", class!(NSObject))
+            {
+                decl.add_method(
+                    sel!(workspaceDidActivateApplication:),
+                    workspace_did_activate as extern "C" fn(&Object, Sel, id),
+                );
+                decl.add_method(
+                    sel!(workspaceDidTerminateApplication:),
+                    workspace_did_terminate as extern "C" fn(&Object, Sel, id),
+                );
+                decl.register()
+            } else {
+                record_frontmost_pid(query_frontmost_pid_uncached());
+                return;
+            };
+
+            let observer: id = msg_send![cls, new];
+            let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
+            if observer != nil && workspace != nil {
+                let center: id = msg_send![workspace, notificationCenter];
+                if center != nil {
+                    let activate_name = NSString::alloc(nil)
+                        .init_str("NSWorkspaceDidActivateApplicationNotification");
+                    let _: () = msg_send![
+                        center,
+                        addObserver: observer
+                        selector: sel!(workspaceDidActivateApplication:)
+                        name: activate_name
+                        object: nil
+                    ];
+                    let _: () = msg_send![activate_name, release];
+
+                    let terminate_name = NSString::alloc(nil)
+                        .init_str("NSWorkspaceDidTerminateApplicationNotification");
+                    let _: () = msg_send![
+                        center,
+                        addObserver: observer
+                        selector: sel!(workspaceDidTerminateApplication:)
+                        name: terminate_name
+                        object: nil
+                    ];
+                    let _: () = msg_send![terminate_name, release];
+                }
+            }
+            // Seed once after subscribing so no activation between seed and subscribe is lost.
+            record_frontmost_pid(query_frontmost_pid_uncached());
+        });
+    }
+}
+
+pub fn frontmost_app_pid() -> Option<u32> {
+    #[cfg(target_os = "macos")]
+    {
+        ensure_frontmost_observer();
+        filter_external_pid(FRONTMOST_APP_PID.load(Ordering::Acquire), std::process::id())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// Returns the most recently observed non-XCast frontmost application PID without IPC.
+/// Remains available even while XCast itself is active, until that app terminates.
+#[allow(dead_code)]
+pub fn last_external_app_pid() -> Option<u32> {
+    #[cfg(target_os = "macos")]
+    {
+        ensure_frontmost_observer();
+        filter_external_pid(
+            LAST_EXTERNAL_APP_PID.load(Ordering::Acquire),
+            std::process::id(),
+        )
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -215,6 +384,7 @@ pub fn install(view: WindowHandle<Launcher>, cx: &mut App) {
                 }
             }
         }
+        ensure_frontmost_observer();
         install_activation_observer();
     }
     cx.bind_keys([
@@ -357,7 +527,17 @@ unsafe fn install_activation_observer() {
     INSTALL.call_once(|| {
         extern "C" fn did_become_active(_: &Object, _: Sel, _: id) {
             unsafe {
+                record_frontmost_pid(std::process::id() as i32);
                 restore_main_window_if_no_normal_window_visible();
+            }
+        }
+
+        extern "C" fn did_resign_active(_: &Object, _: Sel, _: id) {
+            unsafe {
+                let pid = query_frontmost_pid_uncached();
+                if pid != 0 {
+                    record_frontmost_pid(pid);
+                }
             }
         }
 
@@ -367,6 +547,10 @@ unsafe fn install_activation_observer() {
             decl.add_method(
                 sel!(applicationDidBecomeActive:),
                 did_become_active as extern "C" fn(&Object, Sel, id),
+            );
+            decl.add_method(
+                sel!(applicationDidResignActive:),
+                did_resign_active as extern "C" fn(&Object, Sel, id),
             );
             decl.register()
         } else {
@@ -388,6 +572,15 @@ unsafe fn install_activation_observer() {
             object: app
         ];
         let _: () = msg_send![name, release];
+        let resign_name = NSString::alloc(nil).init_str("NSApplicationDidResignActiveNotification");
+        let _: () = msg_send![
+            center,
+            addObserver: observer
+            selector: sel!(applicationDidResignActive:)
+            name: resign_name
+            object: app
+        ];
+        let _: () = msg_send![resign_name, release];
     });
 }
 
@@ -409,6 +602,48 @@ mod tests {
         for key in ["w", "cmd-shift-w", "cmd-alt-m", "cmd-comma", "ctrl-q"] {
             assert!(!super::reserved(&gpui::Keystroke::parse(key).unwrap()));
         }
+    }
+
+    #[test]
+    fn frontmost_pid_filtering_and_tracking_handle_self_activation_and_termination() {
+        let self_pid = std::process::id();
+        assert_eq!(super::filter_external_pid(0, self_pid), None);
+        assert_eq!(super::filter_external_pid(-1, self_pid), None);
+        assert_eq!(super::filter_external_pid(self_pid as i32, self_pid), None);
+        let other_pid = if self_pid == 4242 { 4243 } else { 4242 };
+        assert_eq!(
+            super::filter_external_pid(other_pid as i32, self_pid),
+            Some(other_pid)
+        );
+
+        // Record an external app, then XCast activating, then external app terminating.
+        let frontmost = super::AtomicI32::new(0);
+        let last_external = super::AtomicI32::new(0);
+        super::record_frontmost_pid_into(&frontmost, &last_external, other_pid as i32, self_pid);
+        assert_eq!(
+            super::filter_external_pid(frontmost.load(super::Ordering::Acquire), self_pid),
+            Some(other_pid)
+        );
+        assert_eq!(
+            super::filter_external_pid(last_external.load(super::Ordering::Acquire), self_pid),
+            Some(other_pid)
+        );
+
+        super::record_frontmost_pid_into(&frontmost, &last_external, self_pid as i32, self_pid);
+        assert_eq!(
+            super::filter_external_pid(frontmost.load(super::Ordering::Acquire), self_pid),
+            None
+        );
+        assert_eq!(
+            super::filter_external_pid(last_external.load(super::Ordering::Acquire), self_pid),
+            Some(other_pid)
+        );
+
+        super::clear_terminated_pid_in(&frontmost, &last_external, other_pid as i32);
+        assert_eq!(
+            super::filter_external_pid(last_external.load(super::Ordering::Acquire), self_pid),
+            None
+        );
     }
 
     #[test]

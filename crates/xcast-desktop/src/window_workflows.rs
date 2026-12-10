@@ -42,10 +42,32 @@ pub fn format_window_error(error: anyhow::Error) -> String {
     text
 }
 
-pub fn list_windows_and_desktops() -> Result<(Vec<WindowInfo>, Vec<DesktopInfo>)> {
-    let windows = parse_windows(&crate::extension::window_management_request("windows", &json!({}))?)?;
-    let desktops = parse_desktops(&crate::extension::window_management_request("desktops", &json!({}))?)?;
+fn parse_windows_and_desktops(
+    combined: &serde_json::Value,
+) -> Result<(Vec<WindowInfo>, Vec<DesktopInfo>)> {
+    let windows = parse_windows(&combined["windows"])?;
+    let desktops = parse_desktops(&combined["desktops"])?;
     Ok((windows, desktops))
+}
+
+fn parse_active_and_desktops(
+    combined: &serde_json::Value,
+) -> Result<(WindowInfo, Vec<DesktopInfo>)> {
+    let active = parse_window(&combined["active"])?;
+    let desktops = parse_desktops(&combined["desktops"])?;
+    Ok((active, desktops))
+}
+
+pub fn list_windows_and_desktops() -> Result<(Vec<WindowInfo>, Vec<DesktopInfo>)> {
+    let combined =
+        crate::extension::window_management_request("windows-and-desktops", &json!({}))?;
+    parse_windows_and_desktops(&combined)
+}
+
+fn active_window_and_desktops() -> Result<(WindowInfo, Vec<DesktopInfo>)> {
+    let combined =
+        crate::extension::window_management_request("active-and-desktops", &json!({}))?;
+    parse_active_and_desktops(&combined)
 }
 
 #[allow(dead_code)]
@@ -55,8 +77,7 @@ pub fn apply_preset(
     undo: &std::sync::Mutex<WindowUndoHistory>,
     pinned: Option<&std::sync::Mutex<PinnedTileState>>,
 ) -> Result<String> {
-    let active = parse_window(&crate::extension::window_management_request("active", &json!({}))?)?;
-    let desktops = parse_desktops(&crate::extension::window_management_request("desktops", &json!({}))?)?;
+    let (active, desktops) = active_window_and_desktops()?;
     apply_preset_on_window(&active, &desktops, preset, gaps, undo, None, pinned)
 }
 
@@ -68,8 +89,7 @@ pub fn apply_preset_with_cycle(
     cycle: &std::sync::Mutex<WindowCycleState>,
     pinned: &std::sync::Mutex<PinnedTileState>,
 ) -> Result<String> {
-    let active = parse_window(&crate::extension::window_management_request("active", &json!({}))?)?;
-    let desktops = parse_desktops(&crate::extension::window_management_request("desktops", &json!({}))?)?;
+    let (active, desktops) = active_window_and_desktops()?;
     apply_preset_on_window(&active, &desktops, preset, gaps, undo, Some(cycle), Some(pinned))
 }
 
@@ -185,9 +205,13 @@ pub fn restore_window(
     pinned: &std::sync::Mutex<PinnedTileState>,
 ) -> Result<String> {
     let live = list_windows_and_desktops().ok();
-    let active_id = crate::extension::window_management_request("active", &json!({}))
-        .ok()
-        .and_then(|value| value["id"].as_str().map(str::to_owned));
+    let active_id = if let Some((windows, _)) = live.as_ref() {
+        windows.first().map(|w| w.id.clone())
+    } else {
+        crate::extension::window_management_request("active", &json!({}))
+            .ok()
+            .and_then(|value| value["id"].as_str().map(str::to_owned))
+    };
     let (window_id, snapshot) = {
         let mut guard = undo
             .lock()
@@ -2388,5 +2412,50 @@ mod tests {
         .unwrap();
         assert!(unlocked_summary.contains("Moved 4 windows to Display 2 (Display Layout)"));
         assert!(pinned.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn combined_window_management_payloads_parse_windows_active_and_desktops() {
+        let desktops_json = json!([
+            {
+                "id": "space:1",
+                "screenId": "screen:1",
+                "active": true,
+                "size": { "width": 1440.0, "height": 900.0 },
+                "frame": { "x": 0.0, "y": 0.0, "width": 1440.0, "height": 900.0 },
+                "visibleFrame": { "x": 0.0, "y": 25.0, "width": 1440.0, "height": 875.0 },
+                "type": "user"
+            }
+        ]);
+        let win_json = json!({
+            "id": "100:1",
+            "active": true,
+            "desktopId": "space:1",
+            "positionable": true,
+            "resizable": true,
+            "bounds": {
+                "position": { "x": 0.0, "y": 25.0 },
+                "size": { "width": 720.0, "height": 875.0 }
+            },
+            "application": { "name": "Safari", "bundleId": "com.apple.Safari" }
+        });
+        let (windows, desktops) = parse_windows_and_desktops(&json!({
+            "windows": [win_json],
+            "desktops": desktops_json,
+        }))
+        .unwrap();
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].id, "100:1");
+        assert_eq!(desktops.len(), 1);
+        assert_eq!(desktops[0].id, "space:1");
+
+        let (active, active_desktops) = parse_active_and_desktops(&json!({
+            "active": win_json,
+            "desktops": desktops_json,
+        }))
+        .unwrap();
+        assert_eq!(active.id, "100:1");
+        assert_eq!(active_desktops.len(), 1);
+        assert_eq!(active_desktops[0].id, "space:1");
     }
 }

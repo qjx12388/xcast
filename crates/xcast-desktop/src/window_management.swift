@@ -339,11 +339,11 @@ func settable(_ element: AXUIElement, _ name: String) -> Bool {
     return AXUIElementIsAttributeSettable(element, name as CFString, &allowed) == .success && allowed.boolValue
 }
 
-func windows() -> [[String: Any]] {
+private func windows(limit: Int? = nil, spaceAPI providedSpaceAPI: SpacesAPI? = nil) -> [[String: Any]] {
     var result: [[String: Any]] = []
     let hostPID = Int32(CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "") ?? 0
     let visible = visibleWindows()
-    let spaceAPI = spacesAPI()
+    let spaceAPI = providedSpaceAPI ?? spacesAPI()
     let activeSpacesByDisplay = Dictionary(grouping: spaceAPI?.spaces ?? [], by: { $0["display"] as? String ?? "" })
         .mapValues { $0.compactMap { ($0["active"] as? Bool) == true ? $0["id"] as? UInt64 : nil } }
     let applications = Dictionary(uniqueKeysWithValues: NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0) })
@@ -392,8 +392,41 @@ func windows() -> [[String: Any]] {
             "application": ["name": app.localizedName ?? "", "path": path, "bundleId": app.bundleIdentifier ?? ""],
             "title": title,
         ])
+        if let limit = limit, result.count >= limit {
+            break
+        }
     }
     return result
+}
+
+private func desktops(precomputedWindows: [[String: Any]]? = nil, spaceAPI providedSpaceAPI: SpacesAPI? = nil) -> [[String: Any]] {
+    let menuBars = onscreenMenuBarFrames()
+    if let api = providedSpaceAPI ?? spacesAPI(), !api.spaces.isEmpty {
+        return api.spaces.map { space -> [String: Any] in
+            let id = (space["id"] as? UInt64) ?? 0
+            let displayID = space["display"] as? String ?? ""
+            let screen = NSScreen.screens.first(where: { displayIdentifier(for: $0) == displayID }) ?? NSScreen.screens.first
+            let spaceType = (space["type"] as? Int) == 4 ? "fullscreen" : "user"
+            let frame = screen.map { visibleDisplayFrame(for: $0, menuBarFrames: menuBars) } ?? .zero
+            return ["id": "space:\(id)", "screenId": space["display"] as? String ?? "",
+                    "active": space["active"] as? Bool ?? false,
+                    "size": ["width": screen?.frame.width ?? 0, "height": screen?.frame.height ?? 0],
+                    "frame": ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height],
+                    "type": spaceType]
+        }
+    }
+    let wins = precomputedWindows ?? (AXIsProcessTrusted() ? windows() : [])
+    let fullscreenScreens = Set(wins.compactMap { window -> String? in
+        window["bounds"] as? String == "fullscreen" ? window["desktopId"] as? String : nil
+    })
+    return NSScreen.screens.map { screen -> [String: Any] in
+        let screenID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? "0"
+        let frame = visibleDisplayFrame(for: screen, menuBarFrames: menuBars)
+        return ["id": "screen:\(screenID)", "screenId": screenID, "active": true,
+                "size": ["width": screen.frame.width, "height": screen.frame.height],
+                "frame": ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height],
+                "type": fullscreenScreens.contains("screen:\(screenID)") ? "fullscreen" : "user"]
+    }
 }
 
 private func hasBoundsChanges(_ bounds: Any?) -> Bool {
@@ -676,10 +709,15 @@ func setBounds(_ request: [String: Any], allowHostClamping: Bool = false) throws
         var previousFrame: CGRect?
         var stableCount = 0
         var retryCount = 0
+        var firstCheck = true
         let positionFields = Set(position.keys)
         let sizeFieldKeys = Set(sizeFields.keys)
         while Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.05)
+            if firstCheck {
+                firstCheck = false
+            } else {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
             guard let origin = point(element), let dimensions = size(element) else {
                 matching = 0
                 previousFrame = nil
@@ -689,7 +727,7 @@ func setBounds(_ request: [String: Any], allowHostClamping: Bool = false) throws
             let actual = CGRect(origin: origin, size: dimensions)
             if geometryMatches(actual, frame, fields: fields) {
                 matching += 1
-                if matching >= 4 { return actual }
+                if matching >= 2 { return actual }
             } else {
                 matching = 0
                 let elapsed = Date().timeIntervalSince(start)
@@ -725,7 +763,7 @@ func setBounds(_ request: [String: Any], allowHostClamping: Bool = false) throws
                     stableCount = 0
                 }
                 previousFrame = actual
-                if retryCount >= 1 && Date().timeIntervalSince(start) >= 0.25 && stableCount >= 3 && matchesTargetDisplay(actual) {
+                if retryCount >= 1 && Date().timeIntervalSince(start) >= 0.25 && stableCount >= 4 && matchesTargetDisplay(actual) {
                     return actual
                 }
             }
@@ -922,38 +960,26 @@ do {
         result = windows()
     case "active":
         try requireAccessibilityPermission()
-        guard let active = windows().first(where: { $0["active"] as? Bool == true }) else {
+        guard let active = windows(limit: 1).first else {
             throw NSError(domain: "XCast", code: 9, userInfo: [NSLocalizedDescriptionKey: "no active window"])
         }
         result = active
     case "desktops":
-        let menuBars = onscreenMenuBarFrames()
-        if let api = spacesAPI(), !api.spaces.isEmpty {
-            result = api.spaces.map { space -> [String: Any] in
-                let id = (space["id"] as? UInt64) ?? 0
-                let displayID = space["display"] as? String ?? ""
-                let screen = NSScreen.screens.first(where: { displayIdentifier(for: $0) == displayID }) ?? NSScreen.screens.first
-                let spaceType = (space["type"] as? Int) == 4 ? "fullscreen" : "user"
-                let frame = screen.map { visibleDisplayFrame(for: $0, menuBarFrames: menuBars) } ?? .zero
-                return ["id": "space:\(id)", "screenId": space["display"] as? String ?? "",
-                        "active": space["active"] as? Bool ?? false,
-                        "size": ["width": screen?.frame.width ?? 0, "height": screen?.frame.height ?? 0],
-                        "frame": ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height],
-                        "type": spaceType]
-            }
-            break
+        result = desktops()
+    case "windows-and-desktops":
+        try requireAccessibilityPermission()
+        let sharedSpaceAPI = spacesAPI()
+        let wins = windows(spaceAPI: sharedSpaceAPI)
+        let desks = desktops(precomputedWindows: wins, spaceAPI: sharedSpaceAPI)
+        result = ["windows": wins, "desktops": desks]
+    case "active-and-desktops":
+        try requireAccessibilityPermission()
+        let sharedSpaceAPI = spacesAPI()
+        guard let active = windows(limit: 1, spaceAPI: sharedSpaceAPI).first else {
+            throw NSError(domain: "XCast", code: 9, userInfo: [NSLocalizedDescriptionKey: "no active window"])
         }
-        let fullscreenScreens = Set((AXIsProcessTrusted() ? windows() : []).compactMap { window -> String? in
-            window["bounds"] as? String == "fullscreen" ? window["desktopId"] as? String : nil
-        })
-        result = NSScreen.screens.map { screen -> [String: Any] in
-            let screenID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? "0"
-            let frame = visibleDisplayFrame(for: screen, menuBarFrames: menuBars)
-            return ["id": "screen:\(screenID)", "screenId": screenID, "active": true,
-                    "size": ["width": screen.frame.width, "height": screen.frame.height],
-                    "frame": ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height],
-                    "type": fullscreenScreens.contains("screen:\(screenID)") ? "fullscreen" : "user"]
-        }
+        let desks = desktops(precomputedWindows: nil, spaceAPI: sharedSpaceAPI)
+        result = ["active": active, "desktops": desks]
     case "set":
         guard CommandLine.arguments.count == 4,
               let data = CommandLine.arguments[3].data(using: .utf8),
