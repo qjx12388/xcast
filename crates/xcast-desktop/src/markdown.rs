@@ -257,6 +257,7 @@ pub(crate) fn blocks_cached(markdown: &str) -> Arc<Vec<Block>> {
     parsed
 }
 
+#[cfg(test)]
 pub(crate) fn blocks(markdown: &str) -> Vec<Block> {
     (*blocks_cached(markdown)).clone()
 }
