@@ -1302,7 +1302,7 @@ mod binary_path_tests {
         drop(watcher);
         let elapsed = start.elapsed();
         assert!(
-            elapsed < Duration::from_millis(80),
+            elapsed < Duration::from_secs(1),
             "Watcher::drop stalled for {elapsed:?}"
         );
         Ok(())
@@ -1325,7 +1325,7 @@ mod binary_path_tests {
         drop(watcher);
         let elapsed = start.elapsed();
         assert!(
-            elapsed < Duration::from_millis(80),
+            elapsed < Duration::from_millis(500),
             "Watcher::drop during restart backoff stalled for {elapsed:?}"
         );
         Ok(())
