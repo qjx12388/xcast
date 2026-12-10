@@ -54,6 +54,33 @@ fn main() {
         .success());
     println!("cargo:rustc-link-search=native={}", target.display());
     println!("cargo:rustc-link-lib=static=xcast_ax");
+    println!("cargo:rerun-if-changed=src/clipboard_native.m");
+    let clipboard_object = target.join("clipboard_native.o");
+    assert!(Command::new("/usr/bin/clang")
+        .args([
+            "-c",
+            "-fobjc-arc",
+            "-Wall",
+            "-Wextra",
+            "src/clipboard_native.m",
+            "-o",
+        ])
+        .arg(&clipboard_object)
+        .status()
+        .expect("Objective-C compiler")
+        .success());
+    assert!(Command::new("/usr/bin/ar")
+        .arg("rcs")
+        .arg(target.join("libxcast_clipboard.a"))
+        .arg(&clipboard_object)
+        .status()
+        .expect("archiver")
+        .success());
+    println!("cargo:rustc-link-lib=static=xcast_clipboard");
+    println!("cargo:rustc-link-lib=framework=AppKit");
+    println!("cargo:rustc-link-lib=framework=ApplicationServices");
+    println!("cargo:rustc-link-lib=framework=CoreGraphics");
+    println!("cargo:rustc-link-lib=framework=Carbon");
     let space_object = target.join("space_move.o");
     let space_status = Command::new("/usr/bin/clang")
         .args(["-c", "src/space_move.m", "-o"])

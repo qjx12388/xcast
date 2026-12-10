@@ -111,14 +111,17 @@ func writeClipboardImageAtomically(_ pngData: Data) -> String? {
     return destURL.resolvingSymlinksInPath().path
 }
 
-func extractImagePngData() -> (data: Data, oversized: Bool)? {
-    if let png = board.data(forType: .png), !png.isEmpty {
+func extractImagePngData(types: Set<String>, hasFileURL: Bool) -> (data: Data, oversized: Bool)? {
+    if types.contains(NSPasteboard.PasteboardType.png.rawValue),
+       let png = board.data(forType: .png), !png.isEmpty {
         if png.count > maxImageSnapshotBytes {
             return (Data(), true)
         }
         return (png, false)
     }
-    if let tiff = board.data(forType: .tiff), !tiff.isEmpty {
+    if !hasFileURL,
+       types.contains(NSPasteboard.PasteboardType.tiff.rawValue),
+       let tiff = board.data(forType: .tiff), !tiff.isEmpty {
         if tiff.count > maxImageSnapshotBytes {
             return (Data(), true)
         }
@@ -146,36 +149,40 @@ func snapshot() -> [String: Any]? {
     var byteCount = 0
     for (key, type) in [("text", NSPasteboard.PasteboardType.string),
                         ("html", NSPasteboard.PasteboardType.html)] {
-        guard let data = board.data(forType: type) else { continue }
+        guard types.contains(type.rawValue), let data = board.data(forType: type) else { continue }
         byteCount += data.count
         guard byteCount <= maxTextFieldBytes else { return nil }
         if let string = String(data: data, encoding: .utf8) {
             if !string.isEmpty { record[key] = string }
         }
     }
-    let files = (board.pasteboardItems ?? []).compactMap { item -> String? in
-        guard let value = item.string(forType: .fileURL) ?? item.string(forType: NSPasteboard.PasteboardType("dev.xcast.file-url")), let url = URL(string: value), url.isFileURL else { return nil }
-        return url.absoluteString
+    let hasStandardFileURL = types.contains(NSPasteboard.PasteboardType.fileURL.rawValue)
+    let hasCustomFileURL = types.contains("dev.xcast.file-url")
+    let files: [String]
+    if hasStandardFileURL || hasCustomFileURL {
+        files = (board.pasteboardItems ?? []).compactMap { item -> String? in
+            let itemTypes = Set(item.types.map { $0.rawValue })
+            guard itemTypes.contains(NSPasteboard.PasteboardType.fileURL.rawValue)
+                    || itemTypes.contains("dev.xcast.file-url") else { return nil }
+            guard let value = item.string(forType: .fileURL) ?? item.string(forType: NSPasteboard.PasteboardType("dev.xcast.file-url")),
+                  let url = URL(string: value), url.isFileURL else { return nil }
+            return url.absoluteString
+        }
+    } else {
+        files = []
     }
     byteCount += files.reduce(0) { $0 + $1.utf8.count }
     guard byteCount <= maxIpcPayloadBytes else { return nil }
     if files.count == 1 { record["file_path"] = files[0] }
     else if !files.isEmpty { record["file_paths"] = files }
 
-    if let image = extractImagePngData() {
+    if let image = extractImagePngData(types: types, hasFileURL: hasStandardFileURL) {
         guard !image.oversized else { return nil }
         guard change == board.changeCount else { return nil }
         if let imagePath = writeClipboardImageAtomically(image.data) {
             byteCount += imagePath.utf8.count
             guard byteCount <= maxIpcPayloadBytes else { return nil }
             record["image_path"] = imagePath
-            if image.data.count <= maxInlinePngBytes {
-                let encoded = image.data.base64EncodedString()
-                if byteCount + encoded.utf8.count <= maxIpcPayloadBytes {
-                    byteCount += encoded.utf8.count
-                    record["png_base64"] = encoded
-                }
-            }
         } else if image.data.count <= maxInlinePngBytes {
             let encoded = image.data.base64EncodedString()
             byteCount += encoded.utf8.count
