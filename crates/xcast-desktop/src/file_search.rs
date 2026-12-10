@@ -3,13 +3,13 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     io::Read,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicU64, Ordering},
-        mpsc, Arc,
+        mpsc, Arc, LazyLock, Mutex,
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use xcast_core::{Entry, EntryKind};
 
@@ -54,6 +54,27 @@ pub const MAX_RESULTS: usize = 1000;
 const MAX_RECENT_RESULTS: usize = 100;
 const MAX_DIRECTORY_DRILLDOWN_ENTRIES: usize = 500;
 const MAX_FILTER_TERM_CHARS: usize = 128;
+const RECENT_CACHE_TTL: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RecentCacheKey {
+    scope: SearchScope,
+    roots: Vec<PathBuf>,
+}
+
+struct RecentCacheEntry {
+    key: RecentCacheKey,
+    fetched_at: Instant,
+    entries: Vec<Entry>,
+}
+
+static RECENT_CACHE: LazyLock<Mutex<Option<RecentCacheEntry>>> = LazyLock::new(|| Mutex::new(None));
+
+pub fn invalidate_recent_cache() {
+    if let Ok(mut guard) = RECENT_CACHE.lock() {
+        *guard = None;
+    }
+}
 
 pub fn roots() -> Result<Vec<PathBuf>> {
     configured_roots(&settings_path())
@@ -164,7 +185,11 @@ fn save_roots_to(target: &Path, paths: Vec<PathBuf>) -> Result<()> {
 }
 
 pub fn save_roots(paths: Vec<PathBuf>) -> Result<()> {
-    save_roots_to(&settings_path(), paths)
+    let result = save_roots_to(&settings_path(), paths);
+    if result.is_ok() {
+        invalidate_recent_cache();
+    }
+    result
 }
 
 fn save_scope_to(target: &Path, scope: SearchScope) -> Result<()> {
@@ -182,7 +207,11 @@ fn save_scope_to(target: &Path, scope: SearchScope) -> Result<()> {
 
 #[allow(dead_code)] // Wired by Phase 3 desktop integration.
 pub fn save_scope(scope: SearchScope) -> Result<()> {
-    save_scope_to(&settings_path(), scope)
+    let result = save_scope_to(&settings_path(), scope);
+    if result.is_ok() {
+        invalidate_recent_cache();
+    }
+    result
 }
 
 pub fn diagnostics() -> Result<String> {
@@ -471,27 +500,129 @@ fn recent_command(root: Option<&Path>) -> Command {
     command
 }
 
-pub fn recent(generation: Arc<AtomicU64>, expected: u64) -> Result<Vec<Entry>> {
-    let mut results = match effective_scope() {
-        SearchScope::EntireMac => {
-            let bytes = output(recent_command(None), &generation, expected)?;
-            entries(&bytes, None)
-        }
-        SearchScope::ConfiguredRoots => {
-            let roots = roots()?;
-            let mut out = Vec::new();
-            for root in &roots {
-                let bytes = output(recent_command(Some(root)), &generation, expected)?;
-                out.extend(entries(&bytes, Some(&roots)));
+fn is_recent_cache_path(path: &Path) -> bool {
+    let mut prev_library = false;
+    for component in path.components() {
+        if let Component::Normal(name) = component {
+            if prev_library && name == "Caches" {
+                return true;
             }
-            out
+            prev_library = name == "Library";
+        } else {
+            prev_library = false;
         }
-    };
+    }
+    false
+}
+
+/// Single-pass parser for `recent()`: skips `Library/Caches` before `canonicalize()`
+/// and reads both directory kind and mtime from one `symlink_metadata()` call.
+fn recent_entries(bytes: &[u8], roots: Option<&[PathBuf]>) -> Vec<(Option<SystemTime>, Entry)> {
     let mut seen = HashSet::new();
-    results.retain(|entry| seen.insert(entry.id.clone()));
-    sort_entries(&mut results, SortOrder::ModifiedNewest);
-    results.truncate(MAX_RECENT_RESULTS);
-    Ok(results)
+    bytes
+        .split_inclusive(|byte| *byte == 0)
+        .filter_map(|record| {
+            let path = Path::new(std::str::from_utf8(record.strip_suffix(&[0])?).ok()?);
+            if !path.is_absolute() || is_recent_cache_path(path) {
+                return None;
+            }
+            let resolved = path.canonicalize().ok()?;
+            if is_recent_cache_path(&resolved)
+                || roots.is_some_and(|allowed| !allowed.iter().any(|root| resolved.starts_with(root)))
+                || !seen.insert(resolved.clone())
+            {
+                return None;
+            }
+            let meta = std::fs::symlink_metadata(&resolved).ok()?;
+            let target = resolved.to_str()?.to_owned();
+            let kind = if meta.is_dir() { "Folder" } else { "File" };
+            let modified = meta.modified().ok();
+            Some((
+                modified,
+                Entry {
+                    id: format!("file:{target}"),
+                    kind: EntryKind::File,
+                    title: resolved.file_name()?.to_string_lossy().into_owned(),
+                    subtitle: format!("{kind} · {target}"),
+                    target,
+                },
+            ))
+        })
+        .take(MAX_RESULTS)
+        .collect()
+}
+
+fn finalize_recent_entries(mut items: Vec<(Option<SystemTime>, Entry)>) -> Vec<Entry> {
+    let mut seen = HashSet::new();
+    items.retain(|(_, entry)| seen.insert(entry.id.clone()));
+    items.sort_by_cached_key(|(modified, entry)| {
+        (
+            std::cmp::Reverse(*modified),
+            entry.title.to_lowercase(),
+            entry.id.clone(),
+        )
+    });
+    items.truncate(MAX_RECENT_RESULTS);
+    items.into_iter().map(|(_, entry)| entry).collect()
+}
+
+fn recent_with_cache<F>(
+    cache: &Mutex<Option<RecentCacheEntry>>,
+    key: RecentCacheKey,
+    ttl: Duration,
+    fetch: F,
+) -> Result<Vec<Entry>>
+where
+    F: FnOnce() -> Result<Vec<Entry>>,
+{
+    if let Ok(guard) = cache.lock() {
+        if let Some(cached) = guard.as_ref() {
+            if cached.key == key && cached.fetched_at.elapsed() < ttl {
+                return Ok(cached.entries.clone());
+            }
+        }
+    }
+    let entries = fetch()?;
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(RecentCacheEntry {
+            key,
+            fetched_at: Instant::now(),
+            entries: entries.clone(),
+        });
+    }
+    Ok(entries)
+}
+
+pub fn recent(generation: Arc<AtomicU64>, expected: u64) -> Result<Vec<Entry>> {
+    if generation.load(Ordering::Relaxed) != expected {
+        bail!("File search cancelled");
+    }
+    let scope = effective_scope();
+    let configured = match scope {
+        SearchScope::EntireMac => Vec::new(),
+        SearchScope::ConfiguredRoots => roots()?,
+    };
+    let key = RecentCacheKey {
+        scope,
+        roots: configured.clone(),
+    };
+    recent_with_cache(&RECENT_CACHE, key, RECENT_CACHE_TTL, move || {
+        let items = match scope {
+            SearchScope::EntireMac => {
+                let bytes = output(recent_command(None), &generation, expected)?;
+                recent_entries(&bytes, None)
+            }
+            SearchScope::ConfiguredRoots => {
+                let mut out = Vec::new();
+                for root in &configured {
+                    let bytes = output(recent_command(Some(root)), &generation, expected)?;
+                    out.extend(recent_entries(&bytes, Some(&configured)));
+                }
+                out
+            }
+        };
+        Ok(finalize_recent_entries(items))
+    })
 }
 
 #[allow(dead_code)] // Wired by Phase 3 desktop integration.
@@ -995,5 +1126,101 @@ mod tests {
         let capped = list_directory_entries(large_dir.path(), "").unwrap();
         assert_eq!(capped.len(), 500);
         assert_eq!(capped[0].title, "item-0000.txt");
+    }
+
+    #[test]
+    fn recent_filters_library_caches_early_and_uses_single_pass_metadata() {
+        assert!(is_recent_cache_path(Path::new("/Users/alice/Library/Caches/com.apple/foo")));
+        assert!(is_recent_cache_path(Path::new("/Library/Caches/bar")));
+        assert!(!is_recent_cache_path(Path::new("/Users/alice/Documents/Caches/report.pdf")));
+        assert!(!is_recent_cache_path(Path::new("/Users/alice/Library/Application Support/XCast")));
+
+        let root = tempfile::tempdir().unwrap();
+        let root_path = root.path().canonicalize().unwrap();
+        let cache_dir = root_path.join("Library/Caches/com.example");
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        let cached_file = cache_dir.join("cached.bin");
+        std::fs::write(&cached_file, "noise").unwrap();
+
+        let sub_dir = root_path.join("Projects");
+        std::fs::create_dir(&sub_dir).unwrap();
+        let doc = root_path.join("notes.md");
+        std::fs::write(&doc, "hello").unwrap();
+
+        let raw = format!(
+            "{}\0{}\0{}\0",
+            cached_file.display(),
+            sub_dir.display(),
+            doc.display()
+        );
+        let parsed = recent_entries(raw.as_bytes(), Some(std::slice::from_ref(&root_path)));
+        assert_eq!(parsed.len(), 2);
+        assert!(parsed.iter().all(|(m, _)| m.is_some()));
+        let entries = finalize_recent_entries(parsed);
+        assert_eq!(entries.len(), 2);
+        assert!(!entries.iter().any(|e| e.title == "cached.bin"));
+        assert!(entries
+            .iter()
+            .any(|e| e.title == "Projects" && e.subtitle.starts_with("Folder · ")));
+        assert!(entries
+            .iter()
+            .any(|e| e.title == "notes.md" && e.subtitle.starts_with("File · ")));
+    }
+
+    #[test]
+    fn recent_cache_hits_within_ttl_and_invalidates_on_key_or_expiry() {
+        let cache: Mutex<Option<RecentCacheEntry>> = Mutex::new(None);
+        let key_a = RecentCacheKey {
+            scope: SearchScope::ConfiguredRoots,
+            roots: vec![PathBuf::from("/tmp/a")],
+        };
+        let key_b = RecentCacheKey {
+            scope: SearchScope::EntireMac,
+            roots: Vec::new(),
+        };
+        let sample = |name: &str| {
+            vec![Entry {
+                id: format!("file:/tmp/{name}"),
+                kind: EntryKind::File,
+                title: name.into(),
+                subtitle: format!("File · /tmp/{name}"),
+                target: format!("/tmp/{name}"),
+            }]
+        };
+        let mut calls = 0usize;
+        let first = recent_with_cache(&cache, key_a.clone(), Duration::from_secs(10), || {
+            calls += 1;
+            Ok(sample("first.txt"))
+        })
+        .unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(first[0].title, "first.txt");
+
+        // Second call with same key within TTL serves cache without calling fetcher.
+        let second = recent_with_cache(&cache, key_a.clone(), Duration::from_secs(10), || {
+            calls += 1;
+            Ok(sample("should-not-run.txt"))
+        })
+        .unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(second[0].title, "first.txt");
+
+        // Changing scope/roots misses cache and invokes fetcher.
+        let third = recent_with_cache(&cache, key_b, Duration::from_secs(10), || {
+            calls += 1;
+            Ok(sample("mac.txt"))
+        })
+        .unwrap();
+        assert_eq!(calls, 2);
+        assert_eq!(third[0].title, "mac.txt");
+
+        // Expired TTL misses cache and invokes fetcher.
+        let fourth = recent_with_cache(&cache, key_a, Duration::ZERO, || {
+            calls += 1;
+            Ok(sample("refreshed.txt"))
+        })
+        .unwrap();
+        assert_eq!(calls, 3);
+        assert_eq!(fourth[0].title, "refreshed.txt");
     }
 }

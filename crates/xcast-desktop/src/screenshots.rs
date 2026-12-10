@@ -57,15 +57,18 @@ pub fn scan_screenshot_dirs(dirs: &[PathBuf], limit: usize) -> Vec<ScreenshotEnt
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if !path.is_file() || !is_screenshot_extension(&path) {
+            if !is_screenshot_extension(&path) {
                 continue;
             }
             if !seen.insert(path.clone()) {
                 continue;
             }
-            let Ok(meta) = entry.metadata() else {
+            let Ok(meta) = fs::metadata(&path) else {
                 continue;
             };
+            if !meta.is_file() {
+                continue;
+            }
             let modified_at = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
             let name = path
                 .file_name()

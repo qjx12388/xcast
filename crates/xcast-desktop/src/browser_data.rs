@@ -85,15 +85,16 @@ pub fn open_bookmark(url: &str) -> Result<()> {
         is_safe_http_url(trimmed),
         "Only http:// and https:// bookmark URLs can be opened"
     );
-    let output = Command::new("/usr/bin/open").arg(trimmed).output()?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let msg = stderr.trim();
-        if msg.is_empty() {
-            bail!("Failed to open URL ({})", output.status);
-        }
-        bail!("Failed to open URL: {msg}");
-    }
+    let mut child = Command::new("/usr/bin/open")
+        .arg(trimmed)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("Failed to launch /usr/bin/open")?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     Ok(())
 }
 

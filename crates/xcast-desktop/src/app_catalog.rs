@@ -7,6 +7,13 @@ use std::{
 use xcast_core::{Entry, EntryKind, Store};
 
 pub fn refresh(store: &Store) -> Result<usize> {
+    refresh_with_status(store).map(|(count, _)| count)
+}
+
+/// Scans configured macOS application directories and returns `(indexed_count, changed)`,
+/// where `changed` is true only if at least one application entry was added, updated, or removed.
+#[allow(dead_code)]
+pub fn refresh_with_status(store: &Store) -> Result<(usize, bool)> {
     let mut roots = vec![
         PathBuf::from("/Applications"),
         PathBuf::from("/System/Applications"),
@@ -18,13 +25,14 @@ pub fn refresh(store: &Store) -> Result<usize> {
     refresh_roots(store, &roots)
 }
 
-fn refresh_roots(store: &Store, roots: &[PathBuf]) -> Result<usize> {
+fn refresh_roots(store: &Store, roots: &[PathBuf]) -> Result<(usize, bool)> {
     let existing: HashMap<_, _> = store
         .list()?
         .into_iter()
         .map(|entry| (entry.id.clone(), entry))
         .collect();
     let mut count = 0;
+    let mut changed = false;
     for root in roots {
         let mut found = Vec::new();
         match scan(root, &mut found) {
@@ -36,7 +44,10 @@ fn refresh_roots(store: &Store, roots: &[PathBuf]) -> Result<usize> {
         for entry in found {
             match existing.get(&entry.id) {
                 Some(old) if old.kind != EntryKind::Application || old == &entry => continue,
-                _ => store.upsert(&entry)?,
+                _ => {
+                    store.upsert(&entry)?;
+                    changed = true;
+                }
             }
         }
         for entry in existing.values().filter(|entry| {
@@ -47,15 +58,17 @@ fn refresh_roots(store: &Store, roots: &[PathBuf]) -> Result<usize> {
             if matches!(fs::symlink_metadata(&entry.target), Err(error) if error.kind() == io::ErrorKind::NotFound)
             {
                 store.delete(&entry.id)?;
+                changed = true;
             }
         }
     }
-    Ok(count)
+    Ok((count, changed))
 }
 
 fn scan(directory: &Path, found: &mut Vec<Entry>) -> io::Result<()> {
     for item in fs::read_dir(directory)? {
-        let path = item?.path();
+        let item = item?;
+        let path = item.path();
         if path.extension().is_some_and(|ext| ext == "app") {
             let target = path.to_string_lossy().into_owned();
             found.push(Entry {
@@ -69,8 +82,10 @@ fn scan(directory: &Path, found: &mut Vec<Entry>) -> io::Result<()> {
                 subtitle: "Application".into(),
                 target,
             });
-        } else if path.is_dir() && !path.is_symlink() {
-            scan(&path, found)?;
+        } else if let Ok(file_type) = item.file_type() {
+            if file_type.is_dir() && !file_type.is_symlink() {
+                scan(&path, found)?;
+            }
         }
     }
     Ok(())
@@ -109,7 +124,9 @@ mod tests {
             target: manual.clone(),
         })?;
         fs::create_dir_all(&manual)?;
-        assert_eq!(refresh_roots(&store, std::slice::from_ref(&root))?, 5);
+        assert_eq!(refresh_roots(&store, std::slice::from_ref(&root))?, (5, true));
+        // Second identical scan reports changed == false so UI can skip icon/catalog refresh.
+        assert_eq!(refresh_roots(&store, std::slice::from_ref(&root))?, (5, false));
         let entries = store.list()?;
         assert!(!entries
             .iter()
@@ -131,7 +148,7 @@ mod tests {
             target: old.clone(),
         })?;
         fs::rename(&root, temp.path().join("unavailable"))?;
-        refresh_roots(&store, &[root])?;
+        assert_eq!(refresh_roots(&store, &[root])?, (0, false));
         assert!(store
             .list()?
             .iter()
