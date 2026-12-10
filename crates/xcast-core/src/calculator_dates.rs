@@ -1,11 +1,109 @@
 use chrono::{DateTime, Datelike, Days, Duration, Months, NaiveDate, NaiveTime, TimeZone, Timelike, Utc, Weekday};
 use chrono_tz::Tz;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration as StdDuration, Instant};
+
+const LOCAL_TZ_CACHE_TTL: StdDuration = StdDuration::from_secs(30);
+
+fn fetch_system_local_tz() -> Tz {
+    iana_time_zone::get_timezone()
+        .ok()
+        .and_then(|name| resolve_tz(&name))
+        .unwrap_or(Tz::UTC)
+}
+
+fn cached_local_tz() -> Tz {
+    static LOCAL_TZ: OnceLock<Mutex<(Instant, Tz)>> = OnceLock::new();
+    let lock = LOCAL_TZ.get_or_init(|| Mutex::new((Instant::now(), fetch_system_local_tz())));
+    match lock.lock() {
+        Ok(mut guard) => {
+            if guard.0.elapsed() >= LOCAL_TZ_CACHE_TTL {
+                *guard = (Instant::now(), fetch_system_local_tz());
+            }
+            guard.1
+        }
+        Err(_) => fetch_system_local_tz(),
+    }
+}
+
+fn matches_date_lead_word(word: &str) -> bool {
+    if word.len() > 10 || !word.is_ascii() {
+        return false;
+    }
+    let mut buf = [0u8; 10];
+    for (dst, &src) in buf.iter_mut().zip(word.as_bytes()) {
+        *dst = src.to_ascii_lowercase();
+    }
+    matches!(
+        &buf[..word.len()],
+        b"unix"
+            | b"from"
+            | b"current"
+            | b"now"
+            | b"time"
+            | b"today"
+            | b"tomorrow"
+            | b"yesterday"
+            | b"noon"
+            | b"midnight"
+            | b"day"
+            | b"days"
+            | b"weekday"
+            | b"what"
+            | b"week"
+            | b"weeks"
+            | b"iso"
+            | b"is"
+            | b"quarter"
+            | b"start"
+            | b"beginning"
+            | b"first"
+            | b"end"
+            | b"last"
+            | b"previous"
+            | b"next"
+            | b"in"
+            | b"hour"
+            | b"hours"
+            | b"minute"
+            | b"minutes"
+            | b"min"
+            | b"mins"
+            | b"second"
+            | b"seconds"
+            | b"sec"
+            | b"secs"
+            | b"countdown"
+            | b"business"
+            | b"workday"
+            | b"workdays"
+    )
+}
+
+fn could_be_date_expression(trimmed: &str) -> bool {
+    if trimmed.is_empty() || trimmed.len() > 256 {
+        return false;
+    }
+    let Some(first_ws) = trimmed.find(char::is_whitespace) else {
+        return trimmed.eq_ignore_ascii_case("epoch") || trimmed.eq_ignore_ascii_case("quarter");
+    };
+    if trimmed
+        .bytes()
+        .any(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-'))
+    {
+        return true;
+    }
+    matches_date_lead_word(&trimmed[..first_ws])
+}
 
 pub(crate) fn calculate(expression: &str) -> Option<String> {
-    let tz_name = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".to_owned());
-    let local_tz = resolve_tz(&tz_name).unwrap_or(Tz::UTC);
+    let trimmed = expression.trim();
+    if !could_be_date_expression(trimmed) {
+        return None;
+    }
+    let local_tz = cached_local_tz();
     let now_local = Utc::now().with_timezone(&local_tz);
-    calculate_at(expression, now_local, local_tz)
+    calculate_at(trimmed, now_local, local_tz)
 }
 
 pub(crate) fn calculate_at(
@@ -23,7 +121,7 @@ pub(crate) fn calculate_at_with_locale(
     day_first: bool,
 ) -> Option<String> {
     let trimmed = expression.trim();
-    if trimmed.is_empty() || trimmed.len() > 256 {
+    if !could_be_date_expression(trimmed) {
         return None;
     }
     let normalized = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1125,18 +1223,40 @@ fn days_in_month(year: i32, month: u32) -> Option<u32> {
 }
 
 pub(crate) fn resolve_tz(raw: &str) -> Option<Tz> {
-    let trimmed = raw
-        .trim()
-        .strip_prefix("the ")
-        .unwrap_or(raw.trim())
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let mut trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
     }
-    let lower = trimmed.to_ascii_lowercase();
-    let city_or_abbr = match lower.as_str() {
+    if trimmed
+        .as_bytes()
+        .get(..4)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"the "))
+    {
+        trimmed = trimmed[4..].trim_start();
+    }
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut stack_buf = [0u8; 64];
+    let owned_lower;
+    let lower: &str = if trimmed.is_ascii()
+        && trimmed.len() <= stack_buf.len()
+        && !trimmed.as_bytes().windows(2).any(|w| w[0].is_ascii_whitespace() && w[1].is_ascii_whitespace())
+        && !trimmed.bytes().any(|b| b.is_ascii_whitespace() && b != b' ')
+    {
+        for (dst, &src) in stack_buf.iter_mut().zip(trimmed.as_bytes()) {
+            *dst = src.to_ascii_lowercase();
+        }
+        std::str::from_utf8(&stack_buf[..trimmed.len()]).ok()?
+    } else {
+        owned_lower = trimmed
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        owned_lower.as_str()
+    };
+    let city_or_abbr = match lower {
         "utc" | "z" => Some(Tz::UTC),
         "gmt" => Some(Tz::GMT),
         "et" | "est" | "edt" | "eastern" | "eastern time" => Some(Tz::America__New_York),
@@ -1540,5 +1660,44 @@ mod tests {
                 .as_deref(),
             Some("23 hours")
         );
+    }
+
+    #[test]
+    fn fast_path_skips_ordinary_queries_and_handles_utf8_timezones_safely() {
+        for non_date in [
+            "",
+            "a",
+            "Safari",
+            "Clipboard History",
+            "System Settings",
+            "Visual Studio Code",
+            "Tokyo",
+            "Calendar",
+            "Monday",
+        ] {
+            assert!(!could_be_date_expression(non_date), "{non_date}");
+            assert!(calculate(non_date).is_none(), "{non_date}");
+        }
+        for candidate in [
+            "epoch",
+            "EPOCH",
+            "quarter",
+            "next friday",
+            "start of month",
+            "noon to london",
+            "today + 5 days",
+            "christmas - today",
+            "time in Asia/Tokyo",
+            "days until christmas",
+        ] {
+            assert!(could_be_date_expression(candidate), "{candidate}");
+        }
+        // Multi-byte UTF-8 input near byte index 4 must never panic in resolve_tz.
+        assert_eq!(resolve_tz("東京"), None);
+        assert_eq!(resolve_tz("the   New  York"), Some(Tz::America__New_York));
+        assert_eq!(resolve_tz("Asia/Tokyo"), Some(Tz::Asia__Tokyo));
+        // Cached local timezone path evaluates valid queries deterministically.
+        assert!(calculate("epoch").is_some());
+        assert!(calculate("quarter").is_some());
     }
 }

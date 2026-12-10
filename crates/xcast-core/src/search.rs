@@ -1,100 +1,752 @@
 use crate::{Entry, EntryKind, LauncherPreference, LauncherUsage};
 use pinyin::ToPinyin;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 use unicode_normalization::UnicodeNormalization;
 
-fn normalized(value: &str) -> String { value.nfkc().flat_map(char::to_lowercase).collect() }
+fn normalized(value: &str) -> String {
+    if value.is_ascii() {
+        value.to_ascii_lowercase()
+    } else {
+        value.nfkc().flat_map(char::to_lowercase).collect()
+    }
+}
+
+#[inline]
+fn is_already_normalized_ascii(value: &str) -> bool {
+    value.is_ascii() && !value.bytes().any(|b| b.is_ascii_uppercase())
+}
+
+#[inline]
+fn char_bit(ch: char) -> u64 {
+    let idx = match ch {
+        'a'..='z' => (ch as u32) - ('a' as u32),
+        '0'..='9' => 26 + ((ch as u32) - ('0' as u32)),
+        _ => 36 + ((ch as u32) % 28),
+    };
+    1u64 << idx
+}
+
+#[inline]
+fn char_mask(value: &str) -> u64 {
+    let mut mask = 0u64;
+    if value.is_ascii() {
+        for &b in value.as_bytes() {
+            if !b.is_ascii_whitespace() {
+                mask |= char_bit(b as char);
+            }
+        }
+    } else {
+        for ch in value.chars() {
+            if !ch.is_whitespace() {
+                mask |= char_bit(ch);
+            }
+        }
+    }
+    mask
+}
+
+fn edit_dist_le_1<T: Eq>(a: &[T], b: &[T]) -> bool {
+    let al = a.len();
+    let bl = b.len();
+    if al.abs_diff(bl) > 1 {
+        return false;
+    }
+    let min_len = al.min(bl);
+    let mut i = 0;
+    while i < min_len && a[i] == b[i] {
+        i += 1;
+    }
+    if i == min_len {
+        return true;
+    }
+    if al == bl {
+        a[i + 1..] == b[i + 1..]
+            || (i + 1 < al
+                && a[i] == b[i + 1]
+                && a[i + 1] == b[i]
+                && a[i + 2..] == b[i + 2..])
+    } else if al > bl {
+        a[i + 1..] == b[i..]
+    } else {
+        a[i..] == b[i + 1..]
+    }
+}
+
+fn osa_le_2_stripped<T: Eq>(a: &[T], b: &[T]) -> bool {
+    let al = a.len();
+    let bl = b.len();
+    if al == 0 {
+        return bl <= 2;
+    }
+    if bl == 0 {
+        return al <= 2;
+    }
+    if al.abs_diff(bl) > 2 {
+        return false;
+    }
+    // Inputs are bounded by `word.len() <= 128` and `|len(a) - len(b)| <= 2`.
+    let mut prev2 = [3u8; 132];
+    let mut prev1 = [3u8; 132];
+    let mut curr = [3u8; 132];
+    for (j, slot) in prev1.iter_mut().enumerate().take(bl.min(2) + 1) {
+        *slot = j as u8;
+    }
+    for i in 1..=al {
+        curr[0] = (i as u8).min(3);
+        let j_lo = i.saturating_sub(2).max(1);
+        let j_hi = (i + 2).min(bl);
+        if j_lo > 1 {
+            curr[j_lo - 1] = 3;
+        }
+        if j_hi < bl {
+            curr[j_hi + 1] = 3;
+        }
+        let mut row_min = curr[0];
+        for j in j_lo..=j_hi {
+            let cost = u8::from(a[i - 1] != b[j - 1]);
+            let mut d = (prev1[j] + 1)
+                .min(curr[j - 1] + 1)
+                .min(prev1[j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d = d.min(prev2[j - 2] + 1);
+            }
+            let clamped = d.min(3);
+            curr[j] = clamped;
+            if clamped < row_min {
+                row_min = clamped;
+            }
+        }
+        if row_min > 2 {
+            return false;
+        }
+        std::mem::swap(&mut prev2, &mut prev1);
+        std::mem::swap(&mut prev1, &mut curr);
+    }
+    prev1[bl] <= 2
+}
+
+fn damerau_levenshtein_le(a: &str, b: &str, max_dist: usize) -> bool {
+    if a.is_ascii() && b.is_ascii() {
+        let ab = a.as_bytes();
+        let bb = b.as_bytes();
+        if max_dist == 1 {
+            return edit_dist_le_1(ab, bb);
+        }
+        if edit_dist_le_1(ab, bb) {
+            return true;
+        }
+        let mut start = 0;
+        let min_len = ab.len().min(bb.len());
+        while start < min_len && ab[start] == bb[start] {
+            start += 1;
+        }
+        let mut a_end = ab.len();
+        let mut b_end = bb.len();
+        while a_end > start && b_end > start && ab[a_end - 1] == bb[b_end - 1] {
+            a_end -= 1;
+            b_end -= 1;
+        }
+        let sa = &ab[start..a_end];
+        let sb = &bb[start..b_end];
+        if osa_le_2_stripped(sa, sb) {
+            return true;
+        }
+        // True Damerau-Levenshtein can only be <= 2 while OSA > 2 when all edits overlap
+        // within a stripped core of length <= 3 (e.g. "ca" <-> "abc").
+        if sa.len() <= 3 && sb.len() <= 3 {
+            return strsim::damerau_levenshtein(a, b) <= max_dist;
+        }
+        return false;
+    }
+    strsim::damerau_levenshtein(a, b) <= max_dist
+}
+
+fn jaro_winkler_fast(a: &str, b: &str) -> f64 {
+    if !a.is_ascii() || !b.is_ascii() || a.len() > 256 || b.len() > 256 {
+        return strsim::jaro_winkler(a, b);
+    }
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    let a_len = a.len();
+    let b_len = b.len();
+    if a_len == 0 && b_len == 0 {
+        return 1.0;
+    }
+    if a_len == 0 || b_len == 0 {
+        return 0.0;
+    }
+    let search_range = (a_len.max(b_len) / 2).saturating_sub(1);
+    let mut b_consumed = [false; 256];
+    let mut a_matched = [false; 256];
+    let mut matches = 0usize;
+    for (i, &ac) in a.iter().enumerate() {
+        let start = i.saturating_sub(search_range);
+        let end = (i + search_range + 1).min(b_len);
+        for j in start..end {
+            if !b_consumed[j] && ac == b[j] {
+                b_consumed[j] = true;
+                a_matched[i] = true;
+                matches += 1;
+                break;
+            }
+        }
+    }
+    if matches == 0 {
+        return 0.0;
+    }
+    let mut transpositions = 0usize;
+    let mut b_idx = 0usize;
+    for (i, &matched) in a_matched[..a_len].iter().enumerate() {
+        if !matched {
+            continue;
+        }
+        while !b_consumed[b_idx] {
+            b_idx += 1;
+        }
+        if a[i] != b[b_idx] {
+            transpositions += 1;
+        }
+        b_idx += 1;
+    }
+    let m = matches as f64;
+    let jaro =
+        (m / a_len as f64 + m / b_len as f64 + (m - (transpositions / 2) as f64) / m) / 3.0;
+    if jaro <= 0.7 {
+        return jaro;
+    }
+    let mut prefix = 0usize;
+    for (&ac, &bc) in a.iter().zip(b.iter()).take(4) {
+        if ac == bc {
+            prefix += 1;
+        } else {
+            break;
+        }
+    }
+    let mut jw = jaro + 0.1 * (prefix as f64) * (1.0 - jaro);
+    if jw > 1.0 {
+        jw = 1.0;
+    }
+    jw
+}
+
+#[inline]
+fn dedup_key(entry: &Entry) -> Option<(&'static str, &str)> {
+    (matches!(
+        entry.kind,
+        EntryKind::Application | EntryKind::File | EntryKind::Extension
+    ) && !entry.target.is_empty())
+    .then(|| (entry.kind.as_str(), entry.target.as_str()))
+}
 
 #[derive(Default)]
 pub struct SearchIndex {
     entries: Vec<Entry>,
     terms: Vec<Terms>,
+    alias_cache: Mutex<HashMap<String, String>>,
+}
+
+struct TokenTerm {
+    text: String,
+    mask: u64,
+    char_len: usize,
 }
 
 struct Terms {
     title: String,
+    title_mask: u64,
+    title_char_len: usize,
+    title_first_char: Option<char>,
     subtitle: String,
+    subtitle_mask: u64,
     body: String,
+    body_mask: u64,
     pinyin: String,
     initials: String,
     words: String,
-    tokens: Vec<String>,
+    tokens: Vec<TokenTerm>,
+}
+
+struct QueryToken<'a> {
+    text: &'a str,
+    mask: u64,
+    char_len: usize,
+    max_dist: usize,
+}
+
+struct RankedEntry<'a> {
+    score: i64,
+    favorite: bool,
+    launches: i64,
+    last_used: i64,
+    index: usize,
+    entry: &'a Entry,
 }
 
 impl SearchIndex {
-    pub fn entries(&self) -> &[Entry] { &self.entries }
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
 
     pub fn update(&mut self, entries: Vec<Entry>) {
-        if self.entries == entries { return; }
-        self.terms = entries.iter().map(|entry| {
-            let title = normalized(&entry.title);
-            let mut pinyin = String::new();
-            let mut initials = String::new();
-            for ch in title.chars() {
-                if let Some(syllable) = ch.to_pinyin() {
-                    pinyin.push_str(syllable.plain());
-                    initials.push(syllable.plain().chars().next().unwrap());
-                } else if ch.is_alphanumeric() {
-                    pinyin.push(ch);
-                    initials.push(ch);
+        if self.entries == entries {
+            return;
+        }
+        self.terms = entries
+            .iter()
+            .map(|entry| {
+                let title = normalized(&entry.title);
+                let title_is_ascii = title.is_ascii();
+                let title_mask = char_mask(&title);
+                let title_char_len = if title_is_ascii {
+                    title.len()
+                } else {
+                    title.chars().count()
+                };
+                let title_first_char = title.chars().next();
+                let (pinyin, initials) = if title_is_ascii {
+                    let mut pinyin = String::with_capacity(title.len());
+                    for b in title.bytes() {
+                        if b.is_ascii_alphanumeric() {
+                            pinyin.push(b as char);
+                        }
+                    }
+                    (pinyin, String::new())
+                } else {
+                    let mut pinyin = String::with_capacity(title.len());
+                    let mut initials = String::with_capacity(title.len());
+                    let mut has_pinyin = false;
+                    for ch in title.chars() {
+                        if let Some(syllable) = ch.to_pinyin() {
+                            let plain = syllable.plain();
+                            pinyin.push_str(plain);
+                            if let Some(first) = plain.chars().next() {
+                                initials.push(first);
+                            }
+                            has_pinyin = true;
+                        } else if ch.is_alphanumeric() {
+                            pinyin.push(ch);
+                            initials.push(ch);
+                        }
+                    }
+                    if !has_pinyin {
+                        initials.clear();
+                        initials.shrink_to_fit();
+                    }
+                    (pinyin, initials)
+                };
+                let mut words = String::new();
+                let mut tokens: Vec<TokenTerm> = Vec::new();
+                for word in title
+                    .split(|ch: char| !ch.is_alphanumeric())
+                    .filter(|w| !w.is_empty())
+                {
+                    if let Some(first) = word.chars().next() {
+                        words.push(first);
+                    }
+                    if !tokens.iter().any(|existing| existing.text == word) {
+                        let char_len = if word.is_ascii() {
+                            word.len()
+                        } else {
+                            word.chars().count()
+                        };
+                        tokens.push(TokenTerm {
+                            text: word.to_owned(),
+                            mask: char_mask(word),
+                            char_len,
+                        });
+                    }
                 }
-            }
-            let words = title.split(|ch: char| !ch.is_alphanumeric())
-                .filter_map(|word| word.chars().next()).collect();
-            let tokens = title.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_owned).collect();
-            Terms { title, subtitle: normalized(&entry.subtitle),
-                body: if entry.kind == EntryKind::Note { normalized(&entry.target) } else { String::new() },
-                pinyin, initials, words, tokens }
-        }).collect();
+                let subtitle = normalized(&entry.subtitle);
+                let subtitle_mask = if subtitle.is_empty() {
+                    0
+                } else {
+                    char_mask(&subtitle)
+                };
+                let body = if entry.kind == EntryKind::Note {
+                    normalized(&entry.target)
+                } else {
+                    String::new()
+                };
+                let body_mask = if body.is_empty() { 0 } else { char_mask(&body) };
+                Terms {
+                    title,
+                    title_mask,
+                    title_char_len,
+                    title_first_char,
+                    subtitle,
+                    subtitle_mask,
+                    body,
+                    body_mask,
+                    pinyin,
+                    initials,
+                    words,
+                    tokens,
+                }
+            })
+            .collect();
         self.entries = entries;
     }
 
-    pub fn search(&self, query: &str, limit: usize, usage: &HashMap<String, LauncherUsage>,
-        preferences: &HashMap<String, LauncherPreference>) -> Vec<Entry> {
+    pub fn search(
+        &self,
+        query: &str,
+        limit: usize,
+        usage: &HashMap<String, LauncherUsage>,
+        preferences: &HashMap<String, LauncherPreference>,
+    ) -> Vec<Entry> {
+        if limit == 0 || self.entries.is_empty() {
+            return Vec::new();
+        }
         let query = normalized(query.trim());
-        let tokens: Vec<_> = query.split_whitespace().collect();
-        let compact: String = query.chars().filter(|ch| !ch.is_whitespace()).collect();
-        let mut matches = self.entries.iter().zip(&self.terms).filter_map(|(entry, terms)| {
-            let pref = preferences.get(&entry.id);
-            if pref.is_some_and(|p| p.disabled) {
-                return None;
+        let mut disabled_ids: HashSet<&str> = HashSet::new();
+        let mut alias_scores: HashMap<&str, i64> = HashMap::new();
+        if !preferences.is_empty() {
+            let mut cache_guard = None;
+            for (id, pref) in preferences {
+                if pref.disabled {
+                    disabled_ids.insert(id.as_str());
+                    continue;
+                }
+                if query.is_empty() || pref.alias.is_empty() {
+                    continue;
+                }
+                let score = if is_already_normalized_ascii(&pref.alias) {
+                    if pref.alias == query {
+                        Some(1100)
+                    } else if pref.alias.starts_with(&query) {
+                        Some(780)
+                    } else {
+                        None
+                    }
+                } else {
+                    let cache = cache_guard.get_or_insert_with(|| {
+                        self.alias_cache
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    });
+                    if cache.len() > 4096 && !cache.contains_key(&pref.alias) {
+                        cache.clear();
+                    }
+                    let norm_alias = cache
+                        .entry(pref.alias.clone())
+                        .or_insert_with(|| normalized(&pref.alias));
+                    if *norm_alias == query {
+                        Some(1100)
+                    } else if !norm_alias.is_empty() && norm_alias.starts_with(&query) {
+                        Some(780)
+                    } else {
+                        None
+                    }
+                };
+                if let Some(score) = score {
+                    alias_scores.insert(id.as_str(), score);
+                }
             }
-            let alias = pref.map(|p| normalized(&p.alias)).unwrap_or_default();
-            let score = if query.is_empty() { 0 }
-                else if alias == query { 1100 }
-                else if terms.title == query { 1000 }
-                else if terms.title.starts_with(&query) { 800 }
-                else if !alias.is_empty() && alias.starts_with(&query) { 780 }
-                else if terms.tokens.iter().any(|word| word == &query) { 720 }
-                else if !tokens.is_empty() && tokens.iter().all(|part| terms.tokens.iter().any(|word| word.starts_with(part))) { 680 }
-                else if terms.title.contains(&query) { 600 }
-                else if !compact.is_empty() && (terms.pinyin.starts_with(&compact) || terms.initials.starts_with(&compact) || terms.words == compact) { 550 }
-                else if tokens.len() > 1 && tokens.iter().all(|part| terms.title.contains(part)) { 500 }
-                else if query.len() <= 256 && !tokens.is_empty() && tokens.iter().all(|part| terms.tokens.iter().any(|word| {
-                    let length = part.chars().count();
-                    word.starts_with(part) || (length >= 4 && word.len() <= 128 && part.len().abs_diff(word.len()) <= 2
-                        && strsim::damerau_levenshtein(word, part) <= if length >= 8 { 2 } else { 1 })
-                })) { 440 }
-                else if terms.subtitle.contains(&query) { 300 }
-                else if terms.body.contains(&query) { 260 }
-                else if query.len() <= 256 && tokens.len() == 1 { (strsim::jaro_winkler(&terms.title, &query) * 250.0) as i64 }
-                else { 0 };
-            (query.is_empty() || score >= 180).then_some((score, entry))
-        }).collect::<Vec<_>>();
-        matches.sort_by(|(a_score, a), (b_score, b)| {
-            let au = usage.get(&a.id).copied().unwrap_or_default();
-            let bu = usage.get(&b.id).copied().unwrap_or_default();
-            b_score.cmp(a_score)
-                .then_with(|| bu.favorite.cmp(&au.favorite))
-                .then_with(|| bu.launches.cmp(&au.launches))
-                .then_with(|| bu.last_used.cmp(&au.last_used))
-                .then_with(|| a.title.cmp(&b.title)).then_with(|| a.id.cmp(&b.id))
-        });
-        let mut seen = std::collections::HashSet::new();
-        matches.into_iter().filter(|(_, entry)| {
-            !matches!(entry.kind, EntryKind::Application | EntryKind::File | EntryKind::Extension)
-                || entry.target.is_empty() || seen.insert((entry.kind.as_str(), entry.target.as_str()))
-        }).take(limit).map(|(_, entry)| entry.clone()).collect()
+        }
+
+        let mut scored: Vec<(i64, usize)> = Vec::new();
+        if query.is_empty() {
+            scored.reserve(self.entries.len());
+            for (idx, entry) in self.entries.iter().enumerate() {
+                if !disabled_ids.is_empty() && disabled_ids.contains(entry.id.as_str()) {
+                    continue;
+                }
+                scored.push((0, idx));
+            }
+        } else {
+            let tokens: Vec<QueryToken<'_>> = query
+                .split_whitespace()
+                .map(|part| {
+                    let char_len = if part.is_ascii() {
+                        part.len()
+                    } else {
+                        part.chars().count()
+                    };
+                    let max_dist = if char_len >= 8 {
+                        2
+                    } else if char_len >= 4 {
+                        1
+                    } else {
+                        0
+                    };
+                    QueryToken {
+                        text: part,
+                        mask: char_mask(part),
+                        char_len,
+                        max_dist,
+                    }
+                })
+                .collect();
+            let compact_owned: Option<String> = (tokens.len() > 1)
+                .then(|| query.chars().filter(|ch| !ch.is_whitespace()).collect());
+            let compact: &str = compact_owned.as_deref().unwrap_or(query.as_str());
+            let query_mask = char_mask(&query);
+            let query_char_len = if query.is_ascii() {
+                query.len()
+            } else {
+                query.chars().count()
+            };
+            let query_first_char = query.chars().next();
+            let has_fuzzy_token =
+                query.len() <= 256 && tokens.iter().any(|t| t.max_dist > 0);
+            let allow_jw = query.len() <= 256 && tokens.len() == 1;
+            let track_cap = limit < self.entries.len();
+
+            let mut seen_ge_500: HashSet<(&'static str, &str)> = HashSet::new();
+            let mut distinct_ge_500 = 0usize;
+            let mut fallback_indices: Vec<usize> = Vec::new();
+
+            for (idx, (entry, terms)) in self.entries.iter().zip(&self.terms).enumerate() {
+                if !disabled_ids.is_empty() && disabled_ids.contains(entry.id.as_str()) {
+                    continue;
+                }
+                let alias_score = if alias_scores.is_empty() {
+                    None
+                } else {
+                    alias_scores.get(entry.id.as_str()).copied()
+                };
+                let score = if alias_score == Some(1100) {
+                    1100
+                } else if (terms.title_mask & query_mask) == query_mask {
+                    if terms.title == query {
+                        1000
+                    } else if terms.title.starts_with(&query) {
+                        800
+                    } else if alias_score == Some(780) {
+                        780
+                    } else if terms.tokens.iter().any(|word| word.text == query) {
+                        720
+                    } else if !tokens.is_empty()
+                        && tokens.iter().all(|part| {
+                            terms
+                                .tokens
+                                .iter()
+                                .any(|word| word.text.starts_with(part.text))
+                        })
+                    {
+                        680
+                    } else if terms.title.contains(&query) {
+                        600
+                    } else if !compact.is_empty()
+                        && (terms.pinyin.starts_with(compact)
+                            || (!terms.initials.is_empty()
+                                && terms.initials.starts_with(compact))
+                            || terms.words == compact)
+                    {
+                        550
+                    } else if tokens.len() > 1
+                        && tokens.iter().all(|part| terms.title.contains(part.text))
+                    {
+                        500
+                    } else {
+                        0
+                    }
+                } else if alias_score == Some(780) {
+                    780
+                } else if !compact.is_empty()
+                    && (terms.pinyin.starts_with(compact)
+                        || (!terms.initials.is_empty() && terms.initials.starts_with(compact))
+                        || terms.words == compact)
+                {
+                    550
+                } else {
+                    0
+                };
+
+                if score >= 500 {
+                    scored.push((score, idx));
+                    if track_cap && distinct_ge_500 < limit {
+                        if let Some(key) = dedup_key(entry) {
+                            if seen_ge_500.insert(key) {
+                                distinct_ge_500 += 1;
+                            }
+                        } else {
+                            distinct_ge_500 += 1;
+                        }
+                    }
+                } else if !track_cap || distinct_ge_500 < limit {
+                    fallback_indices.push(idx);
+                }
+            }
+
+            if !track_cap || distinct_ge_500 < limit {
+                let mut seen_ge_260 = seen_ge_500;
+                let mut distinct_ge_260 = distinct_ge_500;
+                let mut jw_candidates: Vec<usize> = Vec::new();
+
+                for idx in fallback_indices {
+                    let entry = &self.entries[idx];
+                    let terms = &self.terms[idx];
+                    let score = if has_fuzzy_token
+                        && tokens.iter().all(|part| {
+                            terms.tokens.iter().any(|word| {
+                                word.text.starts_with(part.text)
+                                    || (part.max_dist > 0
+                                        && word.text.len() <= 128
+                                        && part.text.len().abs_diff(word.text.len()) <= 2
+                                        && part.char_len.abs_diff(word.char_len) <= part.max_dist
+                                        && (word.mask & !part.mask).count_ones() as usize
+                                            <= part.max_dist
+                                        && (part.mask & !word.mask).count_ones() as usize
+                                            <= part.max_dist
+                                        && damerau_levenshtein_le(
+                                            &word.text,
+                                            part.text,
+                                            part.max_dist,
+                                        ))
+                            })
+                        }) {
+                        440
+                    } else if (terms.subtitle_mask & query_mask) == query_mask
+                        && terms.subtitle.contains(&query)
+                    {
+                        300
+                    } else if !terms.body.is_empty()
+                        && (terms.body_mask & query_mask) == query_mask
+                        && terms.body.contains(&query)
+                    {
+                        260
+                    } else {
+                        0
+                    };
+
+                    if score >= 260 {
+                        scored.push((score, idx));
+                        if track_cap && distinct_ge_260 < limit {
+                            if let Some(key) = dedup_key(entry) {
+                                if seen_ge_260.insert(key) {
+                                    distinct_ge_260 += 1;
+                                }
+                            } else {
+                                distinct_ge_260 += 1;
+                            }
+                        }
+                    } else if allow_jw && (!track_cap || distinct_ge_260 < limit) {
+                        jw_candidates.push(idx);
+                    }
+                }
+
+                if allow_jw && (!track_cap || distinct_ge_260 < limit) && !jw_candidates.is_empty()
+                {
+                    let mut bit_counts = [0u16; 64];
+                    for ch in query.chars() {
+                        let bit_idx = char_bit(ch).trailing_zeros() as usize;
+                        bit_counts[bit_idx] = bit_counts[bit_idx].saturating_add(1);
+                    }
+                    let mut query_bits = [(0u64, 0u16); 64];
+                    let mut query_bits_len = 0usize;
+                    for (bit_idx, &count) in bit_counts.iter().enumerate() {
+                        if count > 0 {
+                            query_bits[query_bits_len] = (1u64 << bit_idx, count);
+                            query_bits_len += 1;
+                        }
+                    }
+                    let active_bits = &query_bits[..query_bits_len];
+                    for idx in jw_candidates {
+                        let terms = &self.terms[idx];
+                        let l1 = terms.title_char_len;
+                        let l2 = query_char_len;
+                        if l1 == 0 || l2 == 0 {
+                            continue;
+                        }
+                        let sum = l1 + l2;
+                        let prod = l1 * l2;
+                        if 10 * l1.min(l2) * sum <= 11 * prod {
+                            continue;
+                        }
+                        let mut missing = 0usize;
+                        for &(bit, count) in active_bits {
+                            if (terms.title_mask & bit) == 0 {
+                                missing += count as usize;
+                            }
+                        }
+                        let m_upper = l1.min(l2.saturating_sub(missing));
+                        if 10 * m_upper * sum <= 11 * prod {
+                            continue;
+                        }
+                        if terms.title_first_char != query_first_char
+                            && 25 * m_upper * sum < 29 * prod
+                        {
+                            continue;
+                        }
+                        let score = (jaro_winkler_fast(&terms.title, &query) * 250.0) as i64;
+                        if score >= 180 {
+                            scored.push((score, idx));
+                        }
+                    }
+                }
+            }
+        }
+
+        let has_usage = !usage.is_empty();
+        let mut ranked: Vec<RankedEntry<'_>> = scored
+            .into_iter()
+            .map(|(score, index)| {
+                let entry = &self.entries[index];
+                let used = if has_usage {
+                    usage.get(&entry.id).copied().unwrap_or_default()
+                } else {
+                    LauncherUsage::default()
+                };
+                RankedEntry {
+                    score,
+                    favorite: used.favorite,
+                    launches: used.launches,
+                    last_used: used.last_used,
+                    index,
+                    entry,
+                }
+            })
+            .collect();
+
+        let cmp = |a: &RankedEntry<'_>, b: &RankedEntry<'_>| {
+            b.score
+                .cmp(&a.score)
+                .then_with(|| b.favorite.cmp(&a.favorite))
+                .then_with(|| b.launches.cmp(&a.launches))
+                .then_with(|| b.last_used.cmp(&a.last_used))
+                .then_with(|| a.entry.title.cmp(&b.entry.title))
+                .then_with(|| a.entry.id.cmp(&b.entry.id))
+                .then_with(|| a.index.cmp(&b.index))
+        };
+
+        let mut seen = HashSet::new();
+        let mut out = Vec::with_capacity(limit.min(ranked.len()));
+        if limit < ranked.len() && ranked.len() > limit.saturating_mul(2) {
+            let window = limit.saturating_add(limit / 4).min(ranked.len());
+            ranked.select_nth_unstable_by(window - 1, cmp);
+            ranked[..window].sort_unstable_by(cmp);
+            for item in &ranked[..window] {
+                if dedup_key(item.entry).is_none_or(|key| seen.insert(key)) {
+                    out.push(item.entry.clone());
+                    if out.len() >= limit {
+                        return out;
+                    }
+                }
+            }
+            ranked[window..].sort_unstable_by(cmp);
+            for item in &ranked[window..] {
+                if dedup_key(item.entry).is_none_or(|key| seen.insert(key)) {
+                    out.push(item.entry.clone());
+                    if out.len() >= limit {
+                        break;
+                    }
+                }
+            }
+            return out;
+        }
+
+        ranked.sort_unstable_by(cmp);
+        for item in ranked {
+            if dedup_key(item.entry).is_none_or(|key| seen.insert(key)) {
+                out.push(item.entry.clone());
+                if out.len() >= limit {
+                    break;
+                }
+            }
+        }
+        out
     }
 }
 
@@ -189,6 +841,14 @@ fn arithmetic_operand(expression: &str, functions: bool) -> Option<f64> {
 fn ratio_percentage(expression: &str) -> Option<String> {
     use num_traits::Zero;
     if expression.len() > 512 { return None; }
+    if !expression.contains('%')
+        && !expression
+            .as_bytes()
+            .windows(7)
+            .any(|window| window.eq_ignore_ascii_case(b"percent"))
+    {
+        return None;
+    }
     let expression = expression.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
     let value = if let Some(operand) = expression.strip_suffix(" is what %")
         .or_else(|| expression.strip_suffix(" is what percent"))
@@ -286,10 +946,18 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         (result.clone(), result)
     } else if let Some((target, unit)) = crate::conversion::exact_conversion(expression) {
         (target.replace(',', ""), format!("{target} {unit}"))
-    } else if crate::calculator_bases::claims(expression) {
-        let result = crate::calculator_bases::calculate(expression)?;
-        (result.clone(), result)
-    } else if let Some(result) = crate::calculator_bases::calculate(expression) {
+    } else if let Some(result) = {
+        let claimed = crate::calculator_bases::claims(expression);
+        if claimed || expression.contains("to") {
+            let calculated = crate::calculator_bases::calculate(expression);
+            if claimed && calculated.is_none() {
+                return None;
+            }
+            calculated
+        } else {
+            None
+        }
+    } {
         (result.clone(), result)
     } else if let Some(result) = crate::calculator_functions::quantity_calculate(expression) {
         (result.clone(), result)
@@ -696,5 +1364,107 @@ mod tests {
             },
         )]);
         assert_eq!(index.search("web", 10, &usage, &enabled_prefs)[0].id, "safari");
+    }
+
+    #[test]
+    fn fast_fuzzy_helpers_match_strsim_reference_exactly() {
+        let samples = [
+            "",
+            "a",
+            "ab",
+            "ba",
+            "ca",
+            "abc",
+            "acb",
+            "bac",
+            "bca",
+            "cab",
+            "cba",
+            "abcd",
+            "acbd",
+            "abdc",
+            "badc",
+            "calndr",
+            "calendar",
+            "safr",
+            "safari",
+            "satelite",
+            "satellite",
+            "material",
+            "orchard",
+            "project",
+            "telescope",
+            "telesc",
+            "accont",
+            "account",
+            "visaul",
+            "visual",
+            "definitely-unmatched-query-99999",
+            "orchard project 00000",
+            "café",
+            "cafe",
+        ];
+        for &a in &samples {
+            for &b in &samples {
+                for max_dist in [1usize, 2usize] {
+                    let expected = strsim::damerau_levenshtein(a, b) <= max_dist;
+                    let actual = damerau_levenshtein_le(a, b, max_dist);
+                    assert_eq!(actual, expected, "DL({a:?}, {b:?}, max={max_dist})");
+                }
+                let expected_jw = strsim::jaro_winkler(a, b);
+                let actual_jw = jaro_winkler_fast(a, b);
+                assert!(
+                    (expected_jw - actual_jw).abs() < 1e-12,
+                    "JW({a:?}, {b:?}): expected={expected_jw}, actual={actual_jw}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn alias_cache_and_partial_selection_preserve_ranking_and_dedup() {
+        let mut entries = Vec::new();
+        for i in 0..40 {
+            let mut dup = entry(&format!("dup-{i:02}"), &format!("App Item {i:02}"));
+            dup.target = "/Applications/Shared.app".into();
+            entries.push(dup);
+        }
+        for i in 0..40 {
+            let mut uniq = entry(&format!("uniq-{i:02}"), &format!("App Unique {i:02}"));
+            uniq.target = format!("/Applications/Unique{i:02}.app");
+            entries.push(uniq);
+        }
+        let mut index = SearchIndex::default();
+        index.update(entries);
+        let usage = HashMap::from([(
+            "uniq-35".into(),
+            LauncherUsage {
+                favorite: true,
+                launches: 50,
+                last_used: 999,
+            },
+        )]);
+        let prefs = HashMap::from([(
+            "uniq-12".into(),
+            LauncherPreference {
+                alias: "ＷＯＲＫ".into(),
+                hotkey: String::new(),
+                disabled: false,
+            },
+        )]);
+
+        // Unicode / fullwidth alias resolves via alias cache across repeated calls.
+        assert_eq!(index.search("work", 5, &usage, &prefs)[0].id, "uniq-12");
+        assert_eq!(index.search("wor", 5, &usage, &prefs)[0].id, "uniq-12");
+
+        // Partial selection must handle heavy target duplication in the top window cleanly.
+        let top10 = index.search("app", 10, &usage, &prefs);
+        assert_eq!(top10.len(), 10);
+        assert_eq!(top10[0].id, "uniq-35");
+        let shared_count = top10
+            .iter()
+            .filter(|e| e.target == "/Applications/Shared.app")
+            .count();
+        assert_eq!(shared_count, 1);
     }
 }

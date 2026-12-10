@@ -58,14 +58,14 @@ impl EmojiPreferences {
         let mut seen = HashSet::new();
         if self.favorites.len() > 1000
             || self.favorites.iter().any(|value| {
-                !seen.insert(value.as_str()) || !entries().iter().any(|entry| entry.value == *value)
+                !seen.insert(value.as_str()) || !families().entries.contains_key(value.as_str())
             })
         {
             bail!("favorites must contain at most 1000 distinct catalog values");
         }
         if self.custom_keywords.len() > 1000
             || self.custom_keywords.iter().any(|(value, keywords)| {
-                !entries().iter().any(|entry| entry.value == *value)
+                !families().entries.contains_key(value.as_str())
                     || keywords.is_empty()
                     || keywords.trim() != keywords
                     || keywords.chars().count() > 512
@@ -119,7 +119,7 @@ impl Store {
         if query.is_empty() || query.chars().count() > 512 {
             bail!("AI keyword must be nonempty, at most 512 characters and contain no control characters");
         }
-        if !entries().iter().any(|entry| entry.value == value) {
+        if !families().entries.contains_key(value) {
             bail!("AI keyword requires a catalog value");
         }
         let existing = prefs.custom_keywords.get(value).map(String::as_str).unwrap_or("");
@@ -193,12 +193,17 @@ fn locale_annotations(locale: EmojiLocale) -> Option<&'static HashMap<&'static s
 
 /// Returns the localized catalog name, with English fallback for known values.
 pub fn localized_name(value: &str, locale: EmojiLocale) -> Option<&'static str> {
-    locale_annotations(locale).and_then(|annotations| annotations.get(value).map(|(name, _)| *name))
-        .or_else(|| entries().iter().find(|entry| entry.value == value).map(|entry| entry.name.as_str()))
+    locale_annotations(locale)
+        .and_then(|annotations| annotations.get(value).map(|(name, _)| *name))
+        .or_else(|| families().entries.get(value).map(|entry| entry.name.as_str()))
 }
 
 fn normalized(value: &str) -> String {
-    value.nfc().flat_map(char::to_lowercase).nfc().collect()
+    if value.is_ascii() {
+        value.to_ascii_lowercase()
+    } else {
+        value.nfc().flat_map(char::to_lowercase).nfc().collect()
+    }
 }
 
 fn observed_aliases() -> &'static HashMap<String, String> {
@@ -259,19 +264,17 @@ pub fn categories() -> Vec<&'static str> {
         .collect()
 }
 
-/// Return catalog-defined skin-tone variants, including the unmodified member.
-/// Unknown values return no members; other symbols form a family of one.
-pub fn variants(value: &str) -> Vec<&'static EmojiSymbol> {
-    use std::collections::HashMap;
-    struct Families {
-        by_value: HashMap<&'static str, String>,
-        members: HashMap<String, Vec<&'static EmojiSymbol>>,
-        entries: HashMap<&'static str, &'static EmojiSymbol>,
-    }
+struct Families {
+    by_value: HashMap<&'static str, usize>,
+    members: Vec<Vec<&'static EmojiSymbol>>,
+    entries: HashMap<&'static str, &'static EmojiSymbol>,
+}
+
+fn families() -> &'static Families {
     static FAMILIES: OnceLock<Families> = OnceLock::new();
-    let families = FAMILIES.get_or_init(|| {
+    FAMILIES.get_or_init(|| {
         let entries = entries();
-        let mut members: HashMap<String, Vec<&EmojiSymbol>> = HashMap::new();
+        let mut grouped: HashMap<String, Vec<&EmojiSymbol>> = HashMap::new();
         for entry in entries {
             if !entry.value.chars().any(|c| ('🏻'..='🏿').contains(&c)) {
                 continue;
@@ -297,18 +300,21 @@ pub fn variants(value: &str) -> Vec<&'static EmojiSymbol> {
             } else {
                 format!("{base}: {}", parts.join(", "))
             };
-            members.entry(family).or_default().push(entry);
+            grouped.entry(family).or_default().push(entry);
         }
         for entry in entries {
-            if let Some(group) = members.get_mut(entry.name.as_str()) {
+            if let Some(group) = grouped.get_mut(entry.name.as_str()) {
                 group.insert(0, entry);
             }
         }
+        let mut members = Vec::with_capacity(grouped.len());
         let mut by_value = HashMap::new();
-        for (family, group) in &members {
-            for entry in group {
-                by_value.insert(entry.value.as_str(), family.clone());
+        for group in grouped.into_values() {
+            let idx = members.len();
+            for entry in &group {
+                by_value.insert(entry.value.as_str(), idx);
             }
+            members.push(group);
         }
         Families {
             by_value,
@@ -318,39 +324,61 @@ pub fn variants(value: &str) -> Vec<&'static EmojiSymbol> {
                 .map(|entry| (entry.value.as_str(), entry))
                 .collect(),
         }
-    });
-    if let Some(family) = families.by_value.get(value) {
-        return families.members[family].clone();
+    })
+}
+
+fn family_members(value: &str) -> Option<&'static [&'static EmojiSymbol]> {
+    let families = families();
+    families
+        .by_value
+        .get(value)
+        .map(|&idx| families.members[idx].as_slice())
+}
+
+/// Return catalog-defined skin-tone variants, including the unmodified member.
+/// Unknown values return no members; other symbols form a family of one.
+pub fn variants(value: &str) -> Vec<&'static EmojiSymbol> {
+    if let Some(group) = family_members(value) {
+        return group.to_vec();
     }
-    families.entries.get(value).copied().into_iter().collect()
+    families().entries.get(value).copied().into_iter().collect()
 }
 
 pub fn preferred_variant(
     value: &str,
     default_skin_tone: Option<SkinTone>,
 ) -> Option<&'static EmojiSymbol> {
-    let family = variants(value);
-    let exact = family.iter().copied().find(|entry| entry.value == value)?;
+    let exact = *families().entries.get(value)?;
+    let Some(tone_choice) = default_skin_tone else {
+        return Some(exact);
+    };
     if value.chars().any(|c| ('🏻'..='🏿').contains(&c)) {
         return Some(exact);
     }
-    let tone = match default_skin_tone {
-        Some(SkinTone::Light) => '🏻',
-        Some(SkinTone::MediumLight) => '🏼',
-        Some(SkinTone::Medium) => '🏽',
-        Some(SkinTone::MediumDark) => '🏾',
-        Some(SkinTone::Dark) => '🏿',
-        None => return Some(exact),
+    let Some(family) = family_members(value) else {
+        return Some(exact);
+    };
+    let tone = match tone_choice {
+        SkinTone::Light => '🏻',
+        SkinTone::MediumLight => '🏼',
+        SkinTone::Medium => '🏽',
+        SkinTone::MediumDark => '🏾',
+        SkinTone::Dark => '🏿',
     };
     family
-        .into_iter()
+        .iter()
+        .copied()
         .find(|entry| {
-            let modifiers: Vec<_> = entry
-                .value
-                .chars()
-                .filter(|c| ('🏻'..='🏿').contains(c))
-                .collect();
-            !modifiers.is_empty() && modifiers.iter().all(|c| *c == tone)
+            let mut has_modifier = false;
+            for c in entry.value.chars() {
+                if ('🏻'..='🏿').contains(&c) {
+                    if c != tone {
+                        return false;
+                    }
+                    has_modifier = true;
+                }
+            }
+            has_modifier
         })
         .or(Some(exact))
 }
@@ -381,7 +409,22 @@ pub fn search_in_category_locale(query: &str, limit: usize, prefs: &EmojiPrefere
     if limit == 0 {
         return Vec::new();
     }
-    let exact_query = entries().iter().any(|entry| entry.value == query.trim());
+    if prefs.default_skin_tone.is_none() {
+        if category.is_none() && prefs.favorites.is_empty() {
+            return search_with_keywords(query, limit, Some(&prefs.custom_keywords), locale);
+        }
+        let mut matches = search_with_keywords(query, entries().len(), Some(&prefs.custom_keywords), locale);
+        if let Some(category) = category {
+            matches.retain(|entry| entry.category == category);
+        }
+        if !prefs.favorites.is_empty() {
+            let favorites: HashSet<_> = prefs.favorites.iter().map(String::as_str).collect();
+            matches.sort_by_key(|entry| !favorites.contains(entry.value.as_str()));
+        }
+        matches.truncate(limit);
+        return matches;
+    }
+    let exact_query = families().entries.contains_key(query.trim());
     let favorites: HashSet<_> = prefs.favorites.iter().map(String::as_str).collect();
     let mut seen = HashSet::new();
     let mut matches: Vec<_> =
@@ -443,13 +486,39 @@ pub fn inline_suggestions(
     inline_suggestions_locale(query, limit, prefs, usage, EmojiLocale::English)
 }
 
-pub fn inline_suggestions_locale(query: &str, limit: usize, prefs: &EmojiPreferences, usage: &HashMap<String, crate::LauncherUsage>, locale: EmojiLocale) -> Vec<&'static EmojiSymbol> {
-    if limit == 0 { return Vec::new(); }
+pub fn inline_suggestions_locale(
+    query: &str,
+    limit: usize,
+    prefs: &EmojiPreferences,
+    usage: &HashMap<String, crate::LauncherUsage>,
+    locale: EmojiLocale,
+) -> Vec<&'static EmojiSymbol> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let emoji_usage: HashMap<&str, crate::LauncherUsage> = usage
+        .iter()
+        .filter_map(|(key, value)| {
+            key.strip_prefix("emoji:")
+                .filter(|_| value.launches != 0 || value.last_used != 0)
+                .map(|emoji| (emoji, *value))
+        })
+        .collect();
+    if emoji_usage.is_empty() {
+        return search_with_preferences_locale(query, limit, prefs, locale);
+    }
     let mut matches = search_with_preferences_locale(query, entries().len(), prefs, locale);
     let favorites: HashSet<_> = prefs.favorites.iter().map(String::as_str).collect();
     matches.sort_by_key(|entry| {
-        let used = usage.get(&format!("emoji:{}", entry.value)).copied().unwrap_or_default();
-        (!favorites.contains(entry.value.as_str()), std::cmp::Reverse(used.launches), std::cmp::Reverse(used.last_used))
+        let used = emoji_usage
+            .get(entry.value.as_str())
+            .copied()
+            .unwrap_or_default();
+        (
+            !favorites.contains(entry.value.as_str()),
+            std::cmp::Reverse(used.launches),
+            std::cmp::Reverse(used.last_used),
+        )
     });
     matches.truncate(limit);
     matches
@@ -481,8 +550,13 @@ fn search_with_keywords(
     let terms: Vec<_> = query.split_whitespace().collect();
     let observed_alias = observed_aliases().get(&query);
     let fields = search_fields(locale);
-    let custom_keywords: HashMap<_, _> = custom_keywords.into_iter().flat_map(|keywords| keywords.iter())
-        .map(|(value, keywords)| (value.as_str(), normalized(keywords))).collect();
+    let custom_keywords: HashMap<_, _> = custom_keywords
+        .into_iter()
+        .flat_map(|keywords| keywords.iter())
+        .map(|(value, keywords)| (value.as_str(), normalized(keywords)))
+        .collect();
+    let has_custom = !custom_keywords.is_empty();
+    let has_locale = locale != EmojiLocale::English;
     let mut matches: Vec<_> = entries()
         .iter()
         .enumerate()
@@ -493,7 +567,9 @@ fn search_with_keywords(
             let category = &fields.category;
             let local_name = &fields.local_name;
             let local_keywords = &fields.local_keywords;
-            let custom = custom_keywords.get(entry.value.as_str());
+            let custom = has_custom
+                .then(|| custom_keywords.get(entry.value.as_str()))
+                .flatten();
             if entry.value == original {
                 return Some((0u8, index, entry));
             }
@@ -501,19 +577,21 @@ fn search_with_keywords(
                 name.contains(term)
                     || keywords.contains(term)
                     || category.contains(term)
-                    || custom.as_ref().is_some_and(|custom| custom.contains(term))
-                    || local_name.contains(term)
-                    || local_keywords.contains(term)
+                    || custom.is_some_and(|custom| custom.contains(term))
+                    || (has_locale && (local_name.contains(term) || local_keywords.contains(term)))
             }) {
                 return None;
             }
             let rank = if observed_alias.is_some_and(|value| *value == entry.value) {
                 1
-            } else if *name == query || *local_name == query {
+            } else if *name == query || (has_locale && *local_name == query) {
                 2
-            } else if name.starts_with(&query) || local_name.starts_with(&query) {
+            } else if name.starts_with(&query) || (has_locale && local_name.starts_with(&query)) {
                 3
-            } else if terms.iter().all(|term| name.contains(term) || local_name.contains(term)) {
+            } else if terms
+                .iter()
+                .all(|term| name.contains(term) || (has_locale && local_name.contains(term)))
+            {
                 4
             } else {
                 5
@@ -1015,5 +1093,46 @@ mod tests {
         assert_eq!(search("face", 2).len(), 2);
         assert!(search("face", 0).is_empty());
         assert!(search("not-a-real-unicode-symbol-query", 10).is_empty());
+    }
+
+    #[test]
+    fn preferred_variant_short_circuit_and_inline_suggestions_preserve_ordering() {
+        assert_eq!(preferred_variant("👍", None).unwrap().value, "👍");
+        assert_eq!(preferred_variant("👍🏽", None).unwrap().value, "👍🏽");
+        assert!(preferred_variant("not-an-emoji", None).is_none());
+
+        let prefs = EmojiPreferences {
+            favorites: vec!["🚀".into()],
+            default_skin_tone: None,
+            ..Default::default()
+        };
+        let mut usage = HashMap::from([
+            (
+                "app:com.apple.Safari".to_owned(),
+                crate::LauncherUsage {
+                    launches: 99,
+                    last_used: 999,
+                    ..Default::default()
+                },
+            ),
+            (
+                "emoji:🔥".to_owned(),
+                crate::LauncherUsage {
+                    launches: 12,
+                    last_used: 500,
+                    ..Default::default()
+                },
+            ),
+        ]);
+        let suggested = inline_suggestions("", 5, &prefs, &usage);
+        assert_eq!(suggested[0].value, "🚀");
+        assert_eq!(suggested[1].value, "🔥");
+
+        // When no emoji usage entries exist, inline_suggestions matches search_with_preferences.
+        usage.remove("emoji:🔥");
+        assert_eq!(
+            inline_suggestions("smile", 10, &prefs, &usage),
+            search_with_preferences("smile", 10, &prefs)
+        );
     }
 }
