@@ -2774,6 +2774,11 @@
     "選擇片段 JSON 檔案以在匯入前預覽。",
     "インポート前に確認するスニペット JSON ファイルを選択してください。"
   ],
+  "Choose a target display to move tiled windows and their layout": [
+    "选择目标显示器并迁移平铺窗口及布局",
+    "選擇目標顯示器並遷移並排視窗與佈局",
+    "タイル配置したウィンドウとレイアウトの移動先ディスプレイを選択"
+  ],
   "Choose an Alfred snippet .json file or collection folder to preview before importing locally.": [
     "选择 Alfred 片段 .json 文件或集合文件夹以在本地导入前预览。",
     "選擇 Alfred 片段 .json 檔案或集合資料夾以在本機匯入前預覽。",
@@ -3704,6 +3709,11 @@
     "確認刪除未釘選",
     "未固定削除を確定"
   ],
+  "Connect a second active display to move tiled windows": [
+    "请连接第二台可用显示器以移动平铺窗口",
+    "請連接第二台可用顯示器以移動並排視窗",
+    "タイル配置したウィンドウを移動するには 2 台目のアクティブなディスプレイを接続してください"
+  ],
   "Connect the XCast Chromium extension first to autofill active tab Quicklinks": [
     "请先连接 XCast Chromium 浏览器扩展以自动填充当前标签页快捷链接",
     "請先連接 XCast Chromium 瀏覽器擴充功能以自動填入目前分頁快速連結",
@@ -4373,6 +4383,11 @@
     "无法加载表情符号偏好设置",
     "無法載入表情符號偏好設定",
     "絵文字の設定を読み込めませんでした"
+  ],
+  "Could not move any tiled windows to target display": [
+    "无法将任何平铺窗口移动到目标显示器",
+    "無法將任何並排視窗移動到目標顯示器",
+    "タイル配置したウィンドウを移動先ディスプレイに移動できませんでした"
   ],
   "Could not open extension confirmation": [
     "无法打开扩展确认窗口",
@@ -5433,6 +5448,11 @@
     "显示器",
     "顯示器",
     "ディスプレイ"
+  ],
+  "Display Layout": [
+    "显示器布局",
+    "顯示器佈局",
+    "ディスプレイレイアウト"
   ],
   "Display Name": [
     "显示名称",
@@ -7083,6 +7103,11 @@
     "筛选标签",
     "篩選標籤",
     "タグを絞り込む"
+  ],
+  "Filter target display (e.g. next, prev, 1, 2, 2560x1440)": [
+    "筛选目标显示器（如 next、prev、1、2、2560x1440）",
+    "篩選目標顯示器（如 next、prev、1、2、2560x1440）",
+    "移動先ディスプレイを絞り込む（例：next、prev、1、2、2560x1440）"
   ],
   "Filter tile layouts or type custom CxR (e.g. 4x2, 5x2, 3x3)…": [
     "筛选平铺布局或输入自定义 CxR（如 4x2、5x2、3x3）…",
@@ -9049,6 +9074,11 @@
     "地點或會議連結",
     "場所またはリンク"
   ],
+  "Lock": [
+    "锁定",
+    "鎖定",
+    "ロック"
+  ],
   "Lock Screen": [
     "锁定屏幕",
     "鎖定螢幕",
@@ -9078,6 +9108,11 @@
     "锁屏、睡眠、音量、清倒废纸篓与需要确认的电源操作",
     "鎖定螢幕、睡眠、音量、清空垃圾桶與需要確認的電源操作",
     "ロック、スリープ、音量、ゴミ箱・確認付き電源操作"
+  ],
+  "Locked": [
+    "已锁定",
+    "已鎖定",
+    "ロック中"
   ],
   "Log In": [
     "登录",
@@ -9504,6 +9539,11 @@
     "遺失",
     "見つかりません"
   ],
+  "Mode": [
+    "模式",
+    "模式",
+    "モード"
+  ],
   "Model": [
     "模型",
     "模型",
@@ -9559,6 +9599,31 @@
     "上移後備指令",
     "フォールバックを上へ移動"
   ],
+  "Move Tiled Windows Here": [
+    "将平铺窗口移至此显示器",
+    "將並排視窗移至此顯示器",
+    "タイル配置ウィンドウをここに移動"
+  ],
+  "Move Tiled Windows to Display": [
+    "将平铺窗口移动到显示器",
+    "將並排視窗移動到顯示器",
+    "タイル配置ウィンドウを指定ディスプレイへ移動"
+  ],
+  "Move Tiled Windows to Display…": [
+    "将平铺窗口移动到显示器…",
+    "將並排視窗移動到顯示器…",
+    "タイル配置ウィンドウを指定ディスプレイへ移動…"
+  ],
+  "Move Tiled Windows to Next Display": [
+    "将平铺窗口移动到下一个显示器",
+    "將並排視窗移動到下一個顯示器",
+    "タイル配置ウィンドウを次のディスプレイへ移動"
+  ],
+  "Move Tiled Windows to Previous Display": [
+    "将平铺窗口移动到上一个显示器",
+    "將並排視窗移動到上一個顯示器",
+    "タイル配置ウィンドウを前のディスプレイへ移動"
+  ],
   "Move Up": [
     "上移",
     "上移",
@@ -9588,6 +9653,21 @@
     "确定将所选项目移至废纸篓吗？",
     "確定將所選項目丟到垃圾桶嗎？",
     "選択した項目をゴミ箱に入れますか？"
+  ],
+  "Move tiled windows and their layout to target display": [
+    "将平铺窗口及其布局移动到目标显示器",
+    "將並排視窗與其佈局移動到目標顯示器",
+    "タイル配置したウィンドウとレイアウトを移動先ディスプレイへ移動"
+  ],
+  "Move tiled windows and their layout to the next active display": [
+    "将平铺窗口及其布局移动到下一个可用显示器",
+    "將並排視窗與其佈局移動到下一個可用顯示器",
+    "タイル配置したウィンドウとレイアウトを次のアクティブなディスプレイへ移動"
+  ],
+  "Move tiled windows and their layout to the previous active display": [
+    "将平铺窗口及其布局移动到上一个可用显示器",
+    "將並排視窗與其佈局移動到上一個可用顯示器",
+    "タイル配置したウィンドウとレイアウトを前のアクティブなディスプレイへ移動"
   ],
   "Move to Folder": [
     "移动到文件夹",
@@ -9648,6 +9728,16 @@
     "已移到废纸篓：",
     "已移到垃圾桶：",
     "ゴミ箱に移動しました："
+  ],
+  "Moved {count} window to {detail}": [
+    "已将 {count} 个窗口移动到 {detail}",
+    "已將 {count} 個視窗移動到 {detail}",
+    "{count} 個のウィンドウを {detail} へ移動しました"
+  ],
+  "Moved {count} windows to {detail}": [
+    "已将 {count} 个窗口移动到 {detail}",
+    "已將 {count} 個視窗移動到 {detail}",
+    "{count} 個のウィンドウを {detail} へ移動しました"
   ],
   "Moving items…": [
     "正在移动项目…",
@@ -10239,6 +10329,16 @@
     "沒有匹配的設定",
     "一致する設定がありません"
   ],
+  "No matching target display": [
+    "没有匹配的目标显示器",
+    "沒有相符的目標顯示器",
+    "一致する移動先ディスプレイがありません"
+  ],
+  "No matching target display for `{query}`": [
+    "没有与 `{query}` 匹配的目标显示器",
+    "沒有與 `{query}` 相符的目標顯示器",
+    "`{query}` に一致する移動先ディスプレイがありません"
+  ],
   "No matching tiling layouts. Type a grid such as 4x2, 5x2, or 3x4.": [
     "没有匹配的平铺布局。可输入自定义网格，如 4x2、5x2 或 3x4。",
     "找不到符合的並排佈局。請輸入自訂網格，例如 4x2、5x2 或 3x4。",
@@ -10253,6 +10353,16 @@
     "未选择模型",
     "未選取模型",
     "モデル未選択"
+  ],
+  "No movable windows found on display `{id}`": [
+    "在显示器 `{id}` 上未找到可移动窗口",
+    "在顯示器 `{id}` 上找不到可移動的視窗",
+    "ディスプレイ `{id}` に移動可能なウィンドウが見つかりません"
+  ],
+  "No movable windows on display `{id}` ({detail})": [
+    "显示器 `{id}` 上没有可移动窗口（{detail}）",
+    "顯示器 `{id}` 上沒有可移動的視窗（{detail}）",
+    "ディスプレイ `{id}` に移動可能なウィンドウがありません（{detail}）"
   ],
   "No online calculator match found": [
     "未找到匹配的在线计算器结果",
@@ -10503,6 +10613,11 @@
     "未检测到视频采集摄像头",
     "未偵測到視訊擷取攝影機",
     "ビデオカメラが見つかりません"
+  ],
+  "No windows could be moved to target display": [
+    "没有窗口可移动到目标显示器",
+    "沒有視窗可移動到目標顯示器",
+    "移動先ディスプレイへ移動できるウィンドウがありません"
   ],
   "No windows could be tiled": [
     "没有任何窗口可被平铺",
@@ -11909,6 +12024,11 @@
     "已釘選",
     "ピン留め済み"
   ],
+  "Pinned Layout": [
+    "锁定布局",
+    "鎖定佈局",
+    "ロック済みレイアウト"
+  ],
   "Pinned calculation": [
     "已固定计算",
     "已釘選計算",
@@ -11958,6 +12078,11 @@
     "预计槽位分配",
     "預計槽位分配",
     "割り当て予定のスロット"
+  ],
+  "Planned Window Positions": [
+    "计划窗口位置",
+    "預定視窗位置",
+    "予定されたウィンドウ位置"
   ],
   "Play / Pause Media": [
     "播放 / 暂停媒体",
@@ -12163,6 +12288,11 @@
     "正在为 AI 准备文件…",
     "正在為 AI 準備檔案…",
     "AI 用にファイルを準備中…"
+  ],
+  "Preserve & Transfer": [
+    "保持并迁移锁定",
+    "保留並轉移鎖定",
+    "ロックを保持して引き継ぐ"
   ],
   "Preset filled — click Save & Activate to apply": [
     "已填入预设 — 点击「保存并激活」以应用",
@@ -12498,6 +12628,11 @@
     "提示词模板",
     "提示詞範本",
     "プロンプトテンプレート"
+  ],
+  "Proportional Display Layout": [
+    "按比例迁移显示器布局",
+    "依比例遷移顯示器佈局",
+    "ディスプレイレイアウトを比例維持で配置"
   ],
   "Protect your account with RFC 6238 TOTP 2FA and single-use recovery codes. Organizations with require_2fa enforce 2FA on login.": [
     "使用 RFC 6238 TOTP 双因素认证和一次性恢复码保护您的账号。启用 require_2fa 的组织将在登录时强制要求 2FA。",
@@ -13443,6 +13578,11 @@
     "需要辅助功能权限（替换输入文本）与输入监控权限（匹配关键词）。仅在需要跨应用展开时授权。关键词和设置保存在本地。",
     "需要輔助功能權限（替換輸入文本）與輸入監控權限（匹配關鍵詞）。僅在需要跨應用展開時授權。關鍵詞和設定保存在本地。",
     "アクセシビリティ（入力の置換）と入力監視（キーワードの検出）が必要です。アプリ間の展開を使う場合に許可してください。キーワードと設定はローカルに保存されます。"
+  ],
+  "Requires at least two active displays": [
+    "至少需要两个可用显示器",
+    "至少需要兩個可用顯示器",
+    "少なくとも 2 台のアクティブなディスプレイが必要です"
   ],
   "Requires macOS Accessibility / Input Monitoring permission": [
     "需要 macOS 辅助功能 / 输入监控权限",
@@ -16274,6 +16414,11 @@
     "來源語言",
     "ソース言語"
   ],
+  "Source display `{id}` is unavailable": [
+    "源显示器 `{id}` 不可用",
+    "來源顯示器 `{id}` 無法使用",
+    "元のディスプレイ `{id}` は利用できません"
+  ],
   "Space for next option": [
     "空格选择下一项",
     "空格選擇下一項",
@@ -16654,6 +16799,11 @@
     "切換顯示器",
     "ディスプレイを切り替え"
   ],
+  "Switch Source Display": [
+    "切换源显示器",
+    "切換來源顯示器",
+    "元のディスプレイを切り替え"
+  ],
   "Switch Target Display": [
     "切换目标显示器",
     "切換目標顯示器",
@@ -16944,6 +17094,11 @@
     "標籤已更新",
     "タグを更新しました"
   ],
+  "Target": [
+    "目标",
+    "目標",
+    "移動先"
+  ],
   "Target Bounds": [
     "目标位置与大小",
     "目標位置與大小",
@@ -16978,6 +17133,16 @@
     "目标桌面 `{tid}` 不可用",
     "目標桌面 `{tid}` 無法使用",
     "対象デスクトップ `{tid}` は利用できません"
+  ],
+  "Target display `{id}` is the same as the source display": [
+    "目标显示器 `{id}` 与源显示器相同",
+    "目標顯示器 `{id}` 與來源顯示器相同",
+    "移動先ディスプレイ `{id}` が元のディスプレイと同じです"
+  ],
+  "Target display is unavailable": [
+    "目标显示器不可用",
+    "目標顯示器無法使用",
+    "移動先ディスプレイは利用できません"
   ],
   "Team": [
     "团队",
@@ -17999,6 +18164,11 @@
     "解鎖並排視窗",
     "タイル配置ウィンドウのロックを解除"
   ],
+  "Unlocked": [
+    "未锁定",
+    "未鎖定",
+    "ロック解除"
+  ],
   "Unlocked tiled windows": [
     "已解锁平铺窗口",
     "已解鎖並排視窗",
@@ -18934,6 +19104,11 @@
     "名稱",
     "名前"
   ],
+  "next, prev, 1, 2…": [
+    "next、prev、1、2…",
+    "next、prev、1、2…",
+    "next、prev、1、2…"
+  ],
   "opening a file, application, or URL handler": [
     "打开文件、应用或网址处理程序",
     "開啟檔案、應用程式或網址處理程式",
@@ -19148,6 +19323,26 @@
     "{label} 失败：{error}",
     "{label} 失敗：{error}",
     "{label} に失敗しました：{error}"
+  ],
+  "{role} display `{id}` is a fullscreen Space": [
+    "{role} 显示器 `{id}` 为全屏空间",
+    "{role} 顯示器 `{id}` 為全螢幕空間",
+    "{role} ディスプレイ `{id}` はフルスクリーンスペースです"
+  ],
+  "{role} display `{id}` is an inactive Space": [
+    "{role} 显示器 `{id}` 为非活动空间",
+    "{role} 顯示器 `{id}` 為非使用中空間",
+    "{role} ディスプレイ `{id}` は非アクティブなスペースです"
+  ],
+  "{role} display `{id}` is not a usable active display": [
+    "{role} 显示器 `{id}` 不是可用的活动显示器",
+    "{role} 顯示器 `{id}` 不是可用的使用中顯示器",
+    "{role} ディスプレイ `{id}` は利用可能なアクティブディスプレイではありません"
+  ],
+  "{role} display `{id}` is unavailable": [
+    "{role} 显示器 `{id}` 不可用",
+    "{role} 顯示器 `{id}` 無法使用",
+    "{role} ディスプレイ `{id}` は利用できません"
   ],
   "{words}w · {chars}c": [
     "{words} 词 · {chars} 字符",
