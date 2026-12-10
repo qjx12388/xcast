@@ -849,6 +849,16 @@ pub struct SettingsWindow {
     selected_ext_help_expanded: bool,
     selected_ext_mcp_reviews: Vec<extension::DeclaredMcpReview>,
     selected_ext_mcp_error: Option<String>,
+    commands_revision: u64,
+    cached_filtered_key: Option<(
+        u64,
+        ExtensionFilter,
+        String,
+        xcast_core::emoji_symbols::EmojiLocale,
+    )>,
+    cached_filtered_indices: Vec<usize>,
+    cached_ext_group_key: Option<(u64, String)>,
+    cached_ext_group: Option<ExtensionGroupSummary>,
 }
 
 impl SettingsWindow {
@@ -1109,6 +1119,11 @@ impl SettingsWindow {
             selected_ext_help_expanded: false,
             selected_ext_mcp_reviews: Vec::new(),
             selected_ext_mcp_error: None,
+            commands_revision: 0,
+            cached_filtered_key: None,
+            cached_filtered_indices: Vec::new(),
+            cached_ext_group_key: None,
+            cached_ext_group: None,
         };
         this.refresh_disk_state();
         this.prefill_active_ai_profile_if_blank(cx);
@@ -1164,6 +1179,7 @@ impl SettingsWindow {
         self.fallback_enabled = init.fallback_enabled;
         self.fallback_commands = init.fallback_commands;
         self.commands = init.commands;
+        self.commands_revision = self.commands_revision.wrapping_add(1);
     }
 
     fn set_tab(&mut self, tab: SettingsTab, refresh_launcher: bool, cx: &mut Context<Self>) {
@@ -1294,15 +1310,51 @@ impl SettingsWindow {
         self.fallback_enabled = launcher.fallback_config.enabled;
         self.fallback_commands = launcher.fallback_config.commands.clone();
         self.commands = launcher.settings_command_entries();
+        self.commands_revision = self.commands_revision.wrapping_add(1);
         if let Ok(text) = launcher_hotkey::settings_text() {
             self.hotkey_text = text;
         }
     }
 
+    fn ensure_filtered_extension_indices(&mut self, query: &str) {
+        let locale = i18n::emoji_locale();
+        let cache_hit = self
+            .cached_filtered_key
+            .as_ref()
+            .is_some_and(|(rev, filter, q, loc)| {
+                *rev == self.commands_revision
+                    && *filter == self.extension_filter
+                    && q == query
+                    && *loc == locale
+            });
+        if !cache_hit {
+            self.cached_filtered_indices =
+                filter_extension_rows(&self.commands, self.extension_filter, query);
+            self.cached_filtered_key = Some((
+                self.commands_revision,
+                self.extension_filter,
+                query.to_owned(),
+                locale,
+            ));
+        }
+    }
+
+    fn cached_extension_group_summary(&mut self, entry: &Entry) -> Option<ExtensionGroupSummary> {
+        let cache_hit = self
+            .cached_ext_group_key
+            .as_ref()
+            .is_some_and(|(rev, id)| *rev == self.commands_revision && id == &entry.id);
+        if !cache_hit {
+            self.cached_ext_group = summarize_extension_group(&self.commands, entry);
+            self.cached_ext_group_key = Some((self.commands_revision, entry.id.clone()));
+        }
+        self.cached_ext_group.clone()
+    }
+
     fn sync_selected_alias(&mut self, cx: &mut Context<Self>) {
         let query = self.extensions_query_input.read(cx).text().to_owned();
-        let indices = filter_extension_rows(&self.commands, self.extension_filter, &query);
-        if indices.is_empty() {
+        self.ensure_filtered_extension_indices(&query);
+        if self.cached_filtered_indices.is_empty() {
             self.selected_ext_row = 0;
             if self.selected_command_id.take().is_some() {
                 self.alias_input.update(cx, |input, cx| input.set_text("", cx));
@@ -1312,10 +1364,10 @@ impl SettingsWindow {
             self.sync_selected_extension_details();
             return;
         }
-        if self.selected_ext_row >= indices.len() {
-            self.selected_ext_row = indices.len() - 1;
+        if self.selected_ext_row >= self.cached_filtered_indices.len() {
+            self.selected_ext_row = self.cached_filtered_indices.len() - 1;
         }
-        let (entry, pref) = &self.commands[indices[self.selected_ext_row]];
+        let (entry, pref) = &self.commands[self.cached_filtered_indices[self.selected_ext_row]];
         if self.selected_command_id.as_deref() != Some(&entry.id) {
             self.selected_command_id = Some(entry.id.clone());
             self.confirm_disable_ext = None;
@@ -2031,7 +2083,8 @@ impl SettingsWindow {
             && !self.extensions_query_input.read(cx).focus_handle(cx).is_focused(window)
         {
             let query = self.extensions_query_input.read(cx).text().to_owned();
-            let count = filter_extension_rows(&self.commands, self.extension_filter, &query).len();
+            self.ensure_filtered_extension_indices(&query);
+            let count = self.cached_filtered_indices.len();
             if count > 0 {
                 if key.key == "down" {
                     self.selected_ext_row = (self.selected_ext_row + 1).min(count - 1);
@@ -2801,12 +2854,11 @@ impl SettingsWindow {
                     }),
                 ),
         );
-        for (idx, preset) in theme::CustomTheme::presets().into_iter().enumerate() {
+        for (idx, (preset, palette_preview)) in theme::CustomTheme::preset_palettes().iter().enumerate() {
             let is_active = active_custom.as_deref() == Some(preset.name.as_str());
-            let palette_preview = preset.to_palette().ok();
             let preset_name = preset.name.clone();
             let preset_for_click = preset.clone();
-            let mut pill = div()
+            let pill = div()
                 .id(("theme-preset", idx))
                 .px_2p5()
                 .h(px(28.))
@@ -2819,13 +2871,11 @@ impl SettingsWindow {
                 .items_center()
                 .gap_1p5()
                 .text_size(px(12.))
-                .text_color(colors.text);
-            if let Some(p) = palette_preview {
-                pill = pill
-                    .child(div().size(px(8.)).rounded_full().bg(p.background))
-                    .child(div().size(px(8.)).rounded_full().bg(p.focus));
-            }
-            pill = pill.child(preset_name).on_mouse_down(
+                .text_color(colors.text)
+                .child(div().size(px(8.)).rounded_full().bg(palette_preview.background))
+                .child(div().size(px(8.)).rounded_full().bg(palette_preview.focus))
+                .child(preset_name)
+                .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
                     match theme::CustomTheme::save_active(Some(&preset_for_click)) {
@@ -3164,8 +3214,8 @@ impl SettingsWindow {
         }
 
         let query = self.extensions_query_input.read(cx).text().to_owned();
-        let filtered_indices = filter_extension_rows(&self.commands, self.extension_filter, &query);
-        let selected_idx = filtered_indices.get(self.selected_ext_row).copied();
+        self.ensure_filtered_extension_indices(&query);
+        let selected_idx = self.cached_filtered_indices.get(self.selected_ext_row).copied();
 
         let header = div()
             .h(px(32.))
@@ -3185,7 +3235,7 @@ impl SettingsWindow {
             .child(div().w(px(108.)).child(i18n::text("Hotkey")));
 
         let mut list = div().flex().flex_col();
-        if filtered_indices.is_empty() {
+        if self.cached_filtered_indices.is_empty() {
             list = list.child(
                 div()
                     .p_6()
@@ -3194,7 +3244,7 @@ impl SettingsWindow {
                     .child(i18n::text("No matching commands")),
             );
         } else {
-            for (row_pos, &idx) in filtered_indices.iter().take(200).enumerate() {
+            for (row_pos, &idx) in self.cached_filtered_indices.iter().take(200).enumerate() {
                 let (entry, pref) = &self.commands[idx];
                 let selected = row_pos == self.selected_ext_row;
                 let disabled = pref.disabled;
@@ -3362,14 +3412,18 @@ impl SettingsWindow {
             let cmd_id_record = cmd_id.clone();
             let cmd_id_clear_hotkey = cmd_id.clone();
             let cmd_id_open = cmd_id.clone();
-            let ext_dir = if entry.kind == EntryKind::Extension && !entry.id.starts_with("remote-extension:") {
+            let ext_dir = if self.selected_command_id.as_deref() == Some(entry.id.as_str()) {
+                self.selected_ext_dir.clone()
+            } else if entry.kind == EntryKind::Extension
+                && !entry.id.starts_with("remote-extension:")
+            {
                 serde_json::from_str::<crate::extension::ExtensionTarget>(&entry.target)
                     .ok()
                     .map(|t| t.directory)
             } else {
                 None
             };
-            let ext_group = summarize_extension_group(&self.commands, &entry);
+            let ext_group = self.cached_extension_group_summary(&entry);
             let ext_disable_confirming = ext_group.as_ref().is_some_and(|g| {
                 self.confirm_disable_ext.as_deref() == Some(g.group_key.as_str())
             });

@@ -1,9 +1,118 @@
-use std::{collections::BTreeMap, io::Read, os::unix::fs::OpenOptionsExt, path::PathBuf};
+use std::{
+    collections::{hash_map::DefaultHasher, BTreeMap, VecDeque},
+    hash::{Hash, Hasher},
+    io::Read,
+    os::unix::fs::OpenOptionsExt,
+    path::PathBuf,
+    sync::{Mutex, OnceLock},
+};
 
 use serde_json::{json, Value};
 use xcast_core::{Entry, EntryKind, StoreIndex, StorePackageManifest};
 
 use crate::extension::{encode_path, ExtensionTarget};
+
+const STORE_FILTER_CACHE_CAPACITY: usize = 8;
+
+struct StoreFilterCacheEntry {
+    source_fp: u64,
+    limit: usize,
+    entries: Vec<(bool, String)>,
+    last_query: String,
+    last_matched: Vec<usize>,
+    last_visible_fp: u64,
+}
+
+fn store_filter_cache() -> &'static Mutex<VecDeque<StoreFilterCacheEntry>> {
+    static CACHE: OnceLock<Mutex<VecDeque<StoreFilterCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(STORE_FILTER_CACHE_CAPACITY)))
+}
+
+#[cfg(test)]
+thread_local! {
+    static STORE_FILTER_REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn hash_json_value<H: Hasher>(value: &Value, hasher: &mut H) {
+    match value {
+        Value::Null => 0u8.hash(hasher),
+        Value::Bool(b) => {
+            1u8.hash(hasher);
+            b.hash(hasher);
+        }
+        Value::Number(n) => {
+            2u8.hash(hasher);
+            if let Some(i) = n.as_i64() {
+                0u8.hash(hasher);
+                i.hash(hasher);
+            } else if let Some(u) = n.as_u64() {
+                1u8.hash(hasher);
+                u.hash(hasher);
+            } else if let Some(f) = n.as_f64() {
+                2u8.hash(hasher);
+                f.to_bits().hash(hasher);
+            }
+        }
+        Value::String(s) => {
+            3u8.hash(hasher);
+            s.hash(hasher);
+        }
+        Value::Array(items) => {
+            4u8.hash(hasher);
+            items.len().hash(hasher);
+            for item in items {
+                hash_json_value(item, hasher);
+            }
+        }
+        Value::Object(map) => {
+            5u8.hash(hasher);
+            map.len().hash(hasher);
+            for (k, v) in map {
+                k.hash(hasher);
+                hash_json_value(v, hasher);
+            }
+        }
+    }
+}
+
+fn hash_store_items(items: &[Value]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    items.len().hash(&mut hasher);
+    for item in items {
+        hash_json_value(item, &mut hasher);
+    }
+    hasher.finish()
+}
+
+fn build_store_entries(items: &[Value]) -> Vec<(bool, String)> {
+    items
+        .iter()
+        .map(|item| {
+            let is_discover = item["id"] == "store:discover";
+            let title = item["title"].as_str().unwrap_or_default();
+            let keywords = item["keywords"].as_str().unwrap_or_default();
+            let mut combined = String::with_capacity(title.len() + keywords.len() + 1);
+            combined.push_str(title);
+            combined.push(' ');
+            combined.push_str(keywords);
+            (is_discover, combined.to_lowercase())
+        })
+        .collect()
+}
+
+fn match_store_indices(entries: &[(bool, String)], query: &str, limit: usize) -> Vec<usize> {
+    if query.is_empty() {
+        (0..entries.len().min(limit)).collect()
+    } else {
+        entries
+            .iter()
+            .enumerate()
+            .filter(|(_, (is_discover, haystack))| !*is_discover && haystack.contains(query))
+            .take(limit)
+            .map(|(index, _)| index)
+            .collect()
+    }
+}
 
 pub fn view(entries: anyhow::Result<Vec<Entry>>) -> Value {
     let actions = json!([
@@ -301,32 +410,87 @@ pub fn online_view(
 }
 
 pub fn filter(view: &mut Value, query: &str) {
-    let query = query.trim().to_lowercase();
+    let normalized_query = query.trim().to_lowercase();
     let limit = if view["xcastCommunityStore"] == true {
         200
     } else {
         usize::MAX
     };
-    view["items"] = Value::Array(
-        view["storeItems"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|item| {
-                query.is_empty()
-                    || (item["id"] != "store:discover"
-                        && format!(
-                            "{} {}",
-                            item["title"].as_str().unwrap_or_default(),
-                            item["keywords"].as_str().unwrap_or_default()
-                        )
-                        .to_lowercase()
-                        .contains(&query))
-            })
-            .take(limit)
-            .cloned()
-            .collect(),
-    );
+    let Some(store_items) = view["storeItems"].as_array() else {
+        view["items"] = Value::Array(Vec::new());
+        return;
+    };
+    let source_fp = hash_store_items(store_items);
+    let visible_fp = view["items"]
+        .as_array()
+        .map(|items| hash_store_items(items))
+        .unwrap_or(0);
+
+    let matched_indices = {
+        let mut cache = store_filter_cache().lock().unwrap();
+        if let Some(pos) = cache
+            .iter()
+            .position(|e| e.source_fp == source_fp && e.limit == limit)
+        {
+            if pos > 0 {
+                if let Some(entry) = cache.remove(pos) {
+                    cache.push_front(entry);
+                }
+            }
+            let entry = &mut cache[0];
+            if entry.last_query == normalized_query && entry.last_visible_fp == visible_fp {
+                return;
+            }
+            let matched = match_store_indices(&entry.entries, &normalized_query, limit);
+            if matched == entry.last_matched && entry.last_visible_fp == visible_fp {
+                entry.last_query = normalized_query;
+                return;
+            }
+            entry.last_query = normalized_query;
+            entry.last_matched = matched.clone();
+            matched
+        } else {
+            let entries = build_store_entries(store_items);
+            let matched = match_store_indices(&entries, &normalized_query, limit);
+            let already_matches_full = normalized_query.is_empty()
+                && matched.len() == store_items.len()
+                && view["items"]
+                    .as_array()
+                    .is_some_and(|items| items.len() == store_items.len() && visible_fp == source_fp);
+            if cache.len() >= STORE_FILTER_CACHE_CAPACITY {
+                cache.pop_back();
+            }
+            cache.push_front(StoreFilterCacheEntry {
+                source_fp,
+                limit,
+                entries,
+                last_query: normalized_query,
+                last_matched: matched.clone(),
+                last_visible_fp: if already_matches_full { visible_fp } else { 0 },
+            });
+            if already_matches_full {
+                return;
+            }
+            matched
+        }
+    };
+
+    #[cfg(test)]
+    STORE_FILTER_REBUILDS.with(|count| count.set(count.get() + 1));
+
+    let filtered: Vec<Value> = matched_indices
+        .into_iter()
+        .filter_map(|index| store_items.get(index).cloned())
+        .collect();
+    let new_visible_fp = hash_store_items(&filtered);
+    view["items"] = Value::Array(filtered);
+    let mut cache = store_filter_cache().lock().unwrap();
+    if let Some(entry) = cache
+        .iter_mut()
+        .find(|e| e.source_fp == source_fp && e.limit == limit)
+    {
+        entry.last_visible_fp = new_visible_fp;
+    }
 }
 
 /// Build the searchable GitHub Community Extensions catalog list view (account-free).
@@ -932,5 +1096,43 @@ mod tests {
         assert_eq!(form["xcastCommunityGithubForm"], true);
         assert_eq!(form["fields"][0]["id"], "url");
         assert_eq!(form["actions"][0]["id"], "community:fetch-url");
+    }
+
+    #[test]
+    fn store_filter_skips_redundant_clones_and_preserves_discover_exclusion() {
+        let tag = uuid::Uuid::new_v4().to_string();
+        let store_items = json!([
+            {"id": "store:discover", "title": "Discover", "keywords": "discover alpha"},
+            {"id": format!("store:{tag}:1"), "title": "Alpha Tool", "keywords": "productivity"},
+            {"id": format!("store:{tag}:2"), "title": "Beta Tool", "keywords": "dev"}
+        ]);
+        let mut view = json!({
+            "kind": "list",
+            "xcastStore": true,
+            "items": store_items.clone(),
+            "storeItems": store_items
+        });
+        let before = STORE_FILTER_REBUILDS.with(|c| c.get());
+        filter(&mut view, "");
+        assert_eq!(STORE_FILTER_REBUILDS.with(|c| c.get()), before);
+        assert_eq!(view["items"].as_array().unwrap().len(), 3);
+
+        filter(&mut view, "alpha");
+        assert_eq!(view["items"].as_array().unwrap().len(), 1);
+        assert_eq!(view["items"][0]["title"], "Alpha Tool");
+        let after_alpha = STORE_FILTER_REBUILDS.with(|c| c.get());
+        assert!(after_alpha > before);
+
+        filter(&mut view, "  ALPHA ");
+        filter(&mut view, "alpha tool");
+        assert_eq!(STORE_FILTER_REBUILDS.with(|c| c.get()), after_alpha);
+
+        // Mutating rendered item fields (accessories/actions/detail) with unchanged
+        // id/title/subtitle must invalidate the cache and propagate to view["items"].
+        view["storeItems"][1]["accessories"] = json!([{"text": "Installed"}]);
+        view["storeItems"][1]["actions"] = json!([{"id": "store:remove", "title": "Remove"}]);
+        filter(&mut view, "alpha tool");
+        assert_eq!(view["items"][0]["accessories"][0]["text"], "Installed");
+        assert_eq!(view["items"][0]["actions"][0]["id"], "store:remove");
     }
 }

@@ -3335,10 +3335,14 @@ impl AiChatWindow {
                 }
             }
             let finished = completed.is_some();
+            let has_update = !chunks.is_empty() || incoming_elicit.is_some() || finished;
             let active = this
                 .update_in(cx, |win, window, cx| {
                     if win.generation.load(Ordering::Relaxed) != generation {
                         return false;
+                    }
+                    if !has_update {
+                        return win.running;
                     }
                     if let Some(elicit) = incoming_elicit.take() {
                         win.open_elicitation_prompt(elicit, window, cx);
@@ -4153,10 +4157,10 @@ impl AiChatWindow {
         colors: theme::Palette,
         cx: &mut Context<Self>,
     ) -> Vec<gpui::AnyElement> {
-        let blocks = markdown::blocks(source);
+        let blocks = markdown::blocks_cached(source);
         let mut out = Vec::with_capacity(blocks.len());
-        for (block_idx, block) in blocks.into_iter().enumerate() {
-            match block.kind {
+        for (block_idx, block) in blocks.iter().enumerate() {
+            match &block.kind {
                 markdown::BlockKind::Code => out.push(
                     div()
                         .p_2()
@@ -4166,7 +4170,7 @@ impl AiChatWindow {
                         .border_color(colors.border)
                         .text_xs()
                         .text_color(colors.text)
-                        .child(block.text)
+                        .child(block.text.clone())
                         .into_any_element(),
                 ),
                 markdown::BlockKind::Quote => out.push(
@@ -4177,28 +4181,28 @@ impl AiChatWindow {
                         .border_color(colors.focus)
                         .text_sm()
                         .text_color(colors.secondary)
-                        .child(block.text)
+                        .child(block.text.clone())
                         .into_any_element(),
                 ),
                 markdown::BlockKind::Heading(level) => {
                     let el = div().font_weight(gpui::FontWeight::BOLD).text_color(colors.text);
-                    let sized = match level {
+                    let sized = match *level {
                         1 => el.text_lg(),
                         2 => el.text_base(),
                         _ => el.text_sm(),
                     };
-                    out.push(sized.child(block.text).into_any_element());
+                    out.push(sized.child(block.text.clone()).into_any_element());
                 }
                 markdown::BlockKind::Rule => {
                     out.push(div().my_1().h(px(1.)).bg(colors.border).into_any_element());
                 }
                 markdown::BlockKind::List => {
-                    let inline_files = extract_inline_local_paths(&block);
+                    let inline_files = extract_inline_local_paths(block);
                     let mut container = div().flex().flex_col().gap_1().child(
                         div()
                             .text_sm()
                             .text_color(colors.text)
-                            .child(block.text),
+                            .child(block.text.clone()),
                     );
                     if !inline_files.is_empty() {
                         let mut chips = div().flex().flex_wrap().items_center().gap_1();
@@ -4226,12 +4230,8 @@ impl AiChatWindow {
                     }
                     out.push(container.into_any_element());
                 }
-                markdown::BlockKind::TableHeader(_) | markdown::BlockKind::TableRow(_) => {
-                    let (is_header, cells) = match block.kind {
-                        markdown::BlockKind::TableHeader(cells) => (true, cells),
-                        markdown::BlockKind::TableRow(cells) => (false, cells),
-                        _ => unreachable!(),
-                    };
+                markdown::BlockKind::TableHeader(cells) | markdown::BlockKind::TableRow(cells) => {
+                    let is_header = matches!(block.kind, markdown::BlockKind::TableHeader(_));
                     let mut row = div().flex().w_full().border_b_1().border_color(colors.border);
                     for cell in cells {
                         row = row.child(
@@ -4242,20 +4242,20 @@ impl AiChatWindow {
                                 .text_xs()
                                 .when(is_header, |d| d.font_weight(gpui::FontWeight::BOLD).bg(colors.surface))
                                 .text_color(colors.text)
-                                .child(cell),
+                                .child(cell.clone()),
                         );
                     }
                     out.push(row.into_any_element());
                 }
                 markdown::BlockKind::Image { source, .. } => {
-                    let is_local = looks_like_local_path_ref(&source);
+                    let is_local = looks_like_local_path_ref(source);
                     let id_val = ((msg_idx as u64) << 24) | (block_idx as u64);
                     let label = if is_local {
-                        format!("🖼 Quick Look: {}", display_basename(&source))
+                        format!("🖼 Quick Look: {}", display_basename(source))
                     } else {
                         format!("[image: {source}]")
                     };
-                    let target = source;
+                    let target = source.clone();
                     out.push(
                         div()
                             .flex()
@@ -4273,7 +4273,7 @@ impl AiChatWindow {
                     );
                 }
                 markdown::BlockKind::Paragraph => {
-                    let inline_files = extract_inline_local_paths(&block);
+                    let inline_files = extract_inline_local_paths(block);
                     let highlights = block
                         .spans
                         .iter()
@@ -4296,7 +4296,7 @@ impl AiChatWindow {
                         div()
                             .text_sm()
                             .text_color(colors.text)
-                            .child(StyledText::new(block.text).with_highlights(highlights)),
+                            .child(StyledText::new(block.text.clone()).with_highlights(highlights)),
                     );
                     if !inline_files.is_empty() {
                         let mut chips = div().flex().flex_wrap().items_center().gap_1();
@@ -4894,16 +4894,11 @@ impl Render for AiChatWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
         let query = self.search_input.read(cx).text().to_owned();
-        let filtered_chats = self
-            .history
-            .filtered(self.filter, &query)
-            .into_iter()
-            .cloned()
-            .collect::<Vec<_>>();
-        let active_chat = self.active_chat().cloned();
+        let filtered_chats = self.history.filtered(self.filter, &query);
+        let active_chat = self.active_chat();
         let now = ai_history::unix_now();
         let context_window = self.effective_context_window();
-        let est_tokens = active_chat.as_ref().map_or(0, Conversation::estimate_tokens);
+        let est_tokens = active_chat.map_or(0, Conversation::estimate_tokens);
         let token_label = format_token_usage(est_tokens, context_window);
 
         let provider_label = self
@@ -5061,7 +5056,7 @@ impl Render for AiChatWindow {
         }
 
         let mut transcript_items = Vec::new();
-        if let Some(chat) = &active_chat {
+        if let Some(chat) = active_chat {
             if !chat.compacted_summary.trim().is_empty() {
                 transcript_items.push(
                     div()
@@ -5095,8 +5090,6 @@ impl Render for AiChatWindow {
             }
             for (msg_idx, msg) in chat.messages.iter().enumerate() {
                 let is_user = msg.role == "user";
-                let prompt_clone = msg.content.clone();
-                let copy_payload = msg.content.clone();
                 let is_streaming_here = self.running
                     && self.streaming_chat_id.as_deref() == Some(chat.id.as_str());
                 let blocks = if msg.content.is_empty() && !is_user && is_streaming_here {
@@ -5145,9 +5138,16 @@ impl Render for AiChatWindow {
                                                     .on_mouse_down(
                                                         gpui::MouseButton::Left,
                                                         cx.listener(move |this, _, window, cx| {
+                                                            let Some(prompt) = this
+                                                                .active_chat()
+                                                                .and_then(|chat| chat.messages.get(msg_idx))
+                                                                .map(|msg| msg.content.clone())
+                                                            else {
+                                                                return;
+                                                            };
                                                             this.editing_turn = Some(msg_idx);
                                                             this.composer_input.update(cx, |input, cx| {
-                                                                input.set_text(&prompt_clone, cx);
+                                                                input.set_text(&prompt, cx);
                                                             });
                                                             let composer_focus =
                                                                 this.composer_input.read(cx).focus_handle(cx);
@@ -5171,6 +5171,13 @@ impl Render for AiChatWindow {
                                                     .on_mouse_down(
                                                         gpui::MouseButton::Left,
                                                         cx.listener(move |this, _, _, cx| {
+                                                            let Some(copy_payload) = this
+                                                                .active_chat()
+                                                                .and_then(|chat| chat.messages.get(msg_idx))
+                                                                .map(|msg| msg.content.clone())
+                                                            else {
+                                                                return;
+                                                            };
                                                             this.copy_text(
                                                                 &copy_payload,
                                                                 "Copied to clipboard",
@@ -5202,7 +5209,7 @@ impl Render for AiChatWindow {
             self.active_agent().map(|a| a.allowed_mcp_servers.as_slice()),
         )
         .len();
-        if let Some(chat) = &active_chat {
+        if let Some(chat) = active_chat {
             if !chat.tool_calls.is_empty() {
                 let mut rows = div().flex().flex_col().gap_1();
                 for rec in chat.tool_calls.iter().rev().take(8) {
@@ -5317,9 +5324,12 @@ impl Render for AiChatWindow {
             ConversationFilter::Archived,
             ConversationFilter::Trash,
         ];
-        let active_id_for_actions = active_chat.as_ref().map(|c| c.id.clone());
-        let active_is_trashed = active_chat.as_ref().is_some_and(Conversation::is_trashed);
-        let active_is_archived = active_chat.as_ref().is_some_and(|c| c.archived);
+        let active_id_for_actions = active_chat.map(|c| c.id.clone());
+        let active_is_trashed = active_chat.is_some_and(Conversation::is_trashed);
+        let active_is_archived = active_chat.is_some_and(|c| c.archived);
+        let active_header_title = self.last_route_note.clone().unwrap_or_else(|| {
+            active_chat.map_or_else(String::new, Conversation::display_title)
+        });
         let queue_count = self.queued_followups.len();
         let composer_focused = self.composer_input.read(cx).focus_handle(cx).is_focused(window);
         let composer_text = self.composer_input.read(cx).text().to_owned();
@@ -5856,10 +5866,6 @@ impl Render for AiChatWindow {
                                 let id_arch = id.clone();
                                 let id_del = id.clone();
                                 let id_restore = id.clone();
-                                let md = active_chat
-                                    .as_ref()
-                                    .map(Conversation::to_markdown)
-                                    .unwrap_or_default();
                                 col.child(
                                     div()
                                         .flex()
@@ -5878,15 +5884,7 @@ impl Render for AiChatWindow {
                                                 .text_color(colors.muted)
                                                 .overflow_hidden()
                                                 .whitespace_nowrap()
-                                                .child(
-                                                    self.last_route_note
-                                                        .clone()
-                                                        .unwrap_or_else(|| {
-                                                            active_chat
-                                                                .as_ref()
-                                                                .map_or_else(String::new, Conversation::display_title)
-                                                        }),
-                                                ),
+                                                .child(active_header_title),
                                         )
                                         .child(
                                             div()
@@ -5903,6 +5901,10 @@ impl Render for AiChatWindow {
                                                     .on_mouse_down(
                                                         gpui::MouseButton::Left,
                                                         cx.listener(move |this, _, _, cx| {
+                                                            let md = this
+                                                                .active_chat()
+                                                                .map(Conversation::to_markdown)
+                                                                .unwrap_or_default();
                                                             this.copy_text(
                                                                 &md,
                                                                 "Markdown transcript copied to clipboard",

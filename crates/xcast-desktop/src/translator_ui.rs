@@ -407,6 +407,7 @@ impl Launcher {
         self.sync_translator_reply_view_actions();
 
         let guard = self.translator_reply.generation.clone();
+        let guard_poll = self.translator_reply.generation.clone();
         let progress_tx = segment_progress.clone();
         let (tx, rx) = std::sync::mpsc::sync_channel::<Result<Option<String>>>(32);
         let submitted_source = source_lang.clone();
@@ -441,8 +442,11 @@ impl Launcher {
             let _ = tx.send(result.map(|_| None));
         });
 
-        let mut last_seen_segment = 0usize;
+        let mut last_seen_segment = usize::from(planned_total > 1);
         cx.spawn(async move |this, cx| loop {
+            if guard_poll.load(Ordering::Relaxed) != generation {
+                break;
+            }
             let mut chunks = String::new();
             let mut completed: Option<Result<()>> = None;
             loop {
@@ -476,6 +480,10 @@ impl Launcher {
                 last_seen_segment = cur_seg;
             }
             let finished = completed.is_some();
+            if chunks.is_empty() && !finished && !segment_changed {
+                Timer::after(Duration::from_millis(50)).await;
+                continue;
+            }
             let active = this
                 .update(cx, |launcher, cx| {
                     if launcher.translator_reply.generation.load(Ordering::Relaxed) != generation {
@@ -697,17 +705,17 @@ impl Launcher {
 
     pub(crate) fn render_translator_reply_card(&self, cx: &mut Context<Self>) -> gpui::Div {
         let colors = theme::palette(cx);
-        let input_text = self.translator_reply.input.clone();
-        let result_text = self.translator_reply.result.clone();
-        let resolved_source = self.translator_reply.resolved_source.clone();
-        let resolved_target = self.translator_reply.resolved_target.clone();
-        let provider_label = self.translator_reply.provider_label.clone();
-        let error = self.translator_reply.error.clone();
+        let input_text = self.translator_reply.input.as_str();
+        let result_text = self.translator_reply.result.as_str();
+        let resolved_source = self.translator_reply.resolved_source.as_str();
+        let resolved_target = self.translator_reply.resolved_target.as_str();
+        let provider_label = self.translator_reply.provider_label.as_str();
+        let error = self.translator_reply.error.as_deref();
         let pending_choice = self.translator_reply.pending_choice;
         let translating = self.translator_reply.translating;
 
         let detected = (!input_text.trim().is_empty())
-            .then(|| xcast_core::translator::detect_zh_en(&input_text));
+            .then(|| xcast_core::translator::detect_zh_en(input_text));
         let zh_target = Self::preferred_chinese_target();
         let direction = if (translating || !result_text.trim().is_empty() || error.is_some())
             && !resolved_source.is_empty()
@@ -715,8 +723,8 @@ impl Launcher {
         {
             format!(
                 "{} → {}",
-                p1_views::short_language_name(&resolved_source),
-                p1_views::short_language_name(&resolved_target)
+                p1_views::short_language_name(resolved_source),
+                p1_views::short_language_name(resolved_target)
             )
         } else {
             match detected {
@@ -780,7 +788,7 @@ impl Launcher {
         let status_color = status_hex.and_then(grid_color_rgba);
         let subtitle = match (
             active_segments.map(|(_, total)| format!("{total} {}", i18n::text("segments"))),
-            (!provider_label.trim().is_empty()).then_some(provider_label.as_str()),
+            (!provider_label.trim().is_empty()).then_some(provider_label),
         ) {
             (Some(seg), Some(prov)) => format!("{direction} · {seg} · {prov}"),
             (Some(seg), None) => format!("{direction} · {seg}"),
@@ -789,7 +797,7 @@ impl Launcher {
         };
 
         let markdown_rows = if !result_text.trim().is_empty() {
-            let formatted = xcast_core::translator::format_markdown_preserving_linebreaks(&result_text);
+            let formatted = xcast_core::translator::format_markdown_preserving_linebreaks(result_text);
             extension_detail_rows(
                 &serde_json::json!({"kind": "detail", "markdown": formatted}),
                 "reply-result",
@@ -1058,7 +1066,7 @@ impl Launcher {
                     .px_4()
                     .text_size(px(13.))
                     .text_color(colors.text)
-                    .child(err),
+                    .child(err.to_owned()),
             );
             if !markdown_rows.is_empty() {
                 card = card.children(markdown_rows);
@@ -1344,6 +1352,7 @@ impl Launcher {
 
         let generation = self.ai_generation.load(Ordering::Relaxed);
         let guard = self.ai_generation.clone();
+        let guard_poll = self.ai_generation.clone();
         let segment_progress = Arc::new((
             std::sync::atomic::AtomicUsize::new(0),
             std::sync::atomic::AtomicUsize::new(0),
@@ -1372,8 +1381,11 @@ impl Launcher {
             let _ = tx.send(result.map(|_| None));
         });
 
-        let mut last_seen_segment = 0usize;
+        let mut last_seen_segment = usize::from(planned_total > 1);
         cx.spawn(async move |this, cx| loop {
+            if guard_poll.load(Ordering::Relaxed) != generation {
+                break;
+            }
             let mut chunks = String::new();
             let mut completed: Option<Result<()>> = None;
             loop {
@@ -1407,6 +1419,10 @@ impl Launcher {
                 last_seen_segment = cur_seg;
             }
             let finished = completed.is_some();
+            if chunks.is_empty() && !finished && !segment_changed {
+                Timer::after(Duration::from_millis(50)).await;
+                continue;
+            }
             let active = this
                 .update(cx, |launcher, cx| {
                     if launcher.ai_generation.load(Ordering::Relaxed) != generation {

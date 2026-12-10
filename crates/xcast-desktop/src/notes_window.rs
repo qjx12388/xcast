@@ -6,7 +6,8 @@ use gpui::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{hash_map::DefaultHasher, BTreeSet, HashMap},
+    hash::{Hash, Hasher},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -18,7 +19,7 @@ use xcast_core::{
         fold_markdown_headings, import_note_asset, insert_formatting, note_assets_dir, note_stats,
         parse_checklists, parse_heading_sections, resolve_note_asset_path, toggle_checklist_item,
         visible_heading_sections, ChecklistItem, HeadingSection, MarkdownInsert, NoteRecord,
-        NoteSort,
+        NoteSort, NoteStats,
     },
     Store,
 };
@@ -297,11 +298,100 @@ fn apply_window_sharing_type(
 
 fn plain_heading_text(section: &HeadingSection) -> String {
     let probe = format!("{} {}", "#".repeat(section.level as usize), section.title);
-    markdown::blocks(&probe)
-        .into_iter()
-        .next()
-        .map(|block| block.text)
+    markdown::blocks_cached(&probe)
+        .first()
+        .map(|block| block.text.clone())
         .unwrap_or_else(|| section.title.clone())
+}
+
+fn hash_note_body(body: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    body.hash(&mut hasher);
+    hasher.finish()
+}
+
+struct CachedHeading {
+    section: HeadingSection,
+    is_collapsed: bool,
+    plain_text: String,
+}
+
+struct CachedChecklistEntry {
+    orig_idx: usize,
+    checked: bool,
+    plain_text: String,
+    spans: Vec<markdown::Span>,
+}
+
+struct NotesPreviewCache {
+    body_len: usize,
+    body_hash: u64,
+    body: String,
+    collapsed: Vec<usize>,
+    blocks: Arc<Vec<markdown::Block>>,
+    visible_headings: Vec<CachedHeading>,
+    checklists: Vec<CachedChecklistEntry>,
+    resolved_assets: HashMap<String, Option<PathBuf>>,
+}
+
+impl NotesPreviewCache {
+    fn build(body: &str, collapsed: Vec<usize>, assets_dir: &Path) -> Self {
+        let folded_body = fold_markdown_headings(body, &collapsed);
+        let visible_headings = visible_heading_sections(body, &collapsed)
+            .into_iter()
+            .map(|(section, is_collapsed)| {
+                let plain_text = plain_heading_text(&section);
+                CachedHeading {
+                    section,
+                    is_collapsed,
+                    plain_text,
+                }
+            })
+            .collect();
+        let blocks = markdown::blocks_cached(&folded_body);
+        let checklists = visible_checklist_entries(body, &collapsed)
+            .into_iter()
+            .map(|(orig_idx, item)| {
+                let parsed = markdown::blocks_cached(&item.text);
+                let (plain_text, spans) = if let Some(first) = parsed.first() {
+                    (first.text.clone(), first.spans.clone())
+                } else {
+                    (item.text, Vec::new())
+                };
+                CachedChecklistEntry {
+                    orig_idx,
+                    checked: item.checked,
+                    plain_text,
+                    spans,
+                }
+            })
+            .collect();
+        let mut resolved_assets = HashMap::new();
+        for block in blocks.iter() {
+            if let markdown::BlockKind::Image { source, .. } = &block.kind {
+                resolved_assets
+                    .entry(source.clone())
+                    .or_insert_with(|| resolve_note_asset_path(source, assets_dir));
+            }
+        }
+        Self {
+            body_len: body.len(),
+            body_hash: hash_note_body(body),
+            body: body.to_owned(),
+            collapsed,
+            blocks,
+            visible_headings,
+            checklists,
+            resolved_assets,
+        }
+    }
+
+    fn matches(&self, body: &str, body_hash: u64, collapsed: &[usize]) -> bool {
+        self.body_len == body.len()
+            && self.body_hash == body_hash
+            && self.collapsed == collapsed
+            && self.body == body
+    }
 }
 
 fn visible_checklist_entries(
@@ -351,6 +441,8 @@ pub struct NotesWindow {
     preview_scroll: ScrollHandle,
     status: Option<String>,
     focus: gpui::FocusHandle,
+    stats_cache: Option<(usize, u64, String, NoteStats)>,
+    preview_cache: Option<NotesPreviewCache>,
 }
 
 impl NotesWindow {
@@ -472,6 +564,8 @@ impl NotesWindow {
             preview_scroll: ScrollHandle::new(),
             status: None,
             focus,
+            stats_cache: None,
+            preview_cache: None,
         };
         this.select_or_create(select_id.as_deref(), create_new, window, cx);
         this
@@ -873,22 +967,52 @@ impl NotesWindow {
             .child(label)
     }
 
-    fn render_preview(&self, body: &str, colors: theme::Palette, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        use markdown::BlockKind;
+    fn cached_note_stats(&mut self, body: &str, body_hash: u64) -> NoteStats {
+        if let Some((len, hash, cached_body, stats)) = &self.stats_cache {
+            if *len == body.len() && *hash == body_hash && cached_body == body {
+                return *stats;
+            }
+        }
+        let stats = note_stats(body);
+        self.stats_cache = Some((body.len(), body_hash, body.to_owned(), stats));
+        stats
+    }
+
+    fn ensure_preview_cache(&mut self, body: &str, body_hash: u64) {
         let collapsed = self.collapsed_indices_for_active();
-        let folded_body = fold_markdown_headings(body, &collapsed);
-        let visible_headings = visible_heading_sections(body, &collapsed);
-        let blocks = markdown::blocks(&folded_body);
-        let checklists = visible_checklist_entries(body, &collapsed);
+        if self
+            .preview_cache
+            .as_ref()
+            .is_some_and(|cache| cache.matches(body, body_hash, &collapsed))
+        {
+            return;
+        }
         let assets_dir = note_assets_dir();
+        self.preview_cache = Some(NotesPreviewCache::build(body, collapsed, &assets_dir));
+    }
+
+    fn render_preview(
+        &mut self,
+        body: &str,
+        body_hash: u64,
+        colors: theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> Vec<gpui::AnyElement> {
+        use markdown::BlockKind;
+        self.ensure_preview_cache(body, body_hash);
+        let cache = self.preview_cache.as_ref().expect("preview cache populated");
+        let blocks = &cache.blocks;
+        let visible_headings = &cache.visible_headings;
+        let checklists = &cache.checklists;
+        let resolved_assets = &cache.resolved_assets;
         let mut checklist_cursor = 0usize;
         let mut heading_cursor = 0usize;
         let mut out = Vec::with_capacity(blocks.len());
 
-        for (block_idx, block) in blocks.into_iter().enumerate() {
-            match block.kind {
+        for (block_idx, block) in blocks.iter().enumerate() {
+            match &block.kind {
                 BlockKind::Image { source, .. } => {
-                    if let Some(local_path) = resolve_note_asset_path(&source, &assets_dir) {
+                    if let Some(local_path) = resolved_assets.get(source).and_then(|p| p.clone()) {
                         out.push(
                             div()
                                 .py_1()
@@ -925,11 +1049,10 @@ impl NotesWindow {
                     for raw_line in block.text.split('\n') {
                         let is_task = raw_line.contains("☐ ") || raw_line.contains("☑ ");
                         if is_task && checklist_cursor < checklists.len() {
-                            let (orig_idx, item) = &checklists[checklist_cursor];
-                            let orig_idx = *orig_idx;
+                            let item = &checklists[checklist_cursor];
+                            let orig_idx = item.orig_idx;
                             checklist_cursor += 1;
                             let checked = item.checked;
-                            let display_text = item.text.clone();
                             list_col = list_col.child(
                                 div()
                                     .id(("note-check", (block_idx as u64) * 1024 + orig_idx as u64))
@@ -957,8 +1080,9 @@ impl NotesWindow {
                                         div()
                                             .text_sm()
                                             .text_color(if checked { colors.muted } else { colors.text })
-                                            .child(markdown::styled_inline_checklist_text(
-                                                &display_text,
+                                            .child(markdown::styled_checklist_from_parts(
+                                                item.plain_text.clone(),
+                                                &item.spans,
                                                 checked,
                                                 colors,
                                             )),
@@ -984,21 +1108,22 @@ impl NotesWindow {
                     out.push(div().my_2().h(px(1.)).bg(colors.border).into_any_element());
                 }
                 BlockKind::Heading(level) => {
+                    let level = *level;
                     let matched_heading = visible_headings
                         .get(heading_cursor)
-                        .filter(|(section, _)| {
-                            section.level == level && plain_heading_text(section) == block.text
-                        })
-                        .cloned();
+                        .filter(|entry| {
+                            entry.section.level == level && entry.plain_text == block.text
+                        });
                     if matched_heading.is_some() {
                         heading_cursor += 1;
                     }
-                    let styled = markdown::styled_text(block.text, &block.spans, colors);
-                    if let Some((section, is_collapsed)) = matched_heading
-                        .filter(|(section, is_collapsed)| section.hidden_line_count > 0 || *is_collapsed)
+                    let styled = markdown::styled_text(block.text.clone(), &block.spans, colors);
+                    if let Some(entry) = matched_heading
+                        .filter(|entry| entry.section.hidden_line_count > 0 || entry.is_collapsed)
                     {
-                        let heading_idx = section.index;
-                        let hidden_count = section.hidden_line_count;
+                        let heading_idx = entry.section.index;
+                        let hidden_count = entry.section.hidden_line_count;
+                        let is_collapsed = entry.is_collapsed;
                         let chevron = if is_collapsed { "▸" } else { "▾" };
                         let row = div()
                             .id(("note-heading-fold", heading_idx as u64))
@@ -1070,7 +1195,7 @@ impl NotesWindow {
                             .border_color(colors.border)
                             .text_xs()
                             .text_color(colors.text)
-                            .child(block.text)
+                            .child(block.text.clone())
                             .into_any_element(),
                     );
                 }
@@ -1083,18 +1208,14 @@ impl NotesWindow {
                             .border_color(colors.focus)
                             .text_sm()
                             .text_color(colors.secondary)
-                            .child(markdown::styled_text(block.text, &block.spans, colors))
+                            .child(markdown::styled_text(block.text.clone(), &block.spans, colors))
                             .into_any_element(),
                     );
                 }
-                BlockKind::TableHeader(_) | BlockKind::TableRow(_) => {
-                    let (is_header, cells) = match block.kind {
-                        BlockKind::TableHeader(cells) => (true, cells),
-                        BlockKind::TableRow(cells) => (false, cells),
-                        _ => unreachable!(),
-                    };
+                BlockKind::TableHeader(cells) | BlockKind::TableRow(cells) => {
+                    let is_header = matches!(block.kind, BlockKind::TableHeader(_));
                     let mut row = div().flex().w_full().border_b_1().border_color(colors.border);
-                    for (cell_idx, cell) in cells.into_iter().enumerate() {
+                    for (cell_idx, cell) in cells.iter().enumerate() {
                         let cell_spans = block
                             .table_spans
                             .get(cell_idx)
@@ -1108,7 +1229,7 @@ impl NotesWindow {
                                 .text_xs()
                                 .when(is_header, |d| d.font_weight(gpui::FontWeight::BOLD).bg(colors.surface))
                                 .text_color(colors.text)
-                                .child(markdown::styled_text(cell, cell_spans, colors)),
+                                .child(markdown::styled_text(cell.clone(), cell_spans, colors)),
                         );
                     }
                     out.push(row.into_any_element());
@@ -1118,7 +1239,7 @@ impl NotesWindow {
                         div()
                             .text_sm()
                             .text_color(colors.text)
-                            .child(markdown::styled_text(block.text, &block.spans, colors))
+                            .child(markdown::styled_text(block.text.clone(), &block.spans, colors))
                             .into_any_element(),
                     );
                 }
@@ -1147,7 +1268,8 @@ impl Render for NotesWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
         let body_text = self.body_input.read(cx).text().to_owned();
-        let stats = note_stats(&body_text);
+        let body_hash = hash_note_body(&body_text);
+        let stats = self.cached_note_stats(&body_text, body_hash);
         let sort_label = i18n::text(&format!("Sort: {}", self.sort.label()));
         let mode_label = i18n::text(self.view_mode.label());
         let stats_text = if stats.checklist_total > 0 {
@@ -1286,7 +1408,7 @@ impl Render for NotesWindow {
         }
 
         let preview_items = if self.view_mode != NotesViewMode::Edit {
-            self.render_preview(&body_text, colors, cx)
+            self.render_preview(&body_text, body_hash, colors, cx)
         } else {
             Vec::new()
         };
@@ -1792,5 +1914,16 @@ mod tests {
         assert!(toggled.contains("- [ ] Task A"));
         assert!(toggled.contains("- [ ] Task B"));
         assert!(toggled.contains("- [x] Task C"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = NotesPreviewCache::build(body, collapsed.clone(), dir.path());
+        assert!(cache.matches(body, hash_note_body(body), &collapsed));
+        assert!(!cache.matches(body, hash_note_body(body), &[]));
+        assert!(!cache.matches(&toggled, hash_note_body(&toggled), &collapsed));
+        assert_eq!(cache.visible_headings.len(), 2);
+        assert_eq!(cache.visible_headings[0].plain_text, "Section One");
+        assert_eq!(cache.checklists.len(), 1);
+        assert_eq!(cache.checklists[0].orig_idx, 2);
+        assert_eq!(cache.checklists[0].plain_text, "Task C");
     }
 }

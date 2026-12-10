@@ -1,4 +1,99 @@
 use serde_json::{json, Value};
+use std::collections::{hash_map::DefaultHasher, VecDeque};
+use std::hash::{Hash, Hasher};
+use std::sync::{Mutex, OnceLock};
+
+const SAAS_FILTER_CACHE_CAPACITY: usize = 8;
+
+struct SaasFilterCacheEntry {
+    source_fp: u64,
+    haystacks: Vec<String>,
+    last_query: String,
+    last_matched: Vec<usize>,
+    last_visible_fp: u64,
+}
+
+fn saas_filter_cache() -> &'static Mutex<VecDeque<SaasFilterCacheEntry>> {
+    static CACHE: OnceLock<Mutex<VecDeque<SaasFilterCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(SAAS_FILTER_CACHE_CAPACITY)))
+}
+
+#[cfg(test)]
+thread_local! {
+    static SAAS_FILTER_REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn hash_json_value<H: Hasher>(value: &Value, hasher: &mut H) {
+    match value {
+        Value::Null => 0u8.hash(hasher),
+        Value::Bool(b) => {
+            1u8.hash(hasher);
+            b.hash(hasher);
+        }
+        Value::Number(n) => {
+            2u8.hash(hasher);
+            if let Some(i) = n.as_i64() {
+                0u8.hash(hasher);
+                i.hash(hasher);
+            } else if let Some(u) = n.as_u64() {
+                1u8.hash(hasher);
+                u.hash(hasher);
+            } else if let Some(f) = n.as_f64() {
+                2u8.hash(hasher);
+                f.to_bits().hash(hasher);
+            }
+        }
+        Value::String(s) => {
+            3u8.hash(hasher);
+            s.hash(hasher);
+        }
+        Value::Array(items) => {
+            4u8.hash(hasher);
+            items.len().hash(hasher);
+            for item in items {
+                hash_json_value(item, hasher);
+            }
+        }
+        Value::Object(map) => {
+            5u8.hash(hasher);
+            map.len().hash(hasher);
+            for (k, v) in map {
+                k.hash(hasher);
+                hash_json_value(v, hasher);
+            }
+        }
+    }
+}
+
+fn hash_saas_items(items: &[Value]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    items.len().hash(&mut hasher);
+    for item in items {
+        hash_json_value(item, &mut hasher);
+    }
+    hasher.finish()
+}
+
+fn build_saas_haystacks(items: &[Value]) -> Vec<String> {
+    items
+        .iter()
+        .map(|item| {
+            let title = item["title"].as_str().unwrap_or_default();
+            let subtitle = item["subtitle"].as_str().unwrap_or_default();
+            let mut combined = String::with_capacity(title.len() + subtitle.len() + 16);
+            combined.push_str(title);
+            combined.push(' ');
+            combined.push_str(subtitle);
+            if let Some(keywords) = item["keywords"].as_array() {
+                for kw in keywords.iter().filter_map(Value::as_str) {
+                    combined.push(' ');
+                    combined.push_str(kw);
+                }
+            }
+            combined.to_lowercase()
+        })
+        .collect()
+}
 
 pub fn offline(title: &str, error: &str) -> Value {
     json!({"kind":"detail", "markdown": crate::i18n::text(&format!("## {title}\n\n{error}\n\nLocal XCast features remain available without an account."))})
@@ -83,25 +178,113 @@ pub fn shared(team: &str, value: &Value) -> Value {
 }
 
 pub fn filter(view: &mut Value, query: &str) {
-    if !view["allItems"].is_array() {
+    let normalized_query = query.trim().to_lowercase();
+    let initialized_now = if !view["allItems"].is_array() {
         view["allItems"] = view["items"].clone();
-    }
-    let query = query.trim().to_lowercase();
-    view["items"] = json!(view["allItems"]
+        true
+    } else {
+        false
+    };
+    let Some(all_items) = view["allItems"].as_array() else {
+        view["items"] = Value::Array(Vec::new());
+        return;
+    };
+    let source_fp = hash_saas_items(all_items);
+    let visible_fp = view["items"]
         .as_array()
+        .map(|items| hash_saas_items(items))
+        .unwrap_or(0);
+
+    if initialized_now && normalized_query.is_empty() {
+        let haystacks = build_saas_haystacks(all_items);
+        let matched: Vec<usize> = (0..all_items.len()).collect();
+        let mut cache = saas_filter_cache().lock().unwrap();
+        if let Some(pos) = cache.iter().position(|e| e.source_fp == source_fp) {
+            cache.remove(pos);
+        }
+        if cache.len() >= SAAS_FILTER_CACHE_CAPACITY {
+            cache.pop_back();
+        }
+        cache.push_front(SaasFilterCacheEntry {
+            source_fp,
+            haystacks,
+            last_query: normalized_query,
+            last_matched: matched,
+            last_visible_fp: visible_fp,
+        });
+        return;
+    }
+
+    let words: Vec<&str> = normalized_query.split_whitespace().collect();
+    let matched_indices = {
+        let mut cache = saas_filter_cache().lock().unwrap();
+        if let Some(pos) = cache.iter().position(|e| e.source_fp == source_fp) {
+            if pos > 0 {
+                if let Some(entry) = cache.remove(pos) {
+                    cache.push_front(entry);
+                }
+            }
+            let entry = &mut cache[0];
+            if entry.last_query == normalized_query && entry.last_visible_fp == visible_fp {
+                return;
+            }
+            let matched: Vec<usize> = if words.is_empty() {
+                (0..entry.haystacks.len()).collect()
+            } else {
+                entry
+                    .haystacks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, hay)| words.iter().all(|word| hay.contains(word)))
+                    .map(|(index, _)| index)
+                    .collect()
+            };
+            if matched == entry.last_matched && entry.last_visible_fp == visible_fp {
+                entry.last_query = normalized_query;
+                return;
+            }
+            entry.last_query = normalized_query;
+            entry.last_matched = matched.clone();
+            matched
+        } else {
+            let haystacks = build_saas_haystacks(all_items);
+            let matched: Vec<usize> = if words.is_empty() {
+                (0..haystacks.len()).collect()
+            } else {
+                haystacks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, hay)| words.iter().all(|word| hay.contains(word)))
+                    .map(|(index, _)| index)
+                    .collect()
+            };
+            if cache.len() >= SAAS_FILTER_CACHE_CAPACITY {
+                cache.pop_back();
+            }
+            cache.push_front(SaasFilterCacheEntry {
+                source_fp,
+                haystacks,
+                last_query: normalized_query,
+                last_matched: matched.clone(),
+                last_visible_fp: 0,
+            });
+            matched
+        }
+    };
+
+    #[cfg(test)]
+    SAAS_FILTER_REBUILDS.with(|count| count.set(count.get() + 1));
+
+    let filtered: Vec<Value> = matched_indices
         .into_iter()
-        .flatten()
-        .filter(|item| {
-            let searchable = format!(
-                "{} {} {}",
-                item["title"].as_str().unwrap_or_default(),
-                item["subtitle"].as_str().unwrap_or_default(),
-                item["keywords"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")
-            )
-            .to_lowercase();
-            query.split_whitespace().all(|word| searchable.contains(word))
-        })
-        .collect::<Vec<_>>());
+        .filter_map(|index| all_items.get(index).cloned())
+        .collect();
+    let new_visible_fp = hash_saas_items(&filtered);
+    view["items"] = Value::Array(filtered);
+    let mut cache = saas_filter_cache().lock().unwrap();
+    if let Some(entry) = cache.iter_mut().find(|e| e.source_fp == source_fp) {
+        entry.last_visible_fp = new_visible_fp;
+    }
 }
 
 pub fn share_form(team: &str, entries: &[xcast_core::Entry]) -> Value {
@@ -1353,5 +1536,56 @@ mod tests {
         assert_eq!(scim["items"][0]["actions"][0]["id"], "revoke-scim:t1:s1");
         let created_scim = enterprise_scim_created("t1", &json!({"label":"okta","token":"raw-once"}));
         assert!(created_scim["markdown"].as_str().unwrap().contains("raw-once"));
+    }
+
+    #[test]
+    fn filter_skips_redundant_clones_and_invalidates_when_all_items_change() {
+        let tag = uuid::Uuid::new_v4().to_string();
+        let mut view = json!({
+            "kind": "list",
+            "items": [
+                {"id": format!("{tag}-1"), "title": "Alpha Item", "subtitle": "First", "keywords": ["one"]},
+                {"id": format!("{tag}-2"), "title": "Beta Item", "subtitle": "Second", "keywords": ["two"]}
+            ]
+        });
+        filter(&mut view, "");
+        assert_eq!(view["items"].as_array().unwrap().len(), 2);
+        let rebuilds_after_init = SAAS_FILTER_REBUILDS.with(|c| c.get());
+
+        filter(&mut view, "   ");
+        assert_eq!(SAAS_FILTER_REBUILDS.with(|c| c.get()), rebuilds_after_init);
+
+        filter(&mut view, "alpha");
+        assert_eq!(view["items"].as_array().unwrap().len(), 1);
+        let rebuilds_after_alpha = SAAS_FILTER_REBUILDS.with(|c| c.get());
+        assert!(rebuilds_after_alpha > rebuilds_after_init);
+
+        // Same query or narrowed query matching identical item skips cloning.
+        filter(&mut view, "ALPHA");
+        filter(&mut view, "alpha item");
+        assert_eq!(SAAS_FILTER_REBUILDS.with(|c| c.get()), rebuilds_after_alpha);
+
+        // Mutating allItems in place invalidates the cache.
+        view["allItems"] = json!([
+            {
+                "id": format!("{tag}-3"),
+                "title": "Alpha Replacement",
+                "subtitle": "New",
+                "accessories": [{"text": "Idle"}],
+                "actions": [{"id": "activate", "title": "Activate"}]
+            }
+        ]);
+        filter(&mut view, "alpha");
+        assert_eq!(view["items"][0]["title"], "Alpha Replacement");
+        assert_eq!(view["items"][0]["accessories"][0]["text"], "Idle");
+        assert_eq!(view["items"][0]["actions"][0]["id"], "activate");
+
+        // Mutating rendered metadata (accessories/actions) with unchanged id/title/subtitle
+        // must also invalidate the cache and refresh view["items"].
+        view["allItems"][0]["accessories"] = json!([{"text": "Active"}]);
+        view["allItems"][0]["actions"] = json!([{"id": "deactivate", "title": "Deactivate"}]);
+        filter(&mut view, "alpha");
+        assert_eq!(view["items"][0]["accessories"][0]["text"], "Active");
+        assert_eq!(view["items"][0]["actions"][0]["id"], "deactivate");
     }
 }
