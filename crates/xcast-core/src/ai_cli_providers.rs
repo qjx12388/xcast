@@ -132,6 +132,17 @@ pub fn run_cli_prompt(
     model: Option<&str>,
     active: &impl Fn() -> bool,
 ) -> Result<String> {
+    run_cli_prompt_in_dir(kind, prompt, system_instructions, model, None, active)
+}
+
+pub fn run_cli_prompt_in_dir(
+    kind: CliProviderKind,
+    prompt: &str,
+    system_instructions: Option<&str>,
+    model: Option<&str>,
+    working_dir: Option<&std::path::Path>,
+    active: &impl Fn() -> bool,
+) -> Result<String> {
     ensure!(
         !prompt.trim().is_empty(),
         "CLI provider prompt cannot be empty"
@@ -157,10 +168,11 @@ pub fn run_cli_prompt(
         args.push(m);
     }
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    run_cli_binary(
+    run_cli_binary_in_dir(
         kind.binary_name(),
         &arg_refs,
         &combined,
+        working_dir,
         CLI_RUN_TIMEOUT,
         active,
     )
@@ -173,12 +185,31 @@ pub fn run_cli_binary(
     timeout: Duration,
     active: &impl Fn() -> bool,
 ) -> Result<String> {
+    run_cli_binary_in_dir(binary, args, stdin_payload, None, timeout, active)
+}
+
+pub fn run_cli_binary_in_dir(
+    binary: &str,
+    args: &[&str],
+    stdin_payload: &str,
+    working_dir: Option<&std::path::Path>,
+    timeout: Duration,
+    active: &impl Fn() -> bool,
+) -> Result<String> {
     ensure!(!binary.trim().is_empty(), "Missing CLI binary name");
-    let mut child = Command::new(binary)
-        .args(args)
+    let mut cmd = Command::new(binary);
+    cmd.args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(dir) = working_dir {
+        let canonical = dir
+            .canonicalize()
+            .with_context(|| format!("Invalid CLI working directory: {}", dir.display()))?;
+        ensure!(canonical.is_dir(), "CLI working directory is not a folder");
+        cmd.current_dir(canonical);
+    }
+    let mut child = cmd
         .spawn()
         .with_context(|| format!("Failed to start CLI provider binary `{binary}`"))?;
 

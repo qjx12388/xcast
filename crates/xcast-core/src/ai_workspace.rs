@@ -1325,6 +1325,477 @@ pub fn extract_memory_candidates(
     out
 }
 
+// ---------------------------------------------------------------------------
+// 7. In-App Agents Workspace Tasks & Fail-Closed Security Boundaries
+// ---------------------------------------------------------------------------
+
+pub const MAX_AGENT_TASKS: usize = 100;
+pub const MAX_AGENT_STEPS_PER_TASK: usize = 200;
+pub const MAX_AGENT_TASKS_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_WORKSPACE_SNAPSHOT_ENTRIES: usize = 40;
+const MAX_WORKSPACE_SNAPSHOT_BYTES: usize = 8 * 1024;
+const MAX_HANDOFF_BYTES: usize = 8 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentTaskStatus {
+    Idle,
+    Running,
+    WaitingApproval,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl AgentTaskStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Idle => "Idle",
+            Self::Running => "Running",
+            Self::WaitingApproval => "Approval",
+            Self::Completed => "Done",
+            Self::Failed => "Failed",
+            Self::Cancelled => "Cancelled",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentStepKind {
+    Prompt,
+    Plan,
+    Thought,
+    Output,
+    ApprovalRequested,
+    ApprovalGranted,
+    ApprovalDenied,
+    ToolResult,
+    Error,
+}
+
+impl AgentStepKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Prompt => "Prompt",
+            Self::Plan => "Plan",
+            Self::Thought => "Thought",
+            Self::Output => "Output",
+            Self::ApprovalRequested => "Approval Requested",
+            Self::ApprovalGranted => "Approved",
+            Self::ApprovalDenied => "Denied",
+            Self::ToolResult => "Result",
+            Self::Error => "Error",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentTaskStep {
+    pub id: String,
+    pub kind: AgentStepKind,
+    pub title: String,
+    pub detail: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalActionKind {
+    RunShellCommand,
+    WriteFile,
+    RunCliInWorkspace,
+}
+
+impl ApprovalActionKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::RunShellCommand => "Run Shell Command",
+            Self::WriteFile => "Write Workspace File",
+            Self::RunCliInWorkspace => "Run CLI in Workspace",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentApprovalRequest {
+    pub id: String,
+    pub kind: ApprovalActionKind,
+    pub summary: String,
+    pub command_or_path: String,
+    #[serde(default)]
+    pub content_preview: Option<String>,
+    pub requested_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentTask {
+    pub id: String,
+    pub title: String,
+    pub goal: String,
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    #[serde(default)]
+    pub workspace_dir: Option<String>,
+    #[serde(default)]
+    pub provider_label: String,
+    pub status: AgentTaskStatus,
+    #[serde(default)]
+    pub steps: Vec<AgentTaskStep>,
+    #[serde(default)]
+    pub pending_approval: Option<AgentApprovalRequest>,
+    #[serde(default)]
+    pub source_chat_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl AgentTask {
+    pub fn new(title: &str, goal: &str, workspace_dir: Option<String>, provider_label: &str) -> Self {
+        let now = unix_now();
+        Self {
+            id: format!("task-{}", uuid::Uuid::new_v4()),
+            title: title.trim().chars().take(120).collect(),
+            goal: goal.to_owned(),
+            agent_id: None,
+            workspace_dir,
+            provider_label: provider_label.to_owned(),
+            status: AgentTaskStatus::Idle,
+            steps: Vec::new(),
+            pending_approval: None,
+            source_chat_id: None,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    pub fn push_step(&mut self, kind: AgentStepKind, title: &str, detail: &str) {
+        if self.steps.len() >= MAX_AGENT_STEPS_PER_TASK {
+            let drop_count = self.steps.len() + 1 - MAX_AGENT_STEPS_PER_TASK;
+            self.steps.drain(0..drop_count);
+        }
+        let now = unix_now();
+        self.steps.push(AgentTaskStep {
+            id: format!("step-{}", uuid::Uuid::new_v4()),
+            kind,
+            title: title.chars().take(160).collect(),
+            detail: detail.chars().take(32_000).collect(),
+            created_at: now,
+        });
+        self.updated_at = now;
+    }
+}
+
+fn is_secret_filename(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == ".env"
+        || lower.starts_with(".env.")
+        || lower.ends_with(".pem")
+        || lower.ends_with(".key")
+        || lower.starts_with("id_rsa")
+        || lower.starts_with("id_ed25519")
+}
+
+pub fn validate_workspace_dir(raw: &str) -> Result<PathBuf> {
+    let trimmed = raw.trim();
+    ensure!(
+        !trimmed.is_empty() && !trimmed.contains('\0'),
+        "Workspace folder path is required"
+    );
+    let path = Path::new(trimmed);
+    ensure!(path.is_absolute(), "Workspace folder path must be absolute");
+    let canonical = path
+        .canonicalize()
+        .map_err(|err| anyhow::anyhow!("Workspace folder unavailable: {err}"))?;
+    ensure!(canonical.is_dir(), "Workspace path is not a directory");
+
+    let forbidden_roots: Vec<PathBuf> = [
+        "/etc",
+        "/private/etc",
+        "/System",
+        "/Library/Keychains",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .collect();
+    for root in forbidden_roots {
+        if canonical == root || canonical.starts_with(&root) {
+            anyhow::bail!("Refusing sensitive system directory: {}", canonical.display());
+        }
+    }
+
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        let home_canon = home.canonicalize().unwrap_or(home);
+        for suffix in [".ssh", ".aws", ".gnupg", "Library/Keychains"] {
+            let blocked = home_canon.join(suffix);
+            if canonical == blocked || canonical.starts_with(&blocked) {
+                anyhow::bail!("Refusing sensitive user directory: {}", canonical.display());
+            }
+        }
+    }
+
+    if let Some(xcast_dir) = crate::default_db_path().parent() {
+        let xcast_canon = xcast_dir.canonicalize().unwrap_or_else(|_| xcast_dir.to_path_buf());
+        if canonical == xcast_canon || canonical.starts_with(&xcast_canon) {
+            anyhow::bail!("Refusing XCast application data directory");
+        }
+    }
+    Ok(canonical)
+}
+
+pub fn validate_workspace_write_path(workspace_dir: &Path, relative_path: &str) -> Result<PathBuf> {
+    let root = validate_workspace_dir(&workspace_dir.to_string_lossy())?;
+    let rel_raw = relative_path.trim();
+    ensure!(
+        !rel_raw.is_empty() && !rel_raw.contains('\0'),
+        "Relative file path is required"
+    );
+    let rel = Path::new(rel_raw);
+    ensure!(!rel.is_absolute(), "Write path must be relative to workspace");
+    let mut cursor = root.clone();
+    let mut saw_normal = false;
+    for comp in rel.components() {
+        match comp {
+            std::path::Component::Normal(part) => {
+                let name = part.to_string_lossy();
+                ensure!(
+                    !is_secret_filename(&name),
+                    "Refusing to write secret file `{name}`"
+                );
+                cursor.push(part);
+                if let Ok(meta) = fs::symlink_metadata(&cursor) {
+                    ensure!(
+                        !meta.file_type().is_symlink(),
+                        "Refusing to follow symlink `{}`",
+                        cursor.display()
+                    );
+                }
+                saw_normal = true;
+            }
+            std::path::Component::CurDir => {}
+            _ => anyhow::bail!("Write path must not escape workspace"),
+        }
+    }
+    ensure!(saw_normal, "Relative file path is empty");
+    ensure!(cursor.starts_with(&root) && cursor != root, "Write path escapes workspace");
+    Ok(cursor)
+}
+
+pub fn collect_workspace_snapshot(workspace_dir: &Path) -> Result<String> {
+    let root = validate_workspace_dir(&workspace_dir.to_string_lossy())?;
+    let mut entries = Vec::new();
+    let mut total_bytes = 0usize;
+    let skip_dirs = [".git", "node_modules", "target", ".next", "dist"];
+
+    fn walk(
+        dir: &Path,
+        root: &Path,
+        depth: usize,
+        skip_dirs: &[&str],
+        out: &mut Vec<String>,
+        bytes: &mut usize,
+    ) {
+        if depth > 2 || out.len() >= MAX_WORKSPACE_SNAPSHOT_ENTRIES || *bytes >= MAX_WORKSPACE_SNAPSHOT_BYTES {
+            return;
+        }
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        let mut children: Vec<_> = rd.flatten().collect();
+        children.sort_by_key(|entry| entry.file_name());
+        for entry in children {
+            if out.len() >= MAX_WORKSPACE_SNAPSHOT_ENTRIES || *bytes >= MAX_WORKSPACE_SNAPSHOT_BYTES {
+                break;
+            }
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if is_secret_filename(&name) {
+                continue;
+            }
+            if ft.is_dir() && skip_dirs.contains(&name.as_str()) {
+                continue;
+            }
+            let path = entry.path();
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy();
+            let line = if ft.is_dir() {
+                format!("{rel}/")
+            } else {
+                rel.into_owned()
+            };
+            *bytes += line.len() + 1;
+            out.push(line);
+            if ft.is_dir() {
+                walk(&path, root, depth + 1, skip_dirs, out, bytes);
+            }
+        }
+    }
+
+    walk(&root, &root, 0, &skip_dirs, &mut entries, &mut total_bytes);
+    if entries.is_empty() {
+        Ok(format!("Workspace: {} (empty)", root.display()))
+    } else {
+        Ok(format!("Workspace: {}\n{}", root.display(), entries.join("\n")))
+    }
+}
+
+pub fn parse_agent_approval_proposal(reply: &str) -> Option<AgentApprovalRequest> {
+    let mut lines = reply.lines();
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim();
+        if trimmed == "```xcast-command" {
+            let mut body = Vec::new();
+            let mut closed = false;
+            for next in lines.by_ref() {
+                if next.trim() == "```" {
+                    closed = true;
+                    break;
+                }
+                body.push(next);
+            }
+            let cmd = body.join("\n").trim().to_owned();
+            if closed && !cmd.is_empty() {
+                return Some(AgentApprovalRequest {
+                    id: format!("appr-{}", uuid::Uuid::new_v4()),
+                    kind: ApprovalActionKind::RunShellCommand,
+                    summary: "Proposed workspace shell command".to_owned(),
+                    command_or_path: cmd,
+                    content_preview: None,
+                    requested_at: unix_now(),
+                });
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("```xcast-write ") {
+            let path_part = rest.trim().strip_prefix("path=")?;
+            let rel_path = path_part.trim().trim_matches('"').trim_matches('\'').trim();
+            let mut body = Vec::new();
+            let mut closed = false;
+            for next in lines.by_ref() {
+                if next.trim() == "```" {
+                    closed = true;
+                    break;
+                }
+                body.push(next);
+            }
+            if closed && !rel_path.is_empty() {
+                return Some(AgentApprovalRequest {
+                    id: format!("appr-{}", uuid::Uuid::new_v4()),
+                    kind: ApprovalActionKind::WriteFile,
+                    summary: format!("Proposed write to {rel_path}"),
+                    command_or_path: rel_path.to_owned(),
+                    content_preview: Some(body.join("\n")),
+                    requested_at: unix_now(),
+                });
+            }
+        }
+    }
+    None
+}
+
+pub fn agent_tasks_path() -> PathBuf {
+    crate::default_db_path().with_file_name("agent-tasks.json")
+}
+
+pub fn load_agent_tasks_at(path: &Path) -> Result<Vec<AgentTask>> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err.into()),
+    };
+    ensure!(!meta.file_type().is_symlink(), "Refusing symlinked agent tasks store");
+    ensure!(meta.file_type().is_file(), "Agent tasks store must be a regular file");
+    ensure!(meta.len() <= MAX_AGENT_TASKS_BYTES, "Agent tasks store exceeds size limit");
+    let bytes = fs::read(path)?;
+    let mut tasks: Vec<AgentTask> = serde_json::from_slice(&bytes)?;
+    tasks.truncate(MAX_AGENT_TASKS);
+    Ok(tasks)
+}
+
+pub fn save_agent_tasks_at(path: &Path, tasks: &[AgentTask]) -> Result<()> {
+    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Missing parent dir"))?;
+    fs::create_dir_all(parent)?;
+    let capped = if tasks.len() > MAX_AGENT_TASKS {
+        &tasks[..MAX_AGENT_TASKS]
+    } else {
+        tasks
+    };
+    let payload = serde_json::to_vec_pretty(capped)?;
+    ensure!(payload.len() as u64 <= MAX_AGENT_TASKS_BYTES, "Agent tasks store exceeds size limit");
+    let tmp = parent.join(format!("agent-tasks-{}.tmp", std::process::id()));
+    fs::write(&tmp, payload)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+    }
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+pub fn load_agent_tasks() -> Result<Vec<AgentTask>> {
+    load_agent_tasks_at(&agent_tasks_path())
+}
+
+pub fn upsert_agent_task_at(path: &Path, mut task: AgentTask) -> Result<Vec<AgentTask>> {
+    let mut tasks = load_agent_tasks_at(path)?;
+    task.updated_at = unix_now();
+    if let Some(pos) = tasks.iter().position(|existing| existing.id == task.id) {
+        tasks.remove(pos);
+    }
+    tasks.insert(0, task);
+    tasks.truncate(MAX_AGENT_TASKS);
+    save_agent_tasks_at(path, &tasks)?;
+    Ok(tasks)
+}
+
+pub fn upsert_agent_task(task: AgentTask) -> Result<Vec<AgentTask>> {
+    upsert_agent_task_at(&agent_tasks_path(), task)
+}
+
+pub fn delete_agent_task_at(path: &Path, id: &str) -> Result<Vec<AgentTask>> {
+    let mut tasks = load_agent_tasks_at(path)?;
+    tasks.retain(|task| task.id != id);
+    save_agent_tasks_at(path, &tasks)?;
+    Ok(tasks)
+}
+
+pub fn delete_agent_task(id: &str) -> Result<Vec<AgentTask>> {
+    delete_agent_task_at(&agent_tasks_path(), id)
+}
+
+pub fn task_from_chat_handoff(
+    chat: &crate::ai_history::Conversation,
+    workspace_dir: Option<String>,
+    provider_label: &str,
+) -> AgentTask {
+    let title = chat.display_title();
+    let mut transcript = String::new();
+    for msg in chat.messages.iter().rev().take(12).rev() {
+        let role = match msg.role.as_str() {
+            "user" => "User",
+            "assistant" => "Assistant",
+            _ => "System",
+        };
+        let chunk = format!("{role}: {}\n\n", msg.content.trim());
+        if transcript.len() + chunk.len() > MAX_HANDOFF_BYTES {
+            break;
+        }
+        transcript.push_str(&chunk);
+    }
+    let goal = chat
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.role == "user")
+        .map(|m| m.content.trim().to_owned())
+        .unwrap_or_else(|| title.clone());
+    let mut task = AgentTask::new(&title, &goal, workspace_dir, provider_label);
+    task.source_chat_id = Some(chat.id.clone());
+    if !transcript.trim().is_empty() {
+        task.push_step(AgentStepKind::Prompt, "Context from AI Chat", transcript.trim());
+    }
+    task
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1630,5 +2101,108 @@ mod tests {
         };
         assert_eq!(candidate.kind, MentionKind::Extension);
         assert_ne!(MentionKind::Skill, MentionKind::McpServer);
+    }
+
+    #[test]
+    fn agent_tasks_persist_with_0600_and_enforce_cap_and_symlink_rejection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent-tasks.json");
+        let mut task = AgentTask::new("Refactor parser", "Clean up parsing", None, "Ollama");
+        task.push_step(AgentStepKind::Prompt, "Goal", "Clean up parsing");
+        let list = upsert_agent_task_at(&path, task.clone()).unwrap();
+        assert_eq!(list.len(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert_eq!(load_agent_tasks_at(&path).unwrap()[0].title, "Refactor parser");
+        assert!(delete_agent_task_at(&path, &task.id).unwrap().is_empty());
+
+        let many: Vec<AgentTask> = (0..110)
+            .map(|i| AgentTask::new(&format!("Task {i}"), "g", None, "Local"))
+            .collect();
+        save_agent_tasks_at(&path, &many).unwrap();
+        assert_eq!(load_agent_tasks_at(&path).unwrap().len(), MAX_AGENT_TASKS);
+
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("agent-tasks-link.json");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(load_agent_tasks_at(&link).is_err());
+        }
+    }
+
+    #[test]
+    fn workspace_security_boundaries_block_secrets_system_dirs_and_traversal() {
+        let ws = tempfile::tempdir().unwrap();
+        let ws_path = ws.path();
+        assert!(validate_workspace_dir(&ws_path.to_string_lossy()).is_ok());
+        assert!(validate_workspace_dir("relative/path").is_err());
+        assert!(validate_workspace_dir("/etc").is_err());
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            let ssh = home.join(".ssh");
+            if ssh.exists() {
+                assert!(validate_workspace_dir(&ssh.to_string_lossy()).is_err());
+            }
+        }
+        if let Some(xcast_dir) = crate::default_db_path().parent() {
+            if xcast_dir.exists() {
+                assert!(validate_workspace_dir(&xcast_dir.to_string_lossy()).is_err());
+            }
+        }
+
+        assert!(validate_workspace_write_path(ws_path, "src/lib.rs").is_ok());
+        assert!(validate_workspace_write_path(ws_path, "../escape.txt").is_err());
+        assert!(validate_workspace_write_path(ws_path, "/tmp/abs.txt").is_err());
+        assert!(validate_workspace_write_path(ws_path, ".env").is_err());
+        assert!(validate_workspace_write_path(ws_path, ".env.local").is_err());
+        assert!(validate_workspace_write_path(ws_path, "certs/server.key").is_err());
+
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            let link = ws_path.join("link-out");
+            std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+            assert!(validate_workspace_write_path(ws_path, "link-out/pwn.txt").is_err());
+        }
+
+        fs::write(ws_path.join("README.md"), "ok").unwrap();
+        fs::write(ws_path.join(".env"), "SECRET=1").unwrap();
+        fs::create_dir_all(ws_path.join(".git")).unwrap();
+        fs::create_dir_all(ws_path.join("target")).unwrap();
+        let snap = collect_workspace_snapshot(ws_path).unwrap();
+        assert!(snap.contains("README.md"));
+        assert!(!snap.contains(".env"));
+        assert!(!snap.contains(".git"));
+        assert!(!snap.contains("target"));
+    }
+
+    #[test]
+    fn parse_approval_proposal_and_chat_handoff_work() {
+        assert!(parse_agent_approval_proposal("Normal reply\n```rust\nfn main() {}\n```").is_none());
+        let cmd = parse_agent_approval_proposal("Run:\n```xcast-command\ncargo test\n```").unwrap();
+        assert_eq!(cmd.kind, ApprovalActionKind::RunShellCommand);
+        assert_eq!(cmd.command_or_path, "cargo test");
+
+        let wr = parse_agent_approval_proposal("Write:\n```xcast-write path=\"notes.md\"\nhello\n```").unwrap();
+        assert_eq!(wr.kind, ApprovalActionKind::WriteFile);
+        assert_eq!(wr.command_or_path, "notes.md");
+        assert_eq!(wr.content_preview.as_deref(), Some("hello"));
+
+        let chat = crate::ai_history::Conversation {
+            id: "chat-1".into(),
+            title: "Debug build".into(),
+            messages: vec![crate::ai_history::Message {
+                role: "user".into(),
+                content: "Fix clippy warnings".into(),
+            }],
+            ..Default::default()
+        };
+        let handed = task_from_chat_handoff(&chat, None, "Claude Code CLI");
+        assert_eq!(handed.source_chat_id.as_deref(), Some("chat-1"));
+        assert_eq!(handed.title, "Debug build");
+        assert_eq!(handed.goal, "Fix clippy warnings");
+        assert_eq!(handed.steps.len(), 1);
     }
 }
