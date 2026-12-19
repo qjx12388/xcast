@@ -52,6 +52,27 @@ const MAX_RECENT_SCREENSHOTS: usize = 8;
 const MAX_INLINE_FILE_CHIPS: usize = 6;
 const MCP_ELICITATION_WAIT_TIMEOUT: Duration = Duration::from_secs(90);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsageSeverity {
+    Normal,
+    Warning,
+    Critical,
+}
+
+pub fn classify_token_usage(tokens: usize, context_window: usize) -> UsageSeverity {
+    if context_window == 0 {
+        return UsageSeverity::Normal;
+    }
+    let pct = (tokens.saturating_mul(100)) / context_window;
+    if pct >= 90 {
+        UsageSeverity::Critical
+    } else if pct >= 75 {
+        UsageSeverity::Warning
+    } else {
+        UsageSeverity::Normal
+    }
+}
+
 pub fn format_token_usage(tokens: usize, context_window: usize) -> String {
     let window = context_window.max(1024);
     let pct = ((tokens.saturating_mul(100)) / window).min(999);
@@ -595,12 +616,44 @@ pub fn build_desktop_host_tools_with_discovered(
                 "additionalProperties":false
             }),
         });
+        specs.push(ai::HostToolSpec {
+            name: "contacts_update".into(),
+            description: "Update a local macOS Contact by identifier (requires native host confirmation dialog on every call).".into(),
+            parameters: json!({
+                "type":"object",
+                "properties":{
+                    "id":{"type":"string"},
+                    "givenName":{"type":"string"},
+                    "familyName":{"type":"string"},
+                    "organization":{"type":"string"},
+                    "email":{"type":"string"},
+                    "phone":{"type":"string"}
+                },
+                "required":["id"],
+                "additionalProperties":false
+            }),
+        });
+        specs.push(ai::HostToolSpec {
+            name: "contacts_delete".into(),
+            description: "Delete a local macOS Contact by identifier (requires native host confirmation dialog on every call).".into(),
+            parameters: json!({
+                "type":"object",
+                "properties":{"id":{"type":"string"}},
+                "required":["id"],
+                "additionalProperties":false
+            }),
+        });
     }
     if allow_dictation {
         specs.push(ai::HostToolSpec {
             name: "dictation_recent_history".into(),
             description: "Read recent local speech dictation entries stored in private history.".into(),
             parameters: json!({"type":"object","properties":{"limit":{"type":"integer"}},"additionalProperties":false}),
+        });
+        specs.push(ai::HostToolSpec {
+            name: "dictation_report_issue".into(),
+            description: "Inspect sanitized local dictation settings and diagnostics without reading raw transcripts or audio.".into(),
+            parameters: json!({"type":"object","properties":{"last_error":{"type":"string"}},"additionalProperties":false}),
         });
     }
 
@@ -669,11 +722,66 @@ pub fn build_desktop_host_tools_with_discovered(
                 let items = crate::native_apple::contacts_search(query)?;
                 Ok(json!({"contacts": items}))
             }
+            "contacts_update" if allow_contacts => {
+                let input: crate::native_apple::UpdateContactInput =
+                    serde_json::from_value(args).context("Invalid contacts_update arguments")?;
+                anyhow::ensure!(
+                    !input.id.trim().is_empty(),
+                    "contacts_update requires non-empty id"
+                );
+                let mut fields = Vec::new();
+                if let Some(ref v) = input.given_name { fields.push(format!("givenName={v}")); }
+                if let Some(ref v) = input.family_name { fields.push(format!("familyName={v}")); }
+                if let Some(ref v) = input.organization { fields.push(format!("organization={v}")); }
+                if let Some(ref v) = input.email { fields.push(format!("email={v}")); }
+                if let Some(ref v) = input.phone { fields.push(format!("phone={v}")); }
+                let msg = format!(
+                    "AI Chat requests updating macOS Contact ID:\n{}\n\nFields:\n{}",
+                    input.id.trim(),
+                    if fields.is_empty() { "(none)".to_owned() } else { fields.join("\n") }
+                );
+                if !crate::mcp_server_host::confirm_host_mutation_dialog(
+                    "Confirm Contact Update",
+                    &msg,
+                ) {
+                    anyhow::bail!("Contacts mutation denied by user");
+                }
+                let updated = crate::native_apple::contacts_update(&input)?;
+                Ok(json!({"contact": updated}))
+            }
+            "contacts_delete" if allow_contacts => {
+                let id = args["id"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .context("contacts_delete requires non-empty id")?;
+                let msg = format!(
+                    "AI Chat requests permanently deleting macOS Contact ID:\n{id}"
+                );
+                if !crate::mcp_server_host::confirm_host_mutation_dialog(
+                    "Confirm Contact Deletion",
+                    &msg,
+                ) {
+                    anyhow::bail!("Contacts mutation denied by user");
+                }
+                let deleted = crate::native_apple::contacts_delete(id)?;
+                Ok(json!({"deleted": deleted, "id": id}))
+            }
             "dictation_recent_history" if allow_dictation => {
                 let limit = args["limit"].as_u64().unwrap_or(5).clamp(1, 20) as usize;
                 let history = xcast_core::dictation::load_dictation_history()?;
                 let entries: Vec<_> = history.entries.into_iter().take(limit).collect();
                 Ok(json!({"entries": entries}))
+            }
+            "dictation_report_issue" if allow_dictation => {
+                let settings = xcast_core::dictation::load_dictation_settings().unwrap_or_default();
+                let history = xcast_core::dictation::load_dictation_history().unwrap_or_default();
+                let last_error = args["last_error"].as_str();
+                Ok(xcast_core::dictation::build_dictation_issue_diagnostics(
+                    &settings,
+                    &history,
+                    last_error,
+                ))
             }
             _ => anyhow::bail!("Host tool permission not granted: {name}"),
         }
@@ -2382,6 +2490,7 @@ fn set_window_floating(_floating: bool) {}
 pub struct AiChatWindow {
     revision: Arc<AtomicU64>,
     hud_outbox: Arc<Mutex<Option<String>>>,
+    agents_handoff_outbox: Arc<Mutex<Option<ai_workspace::AgentTask>>>,
     history: History,
     filter: ConversationFilter,
     selected_id: Option<String>,
@@ -2429,6 +2538,8 @@ pub struct AiChatWindow {
     memory_candidates: Vec<ai_workspace::MemoryCandidate>,
     last_citations: Vec<ai::CitationRef>,
     dictating: bool,
+    renaming_chat_id: Option<String>,
+    rename_input: Entity<TextInput>,
     search_input: Entity<TextInput>,
     composer_input: Entity<TextInput>,
     list_scroll: ScrollHandle,
@@ -2442,6 +2553,7 @@ impl AiChatWindow {
         cx: &mut App,
         revision: Arc<AtomicU64>,
         hud_outbox: Arc<Mutex<Option<String>>>,
+        agents_handoff_outbox: Arc<Mutex<Option<ai_workspace::AgentTask>>>,
         select_id: Option<String>,
         handoff_chat: Option<Conversation>,
         initial_prompt: Option<String>,
@@ -2471,6 +2583,7 @@ impl AiChatWindow {
                     Self::new(
                         revision,
                         hud_outbox,
+                        agents_handoff_outbox,
                         select_id,
                         handoff_chat,
                         initial_prompt,
@@ -2484,9 +2597,11 @@ impl AiChatWindow {
         Ok(handle)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn new(
         revision: Arc<AtomicU64>,
         hud_outbox: Arc<Mutex<Option<String>>>,
+        agents_handoff_outbox: Arc<Mutex<Option<ai_workspace::AgentTask>>>,
         select_id: Option<String>,
         handoff_chat: Option<Conversation>,
         initial_prompt: Option<String>,
@@ -2497,6 +2612,12 @@ impl AiChatWindow {
             let mut input = TextInput::new(cx);
             input.set_compact(true);
             input.set_placeholder(&i18n::text("Search conversations"), cx);
+            input
+        });
+        let rename_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_placeholder(&i18n::text("Conversation title"), cx);
             input
         });
         let composer_input = cx.new(|cx| {
@@ -2571,6 +2692,7 @@ impl AiChatWindow {
         let mut this = Self {
             revision,
             hud_outbox,
+            agents_handoff_outbox,
             history,
             filter: ConversationFilter::Active,
             selected_id: None,
@@ -2618,6 +2740,8 @@ impl AiChatWindow {
             memory_candidates: Vec::new(),
             last_citations: Vec::new(),
             dictating: false,
+            renaming_chat_id: None,
+            rename_input,
             search_input,
             composer_input,
             list_scroll: ScrollHandle::new(),
@@ -3580,6 +3704,17 @@ impl AiChatWindow {
         .detach();
     }
 
+    pub(crate) fn attach_image_from_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if let Ok(image) = attach_local_image_path(&path) {
+            if self.pending_images.len() < 4 {
+                let name = image.name.clone();
+                self.pending_attachment_paths.insert(name, path);
+                self.pending_images.push(image);
+                cx.notify();
+            }
+        }
+    }
+
     fn remove_pending_document(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.pending_documents.len() {
             let removed = self.pending_documents.remove(index);
@@ -3900,11 +4035,17 @@ impl AiChatWindow {
                         let capture = crate::native_apple::dictate_once(8)?;
                         let dict_cfg = xcast_core::dictation::load_dictation_settings()
                             .unwrap_or_default();
-                        let (formatted, used_ai) = if dict_cfg.ai_cleanup && settings_configured {
-                            match xcast_core::dictation::post_process_transcript(
+                        let (formatted, used_ai) = if dict_cfg.ai_cleanup
+                            && dict_cfg.rewrite_level
+                                != xcast_core::dictation::DictationRewriteLevel::None
+                            && settings_configured
+                        {
+                            match xcast_core::dictation::post_process_transcript_with_options(
                                 &settings_ai,
                                 &capture.text,
                                 dict_cfg.style,
+                                dict_cfg.rewrite_level,
+                                &dict_cfg.vocabulary,
                                 || true,
                             ) {
                                 Ok(cleaned) if !cleaned.trim().is_empty() => (cleaned, true),
@@ -4150,6 +4291,45 @@ impl AiChatWindow {
             .child(label)
     }
 
+    fn begin_rename_chat(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let current_title = self
+            .history
+            .conversations
+            .iter()
+            .find(|c| c.id == id)
+            .map(Conversation::display_title)
+            .unwrap_or_default();
+        self.renaming_chat_id = Some(id.to_owned());
+        self.rename_input.update(cx, |input, cx| {
+            input.set_text(&current_title, cx);
+        });
+        let handle = self.rename_input.read(cx).focus_handle(cx);
+        window.focus(&handle);
+        cx.notify();
+    }
+
+    fn save_rename_chat(&mut self, id: &str, cx: &mut Context<Self>) {
+        let trimmed = self.rename_input.read(cx).text().trim().to_owned();
+        if trimmed.is_empty() {
+            self.status = Some(i18n::text("Conversation title cannot be empty"));
+            cx.notify();
+            return;
+        }
+        match self.history.rename(id, &trimmed) {
+            Ok(()) => {
+                self.renaming_chat_id = None;
+                self.status = Some(i18n::text("Conversation renamed"));
+            }
+            Err(err) => self.status = Some(err.to_string()),
+        }
+        cx.notify();
+    }
+
+    fn cancel_rename_chat(&mut self, cx: &mut Context<Self>) {
+        self.renaming_chat_id = None;
+        cx.notify();
+    }
+
     fn render_markdown_blocks(
         &self,
         msg_idx: usize,
@@ -4158,8 +4338,64 @@ impl AiChatWindow {
         cx: &mut Context<Self>,
     ) -> Vec<gpui::AnyElement> {
         let blocks = markdown::blocks_cached(source);
-        let mut out = Vec::with_capacity(blocks.len());
-        for (block_idx, block) in blocks.iter().enumerate() {
+        let groups = markdown::group_markdown_blocks(&blocks);
+        let mut out = Vec::with_capacity(groups.len());
+        let render_table_row = |cells: &[String], is_header: bool| {
+            let mut row = div().flex().w_full().border_b_1().border_color(colors.border);
+            for cell in cells {
+                row = row.child(
+                    div()
+                        .flex_1()
+                        .px_2()
+                        .py_1()
+                        .text_xs()
+                        .when(is_header, |d| d.font_weight(gpui::FontWeight::BOLD).bg(colors.surface))
+                        .text_color(colors.text)
+                        .child(cell.clone()),
+                );
+            }
+            row
+        };
+        for (group_idx, group) in groups.into_iter().enumerate() {
+            if let markdown::MarkdownBlockGroup::Table { header, rows } = group {
+                let sticky = rows.len() > 6;
+                let mut table = div()
+                    .w_full()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(colors.border)
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col();
+                if let Some(h_idx) = header {
+                    if let markdown::BlockKind::TableHeader(cells) = &blocks[h_idx].kind {
+                        table = table.child(render_table_row(cells, true));
+                    }
+                }
+                let mut body = div().flex().flex_col().w_full();
+                for r_idx in rows {
+                    if let markdown::BlockKind::TableRow(cells) = &blocks[r_idx].kind {
+                        body = body.child(render_table_row(cells, false));
+                    }
+                }
+                if sticky {
+                    table = table.child(
+                        div()
+                            .id(("ai-table-scroll", ((msg_idx as u64) << 16) | (group_idx as u64)))
+                            .max_h(px(280.))
+                            .overflow_y_scroll()
+                            .child(body),
+                    );
+                } else {
+                    table = table.child(body);
+                }
+                out.push(table.into_any_element());
+                continue;
+            }
+            let markdown::MarkdownBlockGroup::Single(block_idx) = group else {
+                continue;
+            };
+            let block = &blocks[block_idx];
             match &block.kind {
                 markdown::BlockKind::Code => out.push(
                     div()
@@ -4230,23 +4466,7 @@ impl AiChatWindow {
                     }
                     out.push(container.into_any_element());
                 }
-                markdown::BlockKind::TableHeader(cells) | markdown::BlockKind::TableRow(cells) => {
-                    let is_header = matches!(block.kind, markdown::BlockKind::TableHeader(_));
-                    let mut row = div().flex().w_full().border_b_1().border_color(colors.border);
-                    for cell in cells {
-                        row = row.child(
-                            div()
-                                .flex_1()
-                                .px_2()
-                                .py_1()
-                                .text_xs()
-                                .when(is_header, |d| d.font_weight(gpui::FontWeight::BOLD).bg(colors.surface))
-                                .text_color(colors.text)
-                                .child(cell.clone()),
-                        );
-                    }
-                    out.push(row.into_any_element());
-                }
+                markdown::BlockKind::TableHeader(_) | markdown::BlockKind::TableRow(_) => {}
                 markdown::BlockKind::Image { source, .. } => {
                     let is_local = looks_like_local_path_ref(source);
                     let id_val = ((msg_idx as u64) << 24) | (block_idx as u64);
@@ -4900,6 +5120,7 @@ impl Render for AiChatWindow {
         let context_window = self.effective_context_window();
         let est_tokens = active_chat.map_or(0, Conversation::estimate_tokens);
         let token_label = format_token_usage(est_tokens, context_window);
+        let usage_severity = classify_token_usage(est_tokens, context_window);
 
         let provider_label = self
             .active_profile
@@ -5724,6 +5945,46 @@ impl Render for AiChatWindow {
                             )
                             .child(
                                 self.pill_button(
+                                    "ai-continue-agents",
+                                    i18n::text("Continue in Agents"),
+                                    false,
+                                    colors,
+                                )
+                                .on_mouse_down(
+                                    gpui::MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        let provider_label = this
+                                            .active_profile
+                                            .as_ref()
+                                            .map(|p| p.name.clone())
+                                            .filter(|s| !s.trim().is_empty())
+                                            .unwrap_or_else(|| this.active_settings.protocol.clone());
+                                        let task = if let Some(chat) = this.active_chat() {
+                                            ai_workspace::task_from_chat_handoff(
+                                                chat,
+                                                None,
+                                                &provider_label,
+                                            )
+                                        } else {
+                                            ai_workspace::AgentTask::new(
+                                                "New Agent Task",
+                                                "",
+                                                None,
+                                                &provider_label,
+                                            )
+                                        };
+                                        if let Ok(mut outbox) = this.agents_handoff_outbox.lock() {
+                                            *outbox = Some(task);
+                                        }
+                                        this.status = Some(i18n::text(
+                                            "Sent conversation to Agents Workspace",
+                                        ));
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                self.pill_button(
                                     "ai-float",
                                     i18n::text(if self.float_on_top { "Pinned on Top" } else { "Pin Window" }),
                                     self.float_on_top,
@@ -5737,7 +5998,33 @@ impl Render for AiChatWindow {
                                 ),
                             ),
                     )
-                    .child(div().text_xs().text_color(colors.muted).child(token_label)),
+                    .child(match usage_severity {
+                        UsageSeverity::Critical => div()
+                            .px_2()
+                            .py(px(2.))
+                            .rounded(px(5.))
+                            .bg(gpui::rgba(0xef444426))
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(gpui::rgb(0xef4444))
+                            .child(token_label)
+                            .into_any_element(),
+                        UsageSeverity::Warning => div()
+                            .px_2()
+                            .py(px(2.))
+                            .rounded(px(5.))
+                            .bg(gpui::rgba(0xf9731626))
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(gpui::rgb(0xf97316))
+                            .child(token_label)
+                            .into_any_element(),
+                        UsageSeverity::Normal => div()
+                            .text_xs()
+                            .text_color(colors.muted)
+                            .child(token_label)
+                            .into_any_element(),
+                    }),
             )
             .child(
                 div()
@@ -5866,6 +6153,10 @@ impl Render for AiChatWindow {
                                 let id_arch = id.clone();
                                 let id_del = id.clone();
                                 let id_restore = id.clone();
+                                let id_rename_open = id.clone();
+                                let id_rename_save = id.clone();
+                                let is_renaming =
+                                    self.renaming_chat_id.as_deref() == Some(id.as_str());
                                 col.child(
                                     div()
                                         .flex()
@@ -5876,7 +6167,52 @@ impl Render for AiChatWindow {
                                         .py(px(6.))
                                         .border_b_1()
                                         .border_color(colors.subtle_divider)
-                                        .child(
+                                        .child(if is_renaming {
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .child(self.rename_input.clone()),
+                                                )
+                                                .child(
+                                                    self.pill_button(
+                                                        "ai-rename-save",
+                                                        i18n::text("Save"),
+                                                        true,
+                                                        colors,
+                                                    )
+                                                    .on_mouse_down(
+                                                        gpui::MouseButton::Left,
+                                                        cx.listener(move |this, _, _, cx| {
+                                                            this.save_rename_chat(
+                                                                &id_rename_save,
+                                                                cx,
+                                                            );
+                                                        }),
+                                                    ),
+                                                )
+                                                .child(
+                                                    self.pill_button(
+                                                        "ai-rename-cancel",
+                                                        i18n::text("Cancel"),
+                                                        false,
+                                                        colors,
+                                                    )
+                                                    .on_mouse_down(
+                                                        gpui::MouseButton::Left,
+                                                        cx.listener(|this, _, _, cx| {
+                                                            this.cancel_rename_chat(cx);
+                                                        }),
+                                                    ),
+                                                )
+                                                .into_any_element()
+                                        } else {
                                             div()
                                                 .flex_1()
                                                 .min_w_0()
@@ -5884,13 +6220,34 @@ impl Render for AiChatWindow {
                                                 .text_color(colors.muted)
                                                 .overflow_hidden()
                                                 .whitespace_nowrap()
-                                                .child(active_header_title),
-                                        )
+                                                .child(active_header_title)
+                                                .into_any_element()
+                                        })
                                         .child(
                                             div()
                                                 .flex()
                                                 .items_center()
                                                 .gap_1()
+                                                .when(!is_renaming, |bar| {
+                                                    bar.child(
+                                                        self.pill_button(
+                                                            "ai-rename-btn",
+                                                            i18n::text("Rename"),
+                                                            false,
+                                                            colors,
+                                                        )
+                                                        .on_mouse_down(
+                                                            gpui::MouseButton::Left,
+                                                            cx.listener(move |this, _, window, cx| {
+                                                                this.begin_rename_chat(
+                                                                    &id_rename_open,
+                                                                    window,
+                                                                    cx,
+                                                                );
+                                                            }),
+                                                        ),
+                                                    )
+                                                })
                                                 .child(
                                                     self.pill_button(
                                                         "ai-export-md",
@@ -6364,6 +6721,24 @@ mod tests {
     fn token_usage_formatting_bounds_and_scales_cleanly() {
         assert_eq!(format_token_usage(420, 128_000), "~420 / 128k tok (0%)");
         assert_eq!(format_token_usage(64_000, 128_000), "~64.0k / 128k tok (50%)");
+        assert_eq!(classify_token_usage(0, 0), UsageSeverity::Normal);
+        assert_eq!(classify_token_usage(74, 100), UsageSeverity::Normal);
+        assert_eq!(classify_token_usage(75, 100), UsageSeverity::Warning);
+        assert_eq!(classify_token_usage(89, 100), UsageSeverity::Warning);
+        assert_eq!(classify_token_usage(90, 100), UsageSeverity::Critical);
+        assert_eq!(classify_token_usage(120, 100), UsageSeverity::Critical);
+    }
+
+    #[test]
+    fn chat_rename_survives_message_append() {
+        let mut history = ai_history::History::default();
+        let id = history
+            .start(&uuid::Uuid::new_v4().to_string(), "Local", "local".into())
+            .unwrap();
+        history.rename(&id, "Custom Stream Title").unwrap();
+        let _ = history.append(&id, "Streamed reply");
+        let chat = history.conversations.iter().find(|c| c.id == id).unwrap();
+        assert_eq!(chat.display_title(), "Custom Stream Title");
     }
 
     #[test]
@@ -6403,7 +6778,19 @@ mod tests {
         let (all_specs, all_exec) = build_desktop_host_tools(true, true, true, false);
         assert!(all_exec.is_some());
         assert!(all_specs.iter().any(|s| s.name == "contacts_search"));
+        assert!(all_specs.iter().any(|s| s.name == "contacts_update"));
+        assert!(all_specs.iter().any(|s| s.name == "contacts_delete"));
         assert!(all_specs.iter().any(|s| s.name == "dictation_recent_history"));
+        assert!(all_specs.iter().any(|s| s.name == "dictation_report_issue"));
+        assert!(!browser_specs.iter().any(|s| s.name == "dictation_report_issue"));
+        assert!(!browser_specs.iter().any(|s| s.name == "contacts_update"));
+        assert!(!browser_specs.iter().any(|s| s.name == "contacts_delete"));
+        // Contacts mutations fail closed without native confirmation in tests.
+        let exec = all_exec.unwrap();
+        let upd_err = exec("contacts_update", r#"{"id":"c-1","givenName":"Alice"}"#).unwrap_err();
+        assert!(upd_err.to_string().contains("denied"));
+        let del_err = exec("contacts_delete", r#"{"id":"c-1"}"#).unwrap_err();
+        assert!(del_err.to_string().contains("denied"));
 
         let sanitized = sanitize_ext_tool_name("github/search", "search.repos");
         assert_eq!(sanitized, "ext__github_search__search_repos");

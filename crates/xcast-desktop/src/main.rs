@@ -114,10 +114,12 @@ use translator_ui::{
 mod updater;
 mod window_lifecycle;
 mod window_workflows;
+mod widgets_host;
 mod focus_enforcer;
 mod mcp_server_host;
 mod notes_window;
 mod ai_chat_window;
+mod agents_window;
 mod settings_window;
 use extension::remote_extensions;
 use input::TextInput;
@@ -389,12 +391,17 @@ fn settings_view() -> serde_json::Value {
         ("xcast:win-gaps", "Window Gaps", "Outer screen margins and inner spacing between tiled windows", "app-window-grid-2x2-16"),
         ("xcast:window-layouts", "Window Layouts", "Capture and apply multi-app window arrangements", "app-window-list-16"),
         ("xcast:notes", "Floating Notes", "Independent pinnable Notes window with Markdown, checklists and images", "blank-document-16"),
+        ("xcast:create-daily-note", "Create Daily Note", "Open or create today's dated Daily Note in Floating Notes", "calendar-16"),
         ("xcast:focus-status", "Focus", "Block distracting apps and websites during sleep-aware sessions", "bulls-eye-16"),
         ("xcast:ai-chat", "AI Chat", "Floating AI Chat window with streaming, reasoning, compaction and history", "terminal-16"),
+        ("xcast:agents", "Agents Workspace", "Multi-step local AI agent tasks with workspace scope and approval gates", "robot-16"),
+        ("xcast:wrapped-2026", "Wrapped 2026", "Local account-free year-in-review summary and wallpaper export", "stars-square-16"),
+        ("xcast:send-element-to-ai", "Send Screen Element to AI", "Capture the accessible UI element under the cursor and send it to AI Chat", "pointer-16"),
         ("xcast:ai-library", "Saved AI Commands", "Reusable custom and preset AI commands with placeholders", "code-16"),
         ("xcast:ai-menubar-usage", "AI Usage Menu Bar", "Show or hide local AI usage & quick actions in the macOS menu bar", "cog-16"),
         ("xcast:ai-profiles", "AI Providers & Models", "Local and cloud AI profiles, reasoning effort and auto routing", "cog-16"),
         ("xcast:mcp-servers", "MCP Servers", "Discover tools and manage explicit per-tool AI approvals", "box-16"),
+        ("xcast:import-mcp-servers", "Import MCP Servers", "Review and import MCP server configs from Claude, Cursor, Windsurf or Codex", "download-16"),
         ("xcast:ai-agents", "AI Agents", "Named AI agents with instructions, tools and MCP scopes", "terminal-16"),
         ("xcast:ai-projects", "AI Projects", "Project-scoped instructions, files and AI conversations", "blank-document-16"),
         ("xcast:ai-memory", "AI Memory & Personalization", "Review, add, delete or disable AI memory and instructions", "pencil-16"),
@@ -419,6 +426,7 @@ fn settings_view() -> serde_json::Value {
         ("xcast:uninstall-applications", "Uninstall Applications", "Uninstall macOS apps and move related support files to Trash", "trash-16"),
         ("xcast:audio-devices", "Switch Audio Device", "Select macOS default audio output or input device", "cog-16"),
         ("xcast:auto-quit", "Auto Quit Applications", "Automatically quit idle applications except XCast and Finder", "cog-16"),
+        ("xcast:manage-widgets", "Manage Widgets", "Configure Root Search widgets, order, widths and refresh", "app-window-grid-2x2-16"),
         ("xcast:hyper-key", "Hyper Key", "Remap Caps Lock via hidutil with explicit opt-in and restore", "keyboard-16"),
         ("xcast:quicklink-library", "Quicklink Library", "Install curated developer, docs and search Quicklinks", "code-16"),
         ("xcast:backup-schedule", "Scheduled Backups", "Configure automatic daily or weekly local v1 backups", "save-document-16"),
@@ -454,12 +462,17 @@ fn settings_view() -> serde_json::Value {
             "xcast:win-gaps" => "window gap margin spacing tile 窗口 间距 边距 視窗 間距 邊距 ウィンドウ 余白",
             "xcast:window-layouts" => "window layout workspace arrange monitor 窗口 布局 多屏 視窗 佈局 ウィンドウ レイアウト",
             "xcast:notes" => "notes markdown checklist image gif float pin 笔记 便签 清单 筆記 便籤 清單 ノート メモ",
+            "xcast:create-daily-note" => "daily note today journal 日记 每日笔记 日記 毎日ノート",
             "xcast:focus-status" => "focus session block allow timer pomodoro deep work 专注 屏蔽 免打扰 專注 封鎖 集中 フォーカス",
             "xcast:ai-chat" => "ai chat float stream reasoning compact history 对话 聊天 推理 压缩 對話 聊天 推論 壓縮 AIチャット 推論",
+            "xcast:agents" => "agents workspace task autonomous claude codex ollama 智能体 任务 代理 エージェント",
+            "xcast:wrapped-2026" => "wrapped 2026 year review stats summary wallpaper 年度总结 壁纸 年間まとめ 壁紙",
+            "xcast:send-element-to-ai" => "screen element awareness cursor inspect ai capture 屏幕 元素 识别 画面 要素",
             "xcast:ai-library" => "ai command prompt preset template saved 命令 提示词 模板 指令 提示詞 範本 AIコマンド プロンプト",
             "xcast:ai-menubar-usage" => "ai usage menu bar status chat tokens quota 菜单栏 用量 選單列 用量 メニューバー 利用量",
             "xcast:ai-profiles" => "ai provider model ollama lmstudio openai anthropic reasoning 模型 配置 本地 推理 モデル 設定 ローカル",
             "xcast:mcp-servers" => "mcp server tool approve protocol stdio http 工具 授权 协议 工具 授權 協定 ツール 承認",
+            "xcast:import-mcp-servers" => "import mcp claude cursor windsurf codex server 导入 服务器 匯入 インポート",
             "xcast:ai-agents" => "ai agent assistant role instructions 智能体 助手 代理 角色 AIエージェント",
             "xcast:ai-projects" => "ai project workspace files instructions 项目 工作区 文件 專案 工作區 檔案 プロジェクト",
             "xcast:ai-memory" => "ai memory personalization facts 记忆 个性化 偏好 記憶 個人化 メモリ パーソナライズ",
@@ -484,6 +497,7 @@ fn settings_view() -> serde_json::Value {
             "xcast:uninstall-applications" => "uninstall remove delete app application trash cleanup 卸载 删除 应用 卸載 移除 應用程式 アンインストール 削除 アプリ",
             "xcast:audio-devices" => "audio output input speaker headphone microphone sound 音频 扬声器 耳机 麥克風 音訊 オーディオ",
             "xcast:auto-quit" => "auto quit idle app close terminate 自动退出 空闲 自動結束 自動終了",
+            "xcast:manage-widgets" => "widget widgets root search dashboard card weather meeting media notes 小组件 仪表盘 小工具 ウィジェット",
             "xcast:hyper-key" => "hyper key capslock hidutil remap shortcut 超级键 大写锁定 鍵位",
             "xcast:quicklink-library" => "quicklink library preset template install 快捷链接 模板 快速連結 クイックリンク",
             "xcast:backup-schedule" => "backup schedule daily weekly retention 定时备份 排程備份 スケジュールバックアップ",
@@ -1247,6 +1261,22 @@ fn should_pop_to_root_on_activate(
         && inactive_since.is_some_and(|since| policy.should_pop(since.elapsed()))
 }
 
+fn should_hide_main_window_on_deactivation(
+    was_active: bool,
+    active: bool,
+    has_blocking_auxiliary_window: bool,
+    quick_look_active: bool,
+    translator_capturing_selection: bool,
+    inactive_hide_suppressed: bool,
+) -> bool {
+    was_active
+        && !active
+        && !has_blocking_auxiliary_window
+        && !quick_look_active
+        && !translator_capturing_selection
+        && !inactive_hide_suppressed
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct WindowSettings {
     pop_to_root_policy: PopToRootPolicy,
@@ -1398,6 +1428,65 @@ fn save_ai_usage_menubar_enabled_to(path: &Path, enabled: bool) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn format_ai_usage_warning_badge(pct: u8) -> Option<&'static str> {
+    if pct >= 90 {
+        Some("🔴")
+    } else if pct >= 75 {
+        Some("🟠")
+    } else {
+        None
+    }
+}
+
+fn parse_trailing_percent(text: &str) -> Option<u8> {
+    let idx = text.find('%')?;
+    let prefix = &text[..idx];
+    let digits: String = prefix
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse::<u16>().ok().map(|v| v.min(100) as u8)
+}
+
+fn favorite_shortcut_slot(
+    entries: &[Entry],
+    usage: &HashMap<String, LauncherUsage>,
+    index: usize,
+) -> Option<usize> {
+    let target = entries.get(index)?;
+    if !usage.get(&target.id).is_some_and(|u| u.favorite) {
+        return None;
+    }
+    let slot = entries[..=index]
+        .iter()
+        .filter(|e| usage.get(&e.id).is_some_and(|u| u.favorite))
+        .count();
+    (1..=9).contains(&slot).then_some(slot)
+}
+
+fn quicklink_tile_tint(id: &str) -> (gpui::Rgba, gpui::Rgba) {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in id.bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    match hash % 6 {
+        0 => (gpui::rgba(0x38bdf826), gpui::rgba(0x38bdf855)),
+        1 => (gpui::rgba(0xa78bfa26), gpui::rgba(0xa78bfa55)),
+        2 => (gpui::rgba(0x34d39926), gpui::rgba(0x34d39955)),
+        3 => (gpui::rgba(0xfbbf2426), gpui::rgba(0xfbbf2455)),
+        4 => (gpui::rgba(0xf472b626), gpui::rgba(0xf472b655)),
+        _ => (gpui::rgba(0xfb923c26), gpui::rgba(0xfb923c55)),
+    }
+}
+
 fn format_ai_usage_menubar(
     provider_label: &str,
     model: &str,
@@ -1407,7 +1496,13 @@ fn format_ai_usage_menubar(
 ) -> (String, String) {
     let hosted = hosted_summary.map(str::trim).filter(|s| !s.is_empty());
     let title = match hosted {
-        Some(summary) => truncate_summary(&format!("AI · {summary}"), 23),
+        Some(summary) => {
+            let badge = parse_trailing_percent(summary)
+                .and_then(format_ai_usage_warning_badge)
+                .map(|b| format!("{b} "))
+                .unwrap_or_default();
+            truncate_summary(&format!("{badge}AI · {summary}"), 23)
+        }
         None => format!("AI · {conversations}c"),
     };
     let mut parts = vec!["XCast AI".to_owned()];
@@ -1750,33 +1845,6 @@ fn set_launch_agent(path: &Path, enabled: bool, program_args: &[String]) -> Resu
         let _ = std::fs::remove_file(&temp);
     }
     write_res
-}
-
-fn has_modal_or_sheet_window() -> bool {
-    #[cfg(target_os = "macos")]
-    unsafe {
-        use cocoa::{appkit::NSApplication, base::{id, nil}};
-        use objc::{msg_send, sel, sel_impl};
-        let app = NSApplication::sharedApplication(nil);
-        let modal: id = msg_send![app, modalWindow];
-        if modal != nil {
-            return true;
-        }
-        let windows: id = msg_send![app, windows];
-        let count: usize = msg_send![windows, count];
-        for idx in 0..count {
-            let win: id = msg_send![windows, objectAtIndex: idx];
-            let sheet: id = msg_send![win, attachedSheet];
-            if sheet != nil {
-                return true;
-            }
-        }
-        false
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        false
-    }
 }
 
 fn nearest_form_row(view: &serde_json::Value, preferred: usize) -> Option<usize> {
@@ -3339,6 +3407,7 @@ fn builtin_command_icon_symbol(id: &str) -> &'static str {
         | "xcast:automatic-updates" => "cog-16",
         "xcast:window-switcher" | "xcast:menu-items" => "app-window-list-16",
         "xcast:window-layouts"
+        | "xcast:manage-widgets"
         | "xcast:win-gaps"
         | "xcast:tile-app-windows"
         | "xcast:tile-app-auto"
@@ -3371,9 +3440,12 @@ fn builtin_command_icon_symbol(id: &str) -> &'static str {
         _ if id.starts_with("xcast:win-") || id.starts_with("xcast:window-") => "app-window-16",
         "xcast:pick-color" | "xcast:organize-colors" => "brush-16",
         "xcast:themes" => "swatch-16",
-        "xcast:calendar" | "xcast:create-event" | "xcast:schedule-menubar" => "calendar-16",
+        "xcast:calendar" | "xcast:create-event" | "xcast:schedule-menubar" | "xcast:create-daily-note" => "calendar-16",
         "xcast:reminders" | "xcast:create-reminder" => "check-list-16",
         "xcast:apple-notes" | "xcast:notes" | "xcast:new-note" => "blank-document-16",
+        "xcast:agents" => "robot-16",
+        "xcast:wrapped-2026" => "stars-square-16",
+        "xcast:send-element-to-ai" => "pointer-16",
         "xcast:browser-bookmarks" => "bookmark-16",
         "xcast:browser-tabs" => "compass-16",
         "xcast:shortcuts" => "bolt-16",
@@ -3437,6 +3509,7 @@ fn builtin_command_icon_symbol(id: &str) -> &'static str {
         "xcast:diagnostics" => "bug-16",
         "xcast:developer-tools" => "hammer-16",
         "xcast:mcp-servers" => "plug-16",
+        "xcast:import-mcp-servers" => "download-16",
         "xcast:quicklink-import"
         | "xcast:quicklink-export"
         | "xcast:quicklink-library"
@@ -3518,6 +3591,8 @@ mod action_tests {
             "xcast:developer-tools",
             "xcast:extension-store",
             "xcast:mcp-servers",
+            "xcast:import-mcp-servers",
+            "xcast:create-daily-note",
             "xcast:clipboard-history",
             "xcast:emoji-symbols",
             "xcast:quicklink-import",
@@ -3567,6 +3642,9 @@ mod action_tests {
             "xcast:move-tiled-prev-display",
             "xcast:move-tiled-to-display",
             "xcast:ai-chat",
+            "xcast:agents",
+            "xcast:wrapped-2026",
+            "xcast:send-element-to-ai",
             "xcast:quick-ai",
             "xcast:ai-library",
             "xcast:ai-menubar-usage",
@@ -3603,6 +3681,7 @@ mod action_tests {
             "xcast:uninstall-applications",
             "xcast:audio-devices",
             "xcast:auto-quit",
+            "xcast:manage-widgets",
             "xcast:hyper-key",
             "xcast:quicklink-library",
             "xcast:quicklink-from-tab",
@@ -5766,6 +5845,33 @@ mod action_tests {
     }
 
     #[test]
+    fn inactive_deactivation_hides_main_window_unless_guarded() {
+        use super::should_hide_main_window_on_deactivation;
+
+        assert!(should_hide_main_window_on_deactivation(
+            true, false, false, false, false, false
+        ));
+        assert!(!should_hide_main_window_on_deactivation(
+            false, false, false, false, false, false
+        ));
+        assert!(!should_hide_main_window_on_deactivation(
+            true, true, false, false, false, false
+        ));
+        assert!(!should_hide_main_window_on_deactivation(
+            true, false, true, false, false, false
+        ));
+        assert!(!should_hide_main_window_on_deactivation(
+            true, false, false, true, false, false
+        ));
+        assert!(!should_hide_main_window_on_deactivation(
+            true, false, false, false, true, false
+        ));
+        assert!(!should_hide_main_window_on_deactivation(
+            true, false, false, false, false, true
+        ));
+    }
+
+    #[test]
     fn window_settings_default_hides_dock_and_preserves_fields() {
         use super::{
             load_window_settings, save_pop_to_root_policy, save_window_settings, PopToRootPolicy,
@@ -5899,6 +6005,35 @@ mod action_tests {
         );
         assert!(title_hosted.chars().count() <= 24);
         assert!(tip_hosted.contains("120 / 1000 credits used"));
+
+        assert_eq!(super::format_ai_usage_warning_badge(74), None);
+        assert_eq!(super::format_ai_usage_warning_badge(75), Some("🟠"));
+        assert_eq!(super::format_ai_usage_warning_badge(90), Some("🔴"));
+        let (warn_title, _) = super::format_ai_usage_menubar("Team", "m", 1, 2, Some("82% used"));
+        assert!(warn_title.starts_with("🟠 "));
+        let (crit_title, _) = super::format_ai_usage_menubar("Team", "m", 1, 2, Some("95% used"));
+        assert!(crit_title.starts_with("🔴 "));
+
+        let mut usage = HashMap::new();
+        let make_entry = |id: &str| super::Entry {
+            id: id.into(),
+            kind: super::EntryKind::Command,
+            title: id.into(),
+            subtitle: String::new(),
+            target: id.into(),
+        };
+        let entries = vec![make_entry("a"), make_entry("b"), make_entry("c")];
+        usage.insert("a".into(), super::LauncherUsage { favorite: true, launches: 1, last_used: 1 });
+        usage.insert("c".into(), super::LauncherUsage { favorite: true, launches: 2, last_used: 2 });
+        assert_eq!(super::favorite_shortcut_slot(&entries, &usage, 0), Some(1));
+        assert_eq!(super::favorite_shortcut_slot(&entries, &usage, 1), None);
+        assert_eq!(super::favorite_shortcut_slot(&entries, &usage, 2), Some(2));
+
+        assert_eq!(super::quicklink_tile_tint("ql-1"), super::quicklink_tile_tint("ql-1"));
+        let distinct: std::collections::HashSet<_> = (0..12)
+            .map(|i| format!("{:?}", super::quicklink_tile_tint(&format!("ql-{i}"))))
+            .collect();
+        assert!(distinct.len() >= 3);
     }
 
     #[test]
@@ -6490,10 +6625,8 @@ fn extension_detail_rows(
             }
         }
     }
-    let mut rendered = lines
-        .iter()
-        .enumerate()
-        .map(|(block_index, block)| {
+    let groups = markdown::group_markdown_blocks(lines);
+    let render_block = |block_index: usize, block: &markdown::Block| {
             if let BlockKind::Image {
                 source,
                 width,
@@ -6708,8 +6841,46 @@ fn extension_detail_rows(
             } else {
                 row
             }
-        })
-        .collect::<Vec<_>>();
+        };
+    let mut rendered: Vec<gpui::Div> = Vec::with_capacity(groups.len());
+    for (group_index, group) in groups.into_iter().enumerate() {
+        match group {
+            markdown::MarkdownBlockGroup::Single(block_index) => {
+                rendered.push(render_block(block_index, &lines[block_index]));
+            }
+            markdown::MarkdownBlockGroup::Table { header, rows } => {
+                let sticky = rows.len() > 6;
+                let mut table = div()
+                    .mx_4()
+                    .my_1()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(colors.border)
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col();
+                if let Some(h_idx) = header {
+                    table = table.child(render_block(h_idx, &lines[h_idx]));
+                }
+                let mut body = div().flex().flex_col().w_full();
+                for r_idx in rows {
+                    body = body.child(render_block(r_idx, &lines[r_idx]));
+                }
+                if sticky {
+                    table = table.child(
+                        div()
+                            .id(("md-table-scroll", group_index as u64))
+                            .max_h(px(280.))
+                            .overflow_y_scroll()
+                            .child(body),
+                    );
+                } else {
+                    table = table.child(body);
+                }
+                rendered.push(table);
+            }
+        }
+    }
     if prefix == "detail-control" && !metadata_rows.is_empty() {
         return vec![div().flex().min_h(px(340.)).items_start()
             .child(div().flex_1().min_w_0().py_3().children(rendered))
@@ -7242,9 +7413,11 @@ struct Launcher {
     notes_revision: Arc<std::sync::atomic::AtomicU64>,
     notes_seen_revision: u64,
     ai_chat_window: Option<gpui::WindowHandle<ai_chat_window::AiChatWindow>>,
+    agents_window: Option<gpui::WindowHandle<agents_window::AgentsWindow>>,
     ai_chat_revision: Arc<std::sync::atomic::AtomicU64>,
     ai_chat_seen_revision: u64,
     ai_chat_hud: Arc<Mutex<Option<String>>>,
+    ai_chat_agents_handoff: Arc<Mutex<Option<xcast_core::ai_workspace::AgentTask>>>,
     ai_history_filter: ai_history::ConversationFilter,
     ai_automation_last_check: std::time::Instant,
     ai_automation_inflight: Arc<AtomicBool>,
@@ -7263,6 +7436,7 @@ struct Launcher {
     compact_mode: bool,
     compact_expanded: bool,
     compact_height_active: bool,
+    favorites_modifier_held: bool,
     inline_args: Option<InlineArgsSession>,
     pending_main_input_focus: bool,
     window_was_active: bool,
@@ -7327,6 +7501,10 @@ struct Launcher {
     schedule_menubar_inflight: Arc<AtomicBool>,
     schedule_menubar_join_url: Option<String>,
     reminders_include_completed: bool,
+    widgets_config: xcast_core::widgets::WidgetsConfig,
+    widget_snapshots: HashMap<String, xcast_core::widgets::WidgetSnapshot>,
+    widget_refreshing: HashSet<String>,
+    widget_last_refresh: HashMap<String, std::time::Instant>,
     main_window: Option<gpui::WindowHandle<Launcher>>,
     settings_window: Option<gpui::WindowHandle<settings_window::SettingsWindow>>,
 }
@@ -7380,6 +7558,7 @@ enum HostForm {
     DefineWord,
     HyperKey,
     AutoQuitAdd,
+    WidgetConfig(String),
     FallbackCommand { return_to_search: bool },
     BackupSchedule,
     OnlineCalculator,
@@ -8117,7 +8296,7 @@ impl Launcher {
                     .as_deref()
                     .and_then(system_settings::detect_permission_from_error)
                 {
-                    launcher.open_privacy_settings(perm, cx);
+                    launcher.prompt_or_open_privacy_settings(perm, cx);
                 }
                 if succeeded {
                     let action_status = launcher.status.clone();
@@ -8912,6 +9091,37 @@ impl Launcher {
             || (self.action_panel_open && self.action_input.read(cx).is_composing())
         {
             return;
+        }
+        if matches!(self.mode, Mode::Search)
+            && self.query.trim().is_empty()
+            && !self.action_panel_open
+            && (event.keystroke.modifiers.platform || event.keystroke.modifiers.control)
+            && !event.keystroke.modifiers.alt
+            && !event.keystroke.modifiers.shift
+        {
+            if let Some(digit) = event
+                .keystroke
+                .key
+                .chars()
+                .next()
+                .filter(|_| event.keystroke.key.len() == 1)
+                .and_then(|c| c.to_digit(10))
+                .filter(|d| (1..=9).contains(d))
+            {
+                let target_slot = digit as usize;
+                if let Some(idx) = (0..self.entries.len()).find(|&i| {
+                    favorite_shortcut_slot(&self.entries, &self.launcher_usage, i)
+                        == Some(target_slot)
+                }) {
+                    self.selected = idx;
+                    self.favorites_modifier_held = false;
+                    if let Err(err) = self.launch(cx) {
+                        self.status = Some(err.to_string());
+                    }
+                    cx.notify();
+                    return;
+                }
+            }
         }
         if event.keystroke.modifiers.platform && !event.keystroke.modifiers.shift
             && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control
@@ -10722,10 +10932,20 @@ impl Launcher {
         let item_owned = (!plain).then(|| item.clone());
         // Let the main run loop finish hiding before automation sends keys.
         // Waiting for paste automation here can deliver Command+V into our search input.
-        cx.hide();
+        if let Err(error) = clipboard::preflight_paste_access() {
+            if !self.handle_permission_error(&error, cx) {
+                let _ = clipboard::request_macos_permission_prompt(
+                    system_settings::PrivacyPermission::Accessibility,
+                );
+                self.status = Some(error.to_string());
+                cx.notify();
+            }
+            return Ok(());
+        }
+        window_lifecycle::hide_main_window(cx);
         self.status = Some(crate::i18n::text("Pasting…"));
         cx.spawn(async move |this, cx| {
-            Timer::after(Duration::from_millis(50)).await;
+            Timer::after(Duration::from_millis(80)).await;
             let result = cx
                 .background_executor()
                 .spawn(async move {
@@ -11907,24 +12127,46 @@ impl Launcher {
     }
 
     fn request_currency(&mut self, cx: &mut Context<Self>) {
-        if !self.currency.begin(&self.query) {
-            return;
+        if self.currency.begin(&self.query) {
+            cx.spawn(async move |this, cx| {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { currency::fetch() })
+                    .await;
+                let _ = this.update(cx, |launcher, cx| {
+                    launcher.currency.finish(result);
+                    if matches!(launcher.mode, Mode::Search) && currency::is_query(&launcher.query)
+                    {
+                        launcher.status = None;
+                        launcher.filter_search();
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
         }
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { currency::fetch() })
-                .await;
-            let _ = this.update(cx, |launcher, cx| {
-                launcher.currency.finish(result);
-                if matches!(launcher.mode, Mode::Search) && currency::is_query(&launcher.query) {
-                    launcher.status = None;
-                    launcher.filter_search();
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        if self
+            .currency
+            .begin_crypto(&self.query, self.online_calc_settings.enabled)
+        {
+            cx.spawn(async move |this, cx| {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { currency::fetch_crypto_rates() })
+                    .await;
+                let _ = this.update(cx, |launcher, cx| {
+                    launcher.currency.finish_crypto(result);
+                    if matches!(launcher.mode, Mode::Search)
+                        && currency::is_crypto_query(&launcher.query)
+                    {
+                        launcher.status = None;
+                        launcher.filter_search();
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
     }
 
     fn request_online_calculator(&mut self, cx: &mut Context<Self>) {
@@ -12531,9 +12773,11 @@ impl Launcher {
     fn show_notification(&mut self, event: serde_json::Value, cx: &mut Context<Self>) {
         self.notification_generation += 1;
         let generation = self.notification_generation;
+        let has_actions = crate::notification::has_actions(&event);
         if event["type"] == "hud" {
+            let timeout = Duration::from_secs(if has_actions { 8 } else { 2 });
             cx.spawn(async move |this, cx| {
-                Timer::after(Duration::from_secs(2)).await;
+                Timer::after(timeout).await;
                 if let Some(this) = this.upgrade() {
                     let _ = this.update(cx, |launcher, cx| {
                         if launcher.notification_generation == generation {
@@ -12549,6 +12793,7 @@ impl Launcher {
                 .update(cx, |notification, _, cx| {
                     notification.event = event.clone();
                     notification.control = self.extension_control.clone();
+                    notification.dismissed = false;
                     cx.notify();
                 })
                 .is_ok()
@@ -13133,8 +13378,25 @@ impl Launcher {
                 self.open_notes_window(None, false, cx);
                 Ok(())
             }
+            "xcast:create-daily-note" => {
+                let note = self.store.open_or_create_today_daily_note()?;
+                self.open_notes_window(Some(note.entry.id), false, cx);
+                Ok(())
+            }
             "xcast:ai-chat" => {
                 self.open_ai_chat_window(None, None, None, cx);
+                Ok(())
+            }
+            "xcast:agents" => {
+                self.open_agents_window(None, cx);
+                Ok(())
+            }
+            "xcast:wrapped-2026" => {
+                self.open_wrapped_2026_view(cx);
+                Ok(())
+            }
+            "xcast:send-element-to-ai" => {
+                self.launch_send_element_to_ai(cx);
                 Ok(())
             }
             "xcast:saas-account" => {
@@ -14038,11 +14300,25 @@ impl Launcher {
                 self.selected_text = None;
                 self.translator_target_pid = None;
             }
-            if !has_modal_or_sheet_window()
-                && !self.file_preview.is_active()
+            let blocking_auxiliary = window_lifecycle::has_blocking_auxiliary_window();
+            let quick_look_active = self.file_preview.is_active();
+            let suppressed = window_lifecycle::is_inactive_hide_suppressed();
+            if !blocking_auxiliary
+                && !quick_look_active
                 && !self.translator_capturing_selection
+                && !suppressed
             {
                 self.inactive_since = Some(std::time::Instant::now());
+            }
+            if should_hide_main_window_on_deactivation(
+                self.window_was_active,
+                active,
+                blocking_auxiliary,
+                quick_look_active,
+                self.translator_capturing_selection,
+                suppressed,
+            ) {
+                window_lifecycle::hide_main_window_if_inactive();
             }
         } else if !self.window_was_active && active {
             if let Some(pid) = window_lifecycle::last_external_app_pid() {
@@ -14209,6 +14485,8 @@ impl Launcher {
             self.open_colors_view("", cx);
         } else if matches!(self.host_form, Some(HostForm::AutoQuitAdd)) {
             self.open_auto_quit_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::WidgetConfig(_))) {
+            self.open_manage_widgets_view(cx);
         } else if let Some(HostForm::FallbackCommand { return_to_search }) = self.host_form {
             if return_to_search {
                 let query = self.query.clone();
@@ -16396,6 +16674,7 @@ impl Launcher {
             cx,
             self.ai_chat_revision.clone(),
             self.ai_chat_hud.clone(),
+            self.ai_chat_agents_handoff.clone(),
             select_id,
             handoff_chat,
             initial_prompt,
@@ -16406,6 +16685,40 @@ impl Launcher {
             }
             Err(error) => {
                 self.status = Some(i18n::text(&format!("Failed to open AI Chat: {error}")));
+            }
+        }
+    }
+
+    fn open_agents_window(
+        &mut self,
+        handoff: Option<xcast_core::ai_workspace::AgentTask>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(handle) = self.agents_window {
+            let handoff_clone = handoff.clone();
+            if handle
+                .update(cx, |win, window, cx| {
+                    if let Some(task) = handoff_clone {
+                        win.accept_handoff(task, window, cx);
+                    }
+                    window.activate_window();
+                    cx.activate(true);
+                })
+                .is_ok()
+            {
+                return;
+            }
+            self.agents_window = None;
+        }
+        match agents_window::AgentsWindow::open(cx, handoff) {
+            Ok(handle) => {
+                self.agents_window = Some(handle);
+                cx.activate(true);
+            }
+            Err(error) => {
+                self.status = Some(i18n::text(&format!(
+                    "Failed to open Agents Workspace: {error}"
+                )));
             }
         }
     }
@@ -16796,13 +17109,22 @@ impl Launcher {
         .detach();
     }
 
+    fn prompt_or_open_privacy_settings(
+        &mut self,
+        permission: system_settings::PrivacyPermission,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = clipboard::request_macos_permission_prompt(permission);
+        self.open_privacy_settings(permission, cx);
+    }
+
     fn handle_permission_error(&mut self, err: &anyhow::Error, cx: &mut Context<Self>) -> bool {
         let perm = system_settings::detect_permission_from_error(&err.to_string()).or_else(|| {
             native_apple::is_permission_denied(err)
                 .then_some(system_settings::PrivacyPermission::Accessibility)
         });
         if let Some(perm) = perm {
-            self.open_privacy_settings(perm, cx);
+            self.prompt_or_open_privacy_settings(perm, cx);
             true
         } else {
             false
@@ -16812,7 +17134,7 @@ impl Launcher {
     fn handle_window_error(&mut self, error: anyhow::Error, cx: &mut Context<Self>) {
         let formatted = window_workflows::format_window_error(error);
         if let Some(perm) = system_settings::detect_permission_from_error(&formatted) {
-            self.open_privacy_settings(perm, cx);
+            self.prompt_or_open_privacy_settings(perm, cx);
         }
         self.status = Some(i18n::text(&formatted));
     }
@@ -17802,6 +18124,139 @@ impl Launcher {
         .detach();
     }
 
+    fn open_import_mcp_servers_view(&mut self, cx: &mut Context<Self>) {
+        let sources = mcp::discover_local_mcp_import_sources();
+        self.selected = 0;
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Import MCP Servers"),
+                view: p1_views::import_mcp_servers_view(&sources),
+            },
+            "",
+            "Filter discovered MCP servers",
+            cx,
+        );
+    }
+
+    fn build_wrapped_2026_summary(&self) -> xcast_core::wrapped::WrappedSummary {
+        let titles: HashMap<String, String> = self
+            .entries
+            .iter()
+            .map(|e| (e.id.clone(), e.title.clone()))
+            .collect();
+        let notes = self
+            .store
+            .list_notes(xcast_core::notes::NoteSort::UpdatedDesc)
+            .map(|v| v.len())
+            .unwrap_or(0);
+        let calculations = self
+            .store
+            .calculator_history()
+            .map(|v| v.len())
+            .unwrap_or(0);
+        let all_entries = self.store.list().unwrap_or_default();
+        let snippets = all_entries
+            .iter()
+            .filter(|e| e.kind == EntryKind::Snippet)
+            .count();
+        let quicklinks = all_entries
+            .iter()
+            .filter(|e| e.kind == EntryKind::Quicklink)
+            .count();
+        let ai_chats = self.ai_history.conversations.len();
+        let ai_messages = self
+            .ai_history
+            .conversations
+            .iter()
+            .map(|c| c.messages.len())
+            .sum();
+        let dictations = xcast_core::dictation::load_dictation_history()
+            .map(|h| h.entries.len())
+            .unwrap_or(0);
+        let translations = xcast_core::translator::TranslationHistory::load_from(
+            &xcast_core::translator::TranslationHistory::default_path(),
+        )
+        .map(|h| h.entries.len())
+        .unwrap_or(0);
+        let clipboard_items = self
+            .store
+            .clipboard_history("", 500)
+            .map(|v| v.len())
+            .unwrap_or(0);
+        xcast_core::wrapped::compute_wrapped_summary(
+            2026,
+            &self.launcher_usage,
+            &titles,
+            xcast_core::wrapped::WrappedCounts {
+                notes,
+                calculations,
+                snippets,
+                quicklinks,
+                ai_chats,
+                ai_messages,
+                dictations,
+                translations,
+                clipboard_items,
+            },
+        )
+    }
+
+    fn open_wrapped_2026_view(&mut self, cx: &mut Context<Self>) {
+        let summary = self.build_wrapped_2026_summary();
+        self.selected = 0;
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Wrapped 2026"),
+                view: p1_views::wrapped_2026_view(&summary),
+            },
+            "",
+            "Wrapped 2026",
+            cx,
+        );
+    }
+
+    fn launch_send_element_to_ai(&mut self, cx: &mut Context<Self>) {
+        self.status = Some(i18n::text("Inspecting screen element under cursor…"));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { native_apple::pick_screen_element(true, true) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match res {
+                    Ok(snap) if snap.blocked_secure_field => {
+                        launcher.status = Some(i18n::text(
+                            "Refused to capture secure password field",
+                        ));
+                    }
+                    Ok(snap) => match native_apple::format_screen_element_prompt(&snap) {
+                        Ok(prompt) => {
+                            let shot_path = snap.screenshot_path.map(PathBuf::from);
+                            launcher.open_ai_chat_window(None, None, Some(prompt), cx);
+                            if let (Some(path), Some(handle)) = (shot_path, launcher.ai_chat_window)
+                            {
+                                let _ = handle.update(cx, |win, _, cx| {
+                                    win.attach_image_from_path(path, cx);
+                                });
+                            }
+                            launcher.status =
+                                Some(i18n::text("Sent screen element context to AI Chat"));
+                        }
+                        Err(err) => launcher.status = Some(err.to_string()),
+                    },
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn open_auto_quit_view(&mut self, cx: &mut Context<Self>) {
         self.set_mode(
             Mode::ExtensionView {
@@ -17812,6 +18267,627 @@ impl Launcher {
             "Filter auto-quit rules",
             cx,
         );
+    }
+
+    fn widgets_config_path() -> PathBuf {
+        default_db_path().with_file_name("widgets.json")
+    }
+
+    fn installed_extension_dirs(&self) -> Vec<PathBuf> {
+        let Ok(entries) = self.store.list() else {
+            return Vec::new();
+        };
+        entries
+            .into_iter()
+            .filter(|entry| entry.kind == EntryKind::Extension)
+            .filter_map(|entry| {
+                serde_json::from_str::<extension::ExtensionTarget>(&entry.target)
+                    .ok()
+                    .map(|target| target.directory)
+            })
+            .collect()
+    }
+
+    fn open_manage_widgets_view(&mut self, cx: &mut Context<Self>) {
+        let discovered = extension::list_extension_widgets(&self.installed_extension_dirs());
+        self.selected = 0;
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Manage Widgets"),
+                view: p1_views::manage_widgets_view(
+                    &self.widgets_config,
+                    &discovered,
+                    &self.widget_snapshots,
+                ),
+            },
+            "",
+            "Filter widgets",
+            cx,
+        );
+    }
+
+    fn refresh_widget_slot(&mut self, slot: xcast_core::widgets::WidgetSlot, cx: &mut Context<Self>) {
+        if !self.widget_refreshing.insert(slot.id.clone()) {
+            return;
+        }
+        let slot_id = slot.id.clone();
+        self.widget_last_refresh
+            .insert(slot_id.clone(), std::time::Instant::now());
+        let db_path = default_db_path();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn({
+                    let slot = slot.clone();
+                    async move { widgets_host::refresh_slot(&slot, &db_path) }
+                })
+                .await;
+            if let Some(this) = this.upgrade() {
+                let _ = this.update(cx, |launcher, cx| {
+                    launcher.widget_refreshing.remove(&slot_id);
+                    let merged = widgets_host::merge_refresh_result(
+                        launcher.widget_snapshots.get(&slot_id),
+                        &slot,
+                        outcome,
+                    );
+                    launcher.widget_snapshots.insert(slot_id, merged);
+                    if matches!(&launcher.mode, Mode::ExtensionView { view, .. } if launcher.extension_control.is_none() && view["xcastHost"] == "widgets") {
+                        let discovered = extension::list_extension_widgets(&launcher.installed_extension_dirs());
+                        launcher.mode = Mode::ExtensionView {
+                            title: i18n::text("Manage Widgets"),
+                            view: p1_views::manage_widgets_view(
+                                &launcher.widgets_config,
+                                &discovered,
+                                &launcher.widget_snapshots,
+                            ),
+                        };
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn refresh_due_widgets(&mut self, force: bool, cx: &mut Context<Self>) {
+        let now = std::time::Instant::now();
+        let due: Vec<xcast_core::widgets::WidgetSlot> = self
+            .widgets_config
+            .slots
+            .iter()
+            .filter(|slot| slot.enabled)
+            .filter(|slot| {
+                if force {
+                    return true;
+                }
+                match self.widget_last_refresh.get(&slot.id) {
+                    None => true,
+                    Some(last) => {
+                        now.saturating_duration_since(*last)
+                            >= Duration::from_secs(slot.source.interval_seconds())
+                    }
+                }
+            })
+            .cloned()
+            .collect();
+        for slot in due {
+            self.refresh_widget_slot(slot, cx);
+        }
+    }
+
+    fn trigger_widget_action(
+        &mut self,
+        slot: xcast_core::widgets::WidgetSlot,
+        action_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(target) = action_id.strip_prefix("open:") {
+            match target {
+                "xcast:notes" => self.open_notes_window(None, false, cx),
+                "xcast:ai-chat" => self.open_ai_chat_window(None, None, None, cx),
+                "xcast:calendar" => self.open_calendar_view(cx),
+                "xcast:online-calculator" => self.open_online_calculator_view(cx),
+                "xcast:manage-widgets" => self.open_manage_widgets_view(cx),
+                _ => {}
+            }
+            return;
+        }
+        if action_id.starts_with("media:") {
+            let slot_clone = slot.clone();
+            let act = action_id.clone();
+            cx.spawn(async move |this, cx| {
+                let res = cx
+                    .background_executor()
+                    .spawn(async move { widgets_host::run_media_control(&act) })
+                    .await;
+                if let Some(this) = this.upgrade() {
+                    let _ = this.update(cx, |launcher, cx| {
+                        if let Err(err) = res {
+                            launcher.status = Some(i18n::text(&format!("Media control failed: {err}")));
+                        } else {
+                            launcher.refresh_widget_slot(slot_clone, cx);
+                        }
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+            return;
+        }
+        if let xcast_core::widgets::WidgetSource::Extension {
+            directory,
+            widget_name,
+            widget_title,
+            ..
+        } = slot.source.clone()
+        {
+            let slot_id = slot.id.clone();
+            cx.spawn(async move |this, cx| {
+                let outcome = cx
+                    .background_executor()
+                    .spawn(async move {
+                        extension::invoke_widget_action(
+                            Path::new(&directory),
+                            &widget_name,
+                            &action_id,
+                        )
+                    })
+                    .await;
+                if let Some(this) = this.upgrade() {
+                    let _ = this.update(cx, |launcher, cx| {
+                        match outcome {
+                            Ok(Some(view)) => {
+                                let epoch = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_secs())
+                                    .unwrap_or(0);
+                                if let Some(snap) =
+                                    xcast_core::widgets::WidgetSnapshot::from_extension_view(
+                                        &slot_id,
+                                        &widget_title,
+                                        None,
+                                        &view,
+                                        epoch,
+                                    )
+                                {
+                                    launcher.widget_snapshots.insert(slot_id, snap);
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(err) => {
+                                launcher.status =
+                                    Some(i18n::text(&format!("Widget action failed: {err}")));
+                            }
+                        }
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        }
+    }
+
+    fn render_root_widgets_strip(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        if !matches!(self.mode, Mode::Search)
+            || self.inline_args.is_some()
+            || !self.query.trim().is_empty()
+            || !self.widgets_config.show_in_root_search
+        {
+            return None;
+        }
+        let rows = self.widgets_config.visible_rows();
+        if rows.is_empty() {
+            return None;
+        }
+        let colors = theme::palette(cx);
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let mut strip = div()
+            .id("root-widgets-strip")
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .px_4()
+            .pt_2()
+            .pb_1()
+            .border_b_1()
+            .border_color(colors.subtle_divider)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(colors.muted)
+                            .child(i18n::text("Widgets")),
+                    )
+                    .child(
+                        div()
+                            .id("root-widgets-manage")
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded(px(4.))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(colors.surface))
+                            .text_size(px(10.))
+                            .text_color(colors.muted)
+                            .child(i18n::text("Manage"))
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    this.open_manage_widgets_view(cx);
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
+            );
+        for (row_idx, row_slots) in rows.into_iter().enumerate() {
+            let total_span: u8 = row_slots.iter().map(|s| s.width.span()).sum();
+            let mut row_el = div().flex().gap_2().w_full();
+            for (card_idx, slot) in row_slots.into_iter().enumerate() {
+                let snap = self.widget_snapshots.get(&slot.id);
+                let title = slot.source.display_title().to_owned();
+                let is_stale = snap.is_some_and(|s| s.is_stale);
+                let primary_action = snap.and_then(|s| s.primary_action.clone());
+                let slot_for_click = slot.clone();
+                let mut card = div()
+                    .id(("widget-card", row_idx * 10 + card_idx))
+                    .w(gpui::relative(slot.width.span() as f32 / total_span.max(1) as f32))
+                    .min_w_0()
+                    .px_2p5()
+                    .py_2()
+                    .rounded(px(8.))
+                    .bg(colors.surface)
+                    .border_1()
+                    .border_color(colors.subtle_divider)
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .when(primary_action.is_some(), |c| {
+                        c.cursor_pointer()
+                            .hover(|h| h.border_color(colors.border))
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    if let Some(act) = primary_action.clone() {
+                                        this.trigger_widget_action(slot_for_click.clone(), act.id, cx);
+                                        cx.notify();
+                                    }
+                                }),
+                            )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_size(px(10.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(colors.muted)
+                                    .child(title),
+                            )
+                            .when(is_stale, |hdr| {
+                                hdr.child(
+                                    div()
+                                        .text_size(px(9.))
+                                        .text_color(colors.danger)
+                                        .child(i18n::text("Stale")),
+                                )
+                            }),
+                    );
+                match snap.map(|s| &s.content) {
+                    None => {
+                        card = card.child(
+                            div()
+                                .text_xs()
+                                .text_color(colors.muted)
+                                .child(i18n::text("Loading…")),
+                        );
+                    }
+                    Some(xcast_core::widgets::WidgetContent::Status { title, subtitle }) => {
+                        card = card.child(
+                            div()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(colors.text)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .child(title.clone()),
+                        );
+                        if let Some(sub) = subtitle {
+                            card = card.child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(colors.secondary)
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .child(sub.clone()),
+                            );
+                        }
+                    }
+                    Some(xcast_core::widgets::WidgetContent::Empty { title, subtitle }) => {
+                        card = card.child(
+                            div()
+                                .text_xs()
+                                .text_color(colors.secondary)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .child(title.clone()),
+                        );
+                        if let Some(sub) = subtitle {
+                            card = card.child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(colors.muted)
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .child(sub.clone()),
+                            );
+                        }
+                    }
+                    Some(xcast_core::widgets::WidgetContent::List { items, .. }) => {
+                        for item in items.iter().take(3) {
+                            card = card.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_size(px(11.))
+                                            .text_color(colors.text)
+                                            .child(item.title.clone()),
+                                    )
+                                    .when_some(item.accessory.clone(), |r, acc| {
+                                        r.child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .text_size(px(10.))
+                                                .text_color(colors.muted)
+                                                .child(acc),
+                                        )
+                                    }),
+                            );
+                        }
+                    }
+                    Some(xcast_core::widgets::WidgetContent::Stats { items }) => {
+                        let mut grid = div().flex().gap_3();
+                        for item in items.iter().take(3) {
+                            grid = grid.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(colors.text)
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .child(item.value.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(9.))
+                                            .text_color(colors.muted)
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .child(item.title.clone()),
+                                    ),
+                            );
+                        }
+                        card = card.child(grid);
+                    }
+                    Some(xcast_core::widgets::WidgetContent::Gauges { items, .. }) => {
+                        for item in items.iter().take(2) {
+                            let pct = (item.fraction.unwrap_or(0.0).clamp(0.0, 1.0) * 100.0).round() as u32;
+                            card = card.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .justify_between()
+                                            .text_size(px(10.))
+                                            .text_color(colors.text)
+                                            .child(item.title.clone())
+                                            .child(item.value.clone().unwrap_or_else(|| format!("{pct}%"))),
+                                    )
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .h(px(4.))
+                                            .rounded_full()
+                                            .bg(colors.badge)
+                                            .child(
+                                                div()
+                                                    .h_full()
+                                                    .w(gpui::relative((pct as f32 / 100.0).clamp(0.0, 1.0)))
+                                                    .rounded_full()
+                                                    .bg(colors.focus),
+                                            ),
+                                    ),
+                            );
+                        }
+                    }
+                    Some(xcast_core::widgets::WidgetContent::Charts { items }) => {
+                        if let Some(first) = items.first() {
+                            let nums: Vec<f64> = first.points.iter().filter_map(|p| *p).collect();
+                            let lo = nums.iter().copied().fold(f64::INFINITY, f64::min);
+                            let hi = nums.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                            let span = (hi - lo).max(1.0);
+                            let mut bars = div().flex().items_end().gap_0p5().h(px(22.));
+                            for pt in first.points.iter().rev().take(20).rev() {
+                                let ratio = pt.map(|v| ((v - lo) / span).clamp(0.1, 1.0)).unwrap_or(0.0);
+                                bars = bars.child(
+                                    div()
+                                        .flex_1()
+                                        .h(px((ratio * 22.0) as f32))
+                                        .rounded(px(1.))
+                                        .bg(if pt.is_some() { colors.focus } else { colors.badge }),
+                                );
+                            }
+                            card = card
+                                .child(
+                                    div()
+                                        .flex()
+                                        .justify_between()
+                                        .text_size(px(10.))
+                                        .text_color(colors.text)
+                                        .child(first.title.clone())
+                                        .when_some(first.value_label.clone(), |r, lbl| r.child(lbl)),
+                                )
+                                .child(bars);
+                        }
+                    }
+                    Some(xcast_core::widgets::WidgetContent::Timer {
+                        title,
+                        subtitle,
+                        ends_at,
+                        started_at,
+                        paused_at,
+                        ..
+                    }) => {
+                        let formatted = xcast_core::widgets::format_timer_display(
+                            *ends_at,
+                            *started_at,
+                            *paused_at,
+                            now_ms,
+                        )
+                        .unwrap_or_else(|| "00:00".to_owned());
+                        card = card
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(colors.text)
+                                            .child(title.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(colors.focus)
+                                            .child(formatted),
+                                    ),
+                            )
+                            .when_some(subtitle.clone(), |c, sub| {
+                                c.child(
+                                    div()
+                                        .text_size(px(10.))
+                                        .text_color(colors.muted)
+                                        .child(sub),
+                                )
+                            });
+                    }
+                    Some(xcast_core::widgets::WidgetContent::Media {
+                        title,
+                        artist,
+                        is_playing,
+                        toggle_action_id,
+                        next_action_id,
+                        prev_action_id,
+                        ..
+                    }) => {
+                        let mut controls = div().flex().items_center().gap_1();
+                        for (idx, (label, act_opt)) in [
+                            ("⏮", prev_action_id.clone()),
+                            (if *is_playing { "⏸" } else { "▶" }, toggle_action_id.clone()),
+                            ("⏭", next_action_id.clone()),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            if let Some(act_id) = act_opt {
+                                let slot_clone = slot.clone();
+                                controls = controls.child(
+                                    div()
+                                        .id(("widget-media", row_idx * 100 + card_idx * 10 + idx))
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(px(4.))
+                                        .cursor_pointer()
+                                        .bg(colors.badge)
+                                        .hover(|d| d.bg(colors.selected))
+                                        .text_size(px(10.))
+                                        .text_color(colors.text)
+                                        .child(label)
+                                        .on_mouse_down(
+                                            gpui::MouseButton::Left,
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.trigger_widget_action(
+                                                    slot_clone.clone(),
+                                                    act_id.clone(),
+                                                    cx,
+                                                );
+                                                cx.notify();
+                                            }),
+                                        ),
+                                );
+                            }
+                        }
+                        card = card.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(colors.text)
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .child(title.clone()),
+                                        )
+                                        .when_some(artist.clone(), |c, a| {
+                                            c.child(
+                                                div()
+                                                    .text_size(px(10.))
+                                                    .text_color(colors.muted)
+                                                    .overflow_hidden()
+                                                    .whitespace_nowrap()
+                                                    .child(a),
+                                            )
+                                        }),
+                                )
+                                .child(controls),
+                        );
+                    }
+                }
+                row_el = row_el.child(card);
+            }
+            strip = strip.child(row_el);
+        }
+        Some(strip.into_any_element())
     }
 
     fn open_hyper_key_view(&mut self, cx: &mut Context<Self>) {
@@ -17926,7 +19002,7 @@ impl Launcher {
         } else {
             i18n::text("Dictate")
         };
-        self.selected = if streaming { 3 } else { 0 };
+        self.selected = if streaming { 4 } else { 0 };
         self.set_host_form(
             HostForm::Dictation,
             Mode::ExtensionView {
@@ -18044,13 +19120,16 @@ impl Launcher {
         }
         let dict_cfg = xcast_core::dictation::load_dictation_settings().unwrap_or_default();
         let style = dict_cfg.style;
+        let rewrite_level = dict_cfg.rewrite_level;
         let ai_cleanup = dict_cfg.ai_cleanup;
         let history_enabled = dict_cfg.history_enabled;
         let vocabulary = dict_cfg.vocabulary.clone();
         let always_start_new_chat = dict_cfg.always_start_new_chat;
         let route_to_ai = self.dictation_to_ai;
         let target_pid = self.dictation_target_pid.take().or_else(clipboard::last_target_pid);
-        let active_ai = if ai_cleanup {
+        let active_ai = if ai_cleanup
+            && rewrite_level != xcast_core::dictation::DictationRewriteLevel::None
+        {
             core_ai::resolve_active_settings().ok().map(|(s, _)| s)
         } else {
             None
@@ -18062,10 +19141,11 @@ impl Launcher {
                 .background_executor()
                 .spawn(async move {
                     let (formatted, used_ai) = if let Some(ref settings) = active_ai {
-                        match xcast_core::dictation::post_process_transcript_with_vocabulary(
+                        match xcast_core::dictation::post_process_transcript_with_options(
                             settings,
                             &trimmed,
                             style,
+                            rewrite_level,
                             &vocabulary,
                             || true,
                         ) {
@@ -21425,6 +22505,38 @@ impl Launcher {
                     self.open_auto_quit_view(cx);
                     return Ok(());
                 }
+                if let Some(HostForm::WidgetConfig(slot_id)) = self.host_form.as_ref() {
+                    let slot_id = slot_id.clone();
+                    let key = view["fields"][0]["id"]
+                        .as_str()
+                        .unwrap_or("value")
+                        .to_owned();
+                    let val = if self.selected == 0 && host_text_editable_form_row(&view["fields"][0])
+                    {
+                        raw_value.clone()
+                    } else {
+                        view["fields"][0]["value"]
+                            .as_str()
+                            .unwrap_or("")
+                            .to_owned()
+                    };
+                    self.widgets_config.update_config(&slot_id, &key, &val)?;
+                    self.widgets_config.save_to(&Self::widgets_config_path())?;
+                    if let Some(slot) = self
+                        .widgets_config
+                        .slots
+                        .iter()
+                        .find(|s| s.id == slot_id)
+                        .cloned()
+                    {
+                        if slot.enabled {
+                            self.refresh_widget_slot(slot, cx);
+                        }
+                    }
+                    self.status = Some(i18n::text("Widget setting saved"));
+                    self.open_manage_widgets_view(cx);
+                    return Ok(());
+                }
                 if let Some(HostForm::FallbackCommand { return_to_search }) = self.host_form {
                     let read_text = |idx: usize| -> String {
                         if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
@@ -21538,17 +22650,21 @@ impl Launcher {
                         .into_iter()
                         .find(|s| s.id() == style_id)
                         .unwrap_or_default();
-                    let ai_cleanup = view["fields"][1]["value"] == true;
-                    let history_enabled = view["fields"][2]["value"] == true;
-                    let draft = if self.selected == 3 {
+                    let rewrite_level = xcast_core::dictation::DictationRewriteLevel::from_id(
+                        view["fields"][1]["value"].as_str().unwrap_or("light"),
+                    );
+                    let ai_cleanup = view["fields"][2]["value"] == true;
+                    let history_enabled = view["fields"][3]["value"] == true;
+                    let draft = if self.selected == 4 {
                         raw_value.clone()
                     } else {
-                        view["fields"][3]["value"].as_str().unwrap_or("").to_owned()
+                        view["fields"][4]["value"].as_str().unwrap_or("").to_owned()
                     };
                     let existing_dict_cfg =
                         xcast_core::dictation::load_dictation_settings().unwrap_or_default();
                     let dict_cfg = xcast_core::dictation::DictationSettings {
                         style,
+                        rewrite_level,
                         ai_cleanup,
                         history_enabled,
                         ..existing_dict_cfg
@@ -21638,7 +22754,10 @@ impl Launcher {
                         }
                         "format-only" => {
                             anyhow::ensure!(!draft.trim().is_empty(), "Enter draft text to format");
-                            if ai_cleanup {
+                            if ai_cleanup
+                                && rewrite_level
+                                    != xcast_core::dictation::DictationRewriteLevel::None
+                            {
                                 if let Ok((settings, _)) = core_ai::resolve_active_settings() {
                                     self.status = Some(i18n::text("Formatting transcript with AI…"));
                                     cx.notify();
@@ -21646,10 +22765,11 @@ impl Launcher {
                                     cx.spawn(async move |this, cx| {
                                         let draft_clone = draft.clone();
                                         let res = cx.background_executor().spawn(async move {
-                                            xcast_core::dictation::post_process_transcript_with_vocabulary(
+                                            xcast_core::dictation::post_process_transcript_with_options(
                                                 &settings,
                                                 &draft_clone,
                                                 style,
+                                                rewrite_level,
                                                 &vocabulary,
                                                 || true,
                                             )
@@ -21695,12 +22815,16 @@ impl Launcher {
                             cx.spawn(async move |this, cx| {
                                 let res = cx.background_executor().spawn(async move {
                                     let capture = native_apple::dictate_once_with_vocabulary(8, &vocabulary)?;
-                                    let (formatted, used_ai) = if ai_cleanup {
+                                    let (formatted, used_ai) = if ai_cleanup
+                                        && rewrite_level
+                                            != xcast_core::dictation::DictationRewriteLevel::None
+                                    {
                                         if let Some(ref settings) = active_ai {
-                                            match xcast_core::dictation::post_process_transcript_with_vocabulary(
+                                            match xcast_core::dictation::post_process_transcript_with_options(
                                                 settings,
                                                 &capture.text,
                                                 style,
+                                                rewrite_level,
                                                 &vocabulary,
                                                 || true,
                                             ) {
@@ -24794,6 +25918,256 @@ impl Launcher {
                             self.auto_quit_config.save_to(&xcast_core::auto_quit::AutoQuitConfig::default_path())?;
                             self.open_auto_quit_view(cx);
                         }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastHost"] == "mcp-import" {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("import-one")
+                        .to_owned();
+                    let sources = mcp::discover_local_mcp_import_sources();
+                    let path = mcp::user_servers_path();
+                    if action == "import-all" {
+                        let mut count = 0usize;
+                        for src in sources {
+                            for srv in src.servers {
+                                if mcp::upsert_user_server_at(&path, srv).is_ok() {
+                                    count += 1;
+                                }
+                            }
+                        }
+                        self.status = Some(i18n::text(&format!("Imported {count} MCP server(s)")));
+                    } else if let Some(item_id) = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["id"].as_str())
+                    {
+                        if let Some((s_str, i_str)) =
+                            item_id.strip_prefix("import:").and_then(|r| r.split_once(':'))
+                        {
+                            if let (Ok(s_idx), Ok(idx)) = (s_str.parse::<usize>(), i_str.parse::<usize>()) {
+                                if let Some(srv) =
+                                    sources.get(s_idx).and_then(|src| src.servers.get(idx)).cloned()
+                                {
+                                    let name = srv.name.clone();
+                                    mcp::upsert_user_server_at(&path, srv)?;
+                                    self.status =
+                                        Some(i18n::text(&format!("Imported MCP server: {name}")));
+                                }
+                            }
+                        }
+                    }
+                    self.open_import_mcp_servers_view(cx);
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastHost"] == "wrapped-2026" {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("copy-summary")
+                        .to_owned();
+                    let summary = self.build_wrapped_2026_summary();
+                    let export_dir = std::env::var_os("HOME")
+                        .map(PathBuf::from)
+                        .map(|h| {
+                            let desktop = h.join("Desktop");
+                            if desktop.is_dir() {
+                                desktop
+                            } else {
+                                h
+                            }
+                        })
+                        .unwrap_or_else(|| PathBuf::from("."));
+                    match action.as_str() {
+                        "export-svg" => {
+                            let svg = xcast_core::wrapped::render_wrapped_wallpaper_svg(&summary);
+                            let dest = export_dir.join("XCast-Wrapped-2026.svg");
+                            xcast_core::wrapped::export_wrapped_file(&dest, svg.as_bytes())?;
+                            self.status = Some(format!(
+                                "{}: {}",
+                                i18n::text("Exported Wrapped wallpaper"),
+                                dest.display()
+                            ));
+                        }
+                        "export-png" => {
+                            let png = xcast_core::wrapped::render_wrapped_wallpaper_png(&summary);
+                            let dest = export_dir.join("XCast-Wrapped-2026.png");
+                            xcast_core::wrapped::export_wrapped_file(&dest, &png)?;
+                            self.status = Some(format!(
+                                "{}: {}",
+                                i18n::text("Exported Wrapped wallpaper"),
+                                dest.display()
+                            ));
+                        }
+                        _ => {
+                            let md = xcast_core::wrapped::render_wrapped_markdown(&summary);
+                            self.copy_text_to_clipboard(md, "Copied Wrapped 2026 summary", cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastHost"] == "widgets" {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("toggle-slot")
+                        .to_owned();
+                    let item_id = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    let slot_id = item_id.strip_prefix("slot:").map(str::to_owned);
+                    match action.as_str() {
+                        "toggle-strip" => {
+                            self.widgets_config.show_in_root_search =
+                                !self.widgets_config.show_in_root_search;
+                            self.widgets_config.save_to(&Self::widgets_config_path())?;
+                            self.open_manage_widgets_view(cx);
+                        }
+                        "add-starter" => {
+                            let mut added = 0usize;
+                            for slot in xcast_core::widgets::WidgetsConfig::starter_slots() {
+                                if self.widgets_config.add_slot(slot.clone()).is_ok() {
+                                    added += 1;
+                                    self.refresh_widget_slot(slot, cx);
+                                }
+                            }
+                            self.widgets_config.save_to(&Self::widgets_config_path())?;
+                            self.status = Some(i18n::text(&format!("Added {added} starter widget(s)")));
+                            self.open_manage_widgets_view(cx);
+                        }
+                        "refresh-all" => {
+                            self.refresh_due_widgets(true, cx);
+                            self.status = Some(i18n::text("Refreshing enabled widgets…"));
+                            self.open_manage_widgets_view(cx);
+                        }
+                        "add-builtin" => {
+                            let kind_id = item_id
+                                .strip_prefix("add-builtin:")
+                                .context("Select a built-in widget")?;
+                            let kind = xcast_core::widgets::BuiltinWidgetKind::from_id(kind_id)
+                                .context("Unknown built-in widget")?;
+                            let slot = xcast_core::widgets::WidgetSlot::builtin(
+                                kind,
+                                kind.default_width(),
+                                self.widgets_config.enabled_count()
+                                    < xcast_core::widgets::MAX_WIDGET_SLOTS,
+                            );
+                            self.widgets_config.add_slot(slot.clone())?;
+                            self.widgets_config.save_to(&Self::widgets_config_path())?;
+                            if slot.enabled {
+                                self.refresh_widget_slot(slot, cx);
+                            }
+                            self.open_manage_widgets_view(cx);
+                        }
+                        "add-ext" => {
+                            let raw = item_id
+                                .strip_prefix("add-ext:")
+                                .context("Select an extension widget")?;
+                            let (dir, name) = raw.split_once("::").context("Invalid widget reference")?;
+                            let discovered =
+                                extension::list_extension_widgets(&self.installed_extension_dirs());
+                            let meta = discovered
+                                .into_iter()
+                                .find(|w| w.extension_dir == Path::new(dir) && w.widget_name == name)
+                                .context("Extension widget no longer available")?;
+                            let slot = xcast_core::widgets::WidgetSlot {
+                                id: format!("ext:{}:{}", meta.extension_name, meta.widget_name),
+                                source: xcast_core::widgets::WidgetSource::Extension {
+                                    directory: meta.extension_dir.to_string_lossy().into_owned(),
+                                    widget_name: meta.widget_name,
+                                    extension_title: meta.extension_title,
+                                    widget_title: meta.widget_title,
+                                    interval_seconds: meta.interval_seconds,
+                                },
+                                width: xcast_core::widgets::WidgetWidth::Half,
+                                enabled: self.widgets_config.enabled_count()
+                                    < xcast_core::widgets::MAX_WIDGET_SLOTS,
+                                config: HashMap::new(),
+                            };
+                            self.widgets_config.add_slot(slot.clone())?;
+                            self.widgets_config.save_to(&Self::widgets_config_path())?;
+                            if slot.enabled {
+                                self.refresh_widget_slot(slot, cx);
+                            }
+                            self.open_manage_widgets_view(cx);
+                        }
+                        "toggle-slot" => {
+                            let id = slot_id.context("Select a configured widget")?;
+                            let enabled = self.widgets_config.toggle_enabled(&id)?;
+                            self.widgets_config.save_to(&Self::widgets_config_path())?;
+                            if enabled {
+                                if let Some(slot) = self
+                                    .widgets_config
+                                    .slots
+                                    .iter()
+                                    .find(|s| s.id == id)
+                                    .cloned()
+                                {
+                                    self.refresh_widget_slot(slot, cx);
+                                }
+                            }
+                            self.open_manage_widgets_view(cx);
+                        }
+                        "cycle-width" => {
+                            let id = slot_id.context("Select a configured widget")?;
+                            self.widgets_config.cycle_width(&id);
+                            self.widgets_config.save_to(&Self::widgets_config_path())?;
+                            self.open_manage_widgets_view(cx);
+                        }
+                        "move-up" | "move-down" => {
+                            let id = slot_id.context("Select a configured widget")?;
+                            self.widgets_config.reorder_slot(&id, action == "move-up");
+                            self.widgets_config.save_to(&Self::widgets_config_path())?;
+                            self.open_manage_widgets_view(cx);
+                        }
+                        "refresh-slot" => {
+                            let id = slot_id.context("Select a configured widget")?;
+                            if let Some(slot) = self
+                                .widgets_config
+                                .slots
+                                .iter()
+                                .find(|s| s.id == id)
+                                .cloned()
+                            {
+                                self.refresh_widget_slot(slot, cx);
+                            }
+                            self.open_manage_widgets_view(cx);
+                        }
+                        "configure-slot" => {
+                            let id = slot_id.context("Select a configured widget")?;
+                            let slot = self
+                                .widgets_config
+                                .slots
+                                .iter()
+                                .find(|s| s.id == id)
+                                .cloned()
+                                .context("Widget slot not found")?;
+                            self.selected = 0;
+                            self.set_host_form(
+                                HostForm::WidgetConfig(id),
+                                Mode::ExtensionView {
+                                    title: i18n::text("Configure Widget"),
+                                    view: p1_views::configure_widget_form_view(&slot),
+                                },
+                                "",
+                                "Widget setting value",
+                                cx,
+                            );
+                        }
+                        "remove-slot" => {
+                            let id = slot_id.context("Select a configured widget")?;
+                            self.widgets_config.remove_slot(&id);
+                            self.widget_snapshots.remove(&id);
+                            self.widget_last_refresh.remove(&id);
+                            self.widgets_config.save_to(&Self::widgets_config_path())?;
+                            self.open_manage_widgets_view(cx);
+                        }
+                        _ => {}
                     }
                     return Ok(());
                 }
@@ -27959,6 +29333,9 @@ impl Launcher {
 
         let saas_entries = [
             ("xcast:ai-chat", "AI Chat", "Floating AI Chat · streaming, reasoning, compaction and history"),
+            ("xcast:agents", "Agents Workspace", "Multi-step local AI agent tasks with workspace scope and approval gates"),
+            ("xcast:wrapped-2026", "Wrapped 2026", "Local account-free year-in-review summary and wallpaper export"),
+            ("xcast:send-element-to-ai", "Send Screen Element to AI", "Capture the accessible UI element under the cursor and send it to AI Chat"),
             ("xcast:quick-ai", "Quick AI", "Ask AI inline and hand off to Floating AI Chat"),
             ("xcast:ai-library", "Saved AI Commands", "Reusable custom and preset AI commands with placeholders"),
             ("xcast:ai-menubar-usage", "AI Usage Menu Bar", "Show or hide local AI usage & quick actions in the macOS menu bar"),
@@ -27993,6 +29370,7 @@ impl Launcher {
             ("xcast:uninstall-applications", "Uninstall Applications", "Uninstall macOS apps and move related support files to Trash"),
             ("xcast:audio-devices", "Switch Audio Device", "Select macOS default audio output or input device"),
             ("xcast:auto-quit", "Auto Quit Applications", "Automatically quit idle applications except XCast and Finder"),
+            ("xcast:manage-widgets", "Manage Widgets", "Configure Root Search widgets, order, widths and refresh"),
             ("xcast:hyper-key", "Hyper Key", "Remap Caps Lock via hidutil with explicit opt-in and restore"),
             ("xcast:quicklink-library", "Quicklink Library", "Install curated developer, docs and search Quicklinks"),
             ("xcast:quicklink-from-tab", "Create Quicklink from Active Tab", "Prefill a new Quicklink from your active Chromium tab"),
@@ -28321,6 +29699,20 @@ impl Launcher {
             target: String::new(),
         });
         catalog.push(Entry {
+            id: "xcast:import-mcp-servers".into(),
+            kind: EntryKind::Command,
+            title: "Import MCP Servers".into(),
+            subtitle: "Review and import MCP server configs from Claude, Cursor, Windsurf or Codex".into(),
+            target: String::new(),
+        });
+        catalog.push(Entry {
+            id: "xcast:create-daily-note".into(),
+            kind: EntryKind::Command,
+            title: "Create Daily Note".into(),
+            subtitle: "Open or create today's dated Daily Note in Floating Notes".into(),
+            target: String::new(),
+        });
+        catalog.push(Entry {
             id: "xcast:extension-store".into(),
             kind: EntryKind::Command,
             title: "Browse Extension Store".into(),
@@ -28428,7 +29820,9 @@ impl Launcher {
             self.entries.clear();
         }
         if currency::is_query(&self.query) {
-            let (entry, message) = self.currency.result(&self.query);
+            let (entry, message) = self
+                .currency
+                .result_with_online(&self.query, self.online_calc_settings.enabled);
             self.entries = entry.into_iter().collect();
             self.status = message;
         } else if online_calc_query_allowed(&self.query, &self.online_calc_settings) {
@@ -29174,6 +30568,18 @@ impl Launcher {
             self.open_ai_chat_window(None, None, None, cx);
             return Ok(());
         }
+        if entry.id == "xcast:agents" {
+            self.open_agents_window(None, cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:wrapped-2026" {
+            self.open_wrapped_2026_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:send-element-to-ai" {
+            self.launch_send_element_to_ai(cx);
+            return Ok(());
+        }
         if entry.id == "xcast:ai-library" {
             self.open_ai_library_view("", cx);
             return Ok(());
@@ -29402,6 +30808,10 @@ impl Launcher {
         }
         if entry.id == "xcast:auto-quit" {
             self.open_auto_quit_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:manage-widgets" {
+            self.open_manage_widgets_view(cx);
             return Ok(());
         }
         if entry.id == "xcast:hyper-key" {
@@ -29899,6 +31309,15 @@ impl Launcher {
         }
         if entry.id == "xcast:mcp-servers" {
             return self.open_mcp_servers_view(cx);
+        }
+        if entry.id == "xcast:import-mcp-servers" {
+            self.open_import_mcp_servers_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:create-daily-note" {
+            let note = self.store.open_or_create_today_daily_note()?;
+            self.open_notes_window(Some(note.entry.id), false, cx);
+            return Ok(());
         }
         if entry.id == "xcast:fallback-commands" {
             self.open_fallback_commands_view(cx);
@@ -30720,13 +32139,18 @@ impl Render for Launcher {
                             if is_app_icon {
                                 row.child(themed_icon(path, colors).size(px(24.)).rounded(px(5.)).flex_shrink_0())
                             } else {
+                                let (tile_bg, tile_border) = if entry.kind == EntryKind::Quicklink {
+                                    quicklink_tile_tint(&entry.id)
+                                } else {
+                                    (colors.badge, colors.subtle_divider)
+                                };
                                 row.child(
                                     div()
                                         .size(px(26.))
                                         .rounded(px(6.))
-                                        .bg(colors.badge)
+                                        .bg(tile_bg)
                                         .border_1()
-                                        .border_color(colors.subtle_divider)
+                                        .border_color(tile_border)
                                         .flex()
                                         .items_center()
                                         .justify_center()
@@ -30768,8 +32192,30 @@ impl Render for Launcher {
                             div().max_w(px(88.)).overflow_hidden().whitespace_nowrap().px_1p5().py_0p5().rounded(px(4.)).bg(colors.badge).text_size(px(11.)).text_color(colors.secondary).child(pref.alias.clone())))
                         .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.hotkey.is_empty()), |row, pref| row.child(
                             div().max_w(px(150.)).overflow_hidden().whitespace_nowrap().px_1p5().py_0p5().rounded(px(5.)).bg(colors.badge).border_1().border_color(colors.keycap).text_size(px(11.)).text_color(colors.secondary).child(settings_window::format_hotkey_display(&pref.hotkey))))
-                        .when(self.launcher_usage.get(&entry.id).is_some_and(|usage| usage.favorite), |row| row.child(
-                            div().text_color(colors.focus).text_size(px(12.)).child("★")))
+                        .when(self.launcher_usage.get(&entry.id).is_some_and(|usage| usage.favorite), |row| {
+                            let badge = (self.favorites_modifier_held
+                                && matches!(self.mode, Mode::Search)
+                                && self.query.trim().is_empty())
+                                .then(|| favorite_shortcut_slot(&self.entries, &self.launcher_usage, index))
+                                .flatten();
+                            row.child(if let Some(slot) = badge {
+                                let prefix = if cfg!(target_os = "macos") { "⌘" } else { "^" };
+                                div()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded(px(4.))
+                                    .bg(colors.badge)
+                                    .border_1()
+                                    .border_color(colors.keycap)
+                                    .text_size(px(10.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(colors.text)
+                                    .child(format!("{prefix}{slot}"))
+                                    .into_any_element()
+                            } else {
+                                div().text_color(colors.focus).text_size(px(12.)).child("★").into_any_element()
+                            })
+                        })
                         .child(div().flex_shrink_0().text_size(px(12.)).text_color(colors.muted).child(i18n::text(kind))))
                 })
                 .collect::<Vec<_>>()
@@ -33149,6 +34595,7 @@ impl Render for Launcher {
             }
             _ => None,
         };
+        let root_widgets_strip = self.render_root_widgets_strip(cx);
         let detail_divider_top = if host_view_subtitle.is_some() {
             px(94.)
         } else {
@@ -33157,6 +34604,18 @@ impl Render for Launcher {
         div()
             .id("launcher")
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.handle_key(event, cx)))
+            .on_modifiers_changed(cx.listener(|this, event: &gpui::ModifiersChangedEvent, _, cx| {
+                let next = matches!(this.mode, Mode::Search)
+                    && this.query.trim().is_empty()
+                    && !this.action_panel_open
+                    && (event.modifiers.platform || event.modifiers.control)
+                    && !event.modifiers.alt
+                    && !event.modifiers.shift;
+                if this.favorites_modifier_held != next {
+                    this.favorites_modifier_held = next;
+                    cx.notify();
+                }
+            }))
             .flex()
             .flex_col()
             .relative()
@@ -33182,7 +34641,7 @@ impl Render for Launcher {
                     .relative().child(accessibility::frame("heading")).child(mode_label.clone()),
             ))
             .child(div().relative().flex_shrink_0().flex().items_center().px_4()
-                .border_b_1().border_color(colors.subtle_divider)
+                .when(!compact_collapsed, |header| header.border_b_1().border_color(colors.subtle_divider))
                 .when(matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch), |header| header.child(accessibility::frame("heading")))
                 .when(matches!(self.mode, Mode::Search), |header| {
                     header.when_some(resolve_quicklink_icon(Some("magnifying-glass-16")), |row, path| {
@@ -33286,6 +34745,19 @@ impl Render for Launcher {
                             .child(shortcut_badges("⇥", colors)),
                     )
                 })
+                .when(compact_collapsed, |header| header.child(
+                    div().id("compact-expand-pill").flex_shrink_0().flex().items_center().gap_1().h(px(26.)).px_2p5().rounded(px(7.)).cursor_pointer()
+                        .bg(colors.badge)
+                        .border_1().border_color(colors.subtle_divider)
+                        .hover(|b| b.bg(colors.surface).border_color(colors.border))
+                        .text_size(px(11.)).font_weight(gpui::FontWeight::MEDIUM).text_color(colors.secondary)
+                        .child(i18n::text("↓ Expand"))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            this.compact_expanded = true;
+                            window_lifecycle::set_launcher_height(520.0);
+                            cx.notify();
+                        }))
+                ))
                 .when(matches!(self.mode, Mode::Search) && self.inline_args.is_none() && !self.query.trim().is_empty(), |header| header.child(
                     div().id("quick-ai-tab").flex_shrink_0().flex().items_center().gap_1p5().h(px(28.)).px_2p5().rounded(px(7.)).cursor_pointer()
                         .bg(colors.badge)
@@ -33432,6 +34904,7 @@ impl Render for Launcher {
                     .whitespace_nowrap()
                     .child(subtitle)
             ))
+            .when_some(root_widgets_strip, |view, strip| view.child(strip))
             .child(
                 div()
                     .relative()
@@ -34603,9 +36076,11 @@ fn main() -> Result<()> {
                             notes_revision: Arc::clone(&notes_revision),
                             notes_seen_revision: 0,
                             ai_chat_window: None,
+                            agents_window: None,
                             ai_chat_revision: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                             ai_chat_seen_revision: 0,
                             ai_chat_hud: Arc::new(Mutex::new(None)),
+                            ai_chat_agents_handoff: Arc::new(Mutex::new(None)),
                             ai_history_filter: ai_history::ConversationFilter::Active,
                             ai_automation_last_check: std::time::Instant::now() - Duration::from_secs(60),
                             ai_automation_inflight: Arc::new(AtomicBool::new(false)),
@@ -34624,9 +36099,10 @@ fn main() -> Result<()> {
                             compact_mode: initial_window_settings.compact_mode,
                             compact_expanded: false,
                             compact_height_active: initial_window_settings.compact_mode,
+                            favorites_modifier_held: false,
                             inline_args: None,
                             pending_main_input_focus: false,
-                            window_was_active: false,
+                            window_was_active: window.is_window_active(),
                             inactive_since: None,
                             launch_at_login: macos_launch_agent_path()
                                 .is_ok_and(|path| launch_agent_status(&path)),
@@ -34704,6 +36180,13 @@ fn main() -> Result<()> {
                             schedule_menubar_inflight: Arc::new(AtomicBool::new(false)),
                             schedule_menubar_join_url: None,
                             reminders_include_completed: false,
+                            widgets_config: xcast_core::widgets::WidgetsConfig::load_from(
+                                &Launcher::widgets_config_path(),
+                            )
+                            .unwrap_or_default(),
+                            widget_snapshots: HashMap::new(),
+                            widget_refreshing: HashSet::new(),
+                            widget_last_refresh: HashMap::new(),
                             main_window: None,
                             settings_window: None,
                         };
@@ -34723,6 +36206,7 @@ fn main() -> Result<()> {
                         }
                         launcher.refresh();
                         launcher.capture_selected_text_async(initial_target_pid, cx);
+                        launcher.refresh_due_widgets(false, cx);
                         launcher
                     })
                 },
@@ -35112,6 +36596,8 @@ fn main() -> Result<()> {
                             || view["xcastScreenshots"] == true
                             || view["xcastCameras"] == true
                             || view["xcastAutoQuit"] == true
+                            || view["xcastHost"] == "widgets"
+                            || view["xcastHost"] == "mcp-import"
                             || view["xcastFallbackCommands"] == true
                             || view["xcastMenuItems"] == true
                             || view["xcastProcesses"] == true
@@ -35391,6 +36877,15 @@ fn main() -> Result<()> {
                             serde_json::json!({"type":"hud","title":title}),
                             cx,
                         );
+                        cx.notify();
+                    }
+                    let pending_agents_handoff = launcher
+                        .ai_chat_agents_handoff
+                        .lock()
+                        .ok()
+                        .and_then(|mut outbox| outbox.take());
+                    if let Some(task) = pending_agents_handoff {
+                        launcher.open_agents_window(Some(task), cx);
                         cx.notify();
                     }
                     let latest_mcp_rev = launcher.mcp_data_revision.load(Ordering::Relaxed);

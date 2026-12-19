@@ -26,7 +26,24 @@ pub fn shortcut_slot(key: &gpui::Keystroke) -> Option<&'static str> {
 pub struct Notification {
     pub event: Value,
     pub control: Option<Sender<Value>>,
+    pub dismissed: bool,
     focus: gpui::FocusHandle,
+}
+
+fn action_slots(event: &Value) -> Vec<(&'static str, String)> {
+    ["primary", "secondary"]
+        .into_iter()
+        .filter_map(|slot| {
+            event[format!("{slot}Action")]["title"]
+                .as_str()
+                .filter(|label| !label.is_empty())
+                .map(|label| (slot, label.to_owned()))
+        })
+        .collect()
+}
+
+pub fn has_actions(event: &Value) -> bool {
+    !action_slots(event).is_empty()
 }
 
 impl Notification {
@@ -67,6 +84,7 @@ impl Notification {
                     Self {
                         event,
                         control,
+                        dismissed: false,
                         focus,
                     }
                 })
@@ -74,41 +92,48 @@ impl Notification {
         )
     }
 
-    fn action(&self, slot: &str) {
+    fn trigger_action(&mut self, slot: &str, window: Option<&mut Window>) {
         if self.event[format!("{slot}Action")]["title"].is_string() {
             if let Some(control) = &self.control {
                 let _ = control
                     .send(json!({"type":"toast_action", "toast_id":self.event["id"], "slot":slot}));
             }
+            if self.event["type"] == "hud" {
+                self.dismissed = true;
+                if let Some(window) = window {
+                    window.remove_window();
+                }
+            }
         }
     }
 
-    pub fn accessibility_event(&self, event: &Value) {
+    pub fn accessibility_event(&mut self, event: &Value) {
         if event["scene"] == format!("notification:{}", self.event["id"])
             && event["action"] == "press"
         {
-            self.action(event["id"].as_str().unwrap_or(""));
+            self.trigger_action(event["id"].as_str().unwrap_or(""), None);
         }
     }
 }
 
 impl Render for Notification {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.dismissed {
+            window.remove_window();
+        }
         let colors = super::theme::palette(cx);
-        let is_hud = self.event["type"] == "hud";
         let title = self.event["title"].as_str().unwrap_or_default().to_owned();
         let message = self.event["message"]
             .as_str()
             .unwrap_or_default()
             .to_owned();
         let scene = format!("notification:{}", self.event["id"]);
+        let slots = action_slots(&self.event);
         let mut nodes = vec![
             json!({"id":"message", "scene":scene, "role":"AXStaticText", "label":format!("{title}. {message}")}),
         ];
-        for slot in ["primary", "secondary"] {
-            if let Some(label) = self.event[format!("{slot}Action")]["title"].as_str() {
-                nodes.push(json!({"id":slot, "scene":scene, "role":"AXButton", "label":label, "press":true}));
-            }
+        for (slot, label) in &slots {
+            nodes.push(json!({"id":slot, "scene":scene, "role":"AXButton", "label":label, "press":true}));
         }
         super::accessibility::publish(
             json!({"window":"XCast Notification", "nodes":nodes, "focus":"message", "status":format!("{title}. {message}")}),
@@ -131,22 +156,18 @@ impl Render for Notification {
         if !message.is_empty() {
             body = body.child(div().text_color(colors.secondary).child(message));
         }
-        if !is_hud {
+        if !slots.is_empty() {
             let mut actions = div().flex().gap_2();
-            for slot in ["primary", "secondary"] {
-                if let Some(label) = self.event[format!("{slot}Action")]["title"].as_str() {
-                    let id = self.event["id"].as_str().unwrap_or_default().to_owned();
-                    actions = actions.child(
-                        div().relative().child(super::accessibility::window_frame("XCast Notification", slot)).px_2().py_1().rounded_md().bg(colors.surface).text_color(colors.text).child(label.to_owned())
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, _| {
-                                if this.event["id"] == id {
-                                    if let Some(control) = &this.control {
-                                        let _ = control.send(json!({"type":"toast_action", "toast_id":id, "slot":slot}));
-                                    }
-                                }
-                            }))
-                    );
-                }
+            for (slot, label) in slots {
+                let id = self.event["id"].as_str().unwrap_or_default().to_owned();
+                actions = actions.child(
+                    div().relative().child(super::accessibility::window_frame("XCast Notification", slot)).px_2().py_1().rounded_md().bg(colors.surface).text_color(colors.text).child(label)
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, _| {
+                            if this.event["id"] == id {
+                                this.trigger_action(slot, Some(window));
+                            }
+                        }))
+                );
             }
             body = body.child(actions);
         }
@@ -157,12 +178,12 @@ impl Render for Notification {
                     return;
                 }
                 if let Some(slot) = shortcut_slot(&event.keystroke) {
-                    this.action(slot);
+                    this.trigger_action(slot, Some(window));
                     return;
                 }
                 match event.keystroke.key.as_str() {
                     "escape" => window.remove_window(),
-                    "enter" => this.action("primary"),
+                    "enter" => this.trigger_action("primary", Some(window)),
                     _ => {}
                 }
             }))
@@ -178,6 +199,29 @@ impl Render for Notification {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hud_events_expose_only_declared_action_slots() {
+        let plain_hud = json!({"type": "hud", "title": "Copied"});
+        assert!(!has_actions(&plain_hud));
+        assert!(action_slots(&plain_hud).is_empty());
+
+        let actionable_hud = json!({
+            "type": "hud",
+            "id": "hud-1",
+            "title": "Saved",
+            "primaryAction": {"title": "Undo"},
+            "secondaryAction": {"title": "Open"},
+        });
+        assert!(has_actions(&actionable_hud));
+        assert_eq!(
+            action_slots(&actionable_hud),
+            vec![
+                ("primary", "Undo".to_owned()),
+                ("secondary", "Open".to_owned())
+            ]
+        );
+    }
 
     #[test]
     fn toast_shortcuts_accept_native_shifted_digits_and_reserve_voiceover() {

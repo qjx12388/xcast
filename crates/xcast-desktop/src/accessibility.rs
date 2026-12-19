@@ -1305,8 +1305,12 @@ impl Launcher {
                 .is_some_and(|scene| scene.starts_with("notification:"))
             {
                 if let Some(handle) = self.notification_window {
-                    let _ = handle.update(cx, |notification, _, _| {
-                        notification.accessibility_event(&event)
+                    let _ = handle.update(cx, |notification, window, cx| {
+                        notification.accessibility_event(&event);
+                        if notification.dismissed {
+                            window.remove_window();
+                        }
+                        cx.notify();
                     });
                 }
                 continue;

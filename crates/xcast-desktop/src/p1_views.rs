@@ -812,6 +812,231 @@ pub fn hyper_key_form(cfg: &HyperKeyConfig) -> Value {
     })
 }
 
+pub fn wrapped_2026_view(summary: &xcast_core::wrapped::WrappedSummary) -> Value {
+    let markdown = xcast_core::wrapped::render_wrapped_markdown(summary);
+    let top_label = summary
+        .top_commands
+        .first()
+        .map(|c| format!("{} ({}×)", c.title, c.launches))
+        .unwrap_or_else(|| i18n::text("None yet"));
+    json!({
+        "kind": "detail",
+        "xcastHost": "wrapped-2026",
+        "markdown": markdown,
+        "metadata": [
+            {"title": i18n::text("Year"), "text": summary.year.to_string()},
+            {"title": i18n::text("Total Launches"), "text": summary.total_launches.to_string()},
+            {"title": i18n::text("Unique Commands"), "text": summary.unique_commands_used.to_string()},
+            {"title": i18n::text("Top Command"), "text": top_label},
+            {"title": i18n::text("Notes"), "text": summary.counts.notes.to_string()},
+            {"title": i18n::text("Calculations"), "text": summary.counts.calculations.to_string()},
+            {"title": i18n::text("AI Chats"), "text": summary.counts.ai_chats.to_string()},
+            {"title": i18n::text("Privacy"), "text": i18n::text("100% local · no account")}
+        ],
+        "actions": [
+            {"id": "copy-summary", "title": i18n::text("Copy Wrapped Summary")},
+            {"id": "export-svg", "title": i18n::text("Export Wallpaper (SVG)")},
+            {"id": "export-png", "title": i18n::text("Export Wallpaper (PNG)")}
+        ]
+    })
+}
+
+pub fn manage_widgets_view(
+    config: &xcast_core::widgets::WidgetsConfig,
+    discovered: &[crate::extension::DiscoveredExtensionWidget],
+    snapshots: &std::collections::HashMap<String, xcast_core::widgets::WidgetSnapshot>,
+) -> Value {
+    use xcast_core::widgets::{BuiltinWidgetKind, WidgetSource};
+    let mut items = Vec::new();
+    for slot in &config.slots {
+        let state = if slot.enabled { "Shown" } else { "Hidden" };
+        let status = match snapshots.get(&slot.id) {
+            Some(snap) if snap.is_stale => " · Stale",
+            Some(snap) if snap.is_loading => " · Loading",
+            Some(_) => " · Ready",
+            None => "",
+        };
+        let configurable = matches!(slot.source, WidgetSource::Builtin { kind } if kind.is_configurable());
+        let mut actions = vec![
+            json!({"id": "toggle-slot", "title": i18n::text(if slot.enabled { "Hide Widget" } else { "Show Widget" })}),
+            json!({"id": "cycle-width", "title": i18n::text("Cycle Width")}),
+            json!({"id": "move-up", "title": i18n::text("Move Up")}),
+            json!({"id": "move-down", "title": i18n::text("Move Down")}),
+            json!({"id": "refresh-slot", "title": i18n::text("Refresh Now")}),
+        ];
+        if configurable {
+            actions.push(json!({"id": "configure-slot", "title": i18n::text("Configure…")}));
+        }
+        actions.push(json!({"id": "remove-slot", "title": i18n::text("Remove Widget"), "style": "destructive"}));
+        let cfg_hint = match &slot.source {
+            WidgetSource::Builtin { kind: BuiltinWidgetKind::Weather } => {
+                slot.config.get("location").map(|s| format!(" · {s}")).unwrap_or_default()
+            }
+            WidgetSource::Builtin { kind: BuiltinWidgetKind::FlightTracking } => {
+                slot.config.get("flight").map(|s| format!(" · {s}")).unwrap_or_default()
+            }
+            WidgetSource::Builtin { kind: BuiltinWidgetKind::NextMeeting } => {
+                slot.config.get("days").map(|s| format!(" · {s}d")).unwrap_or_default()
+            }
+            WidgetSource::Builtin { kind: BuiltinWidgetKind::LatestNotes } => {
+                slot.config.get("limit").map(|s| format!(" · {s} notes")).unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+        items.push(json!({
+            "id": format!("slot:{}", slot.id),
+            "title": slot.source.display_title(),
+            "subtitle": format!("{} · {}{}{}", slot.width.label(), i18n::text(state), status, cfg_hint),
+            "section_title": i18n::text("Configured Widgets"),
+            "icon": match &slot.source {
+                WidgetSource::Builtin { kind } => kind.icon(),
+                WidgetSource::Extension { .. } => "app-window-grid-2x2-16",
+            },
+            "actions": actions
+        }));
+    }
+
+    items.push(json!({
+        "id": "ctrl:toggle-strip",
+        "title": i18n::text(if config.show_in_root_search { "Hide Widget Strip in Root Search" } else { "Show Widget Strip in Root Search" }),
+        "subtitle": format!("{}/{} {}", config.enabled_count(), xcast_core::widgets::MAX_WIDGET_SLOTS, i18n::text("enabled slots")),
+        "section_title": i18n::text("Quick Controls"),
+        "icon": "app-window-grid-2x2-16",
+        "actions": [{"id": "toggle-strip", "title": i18n::text("Toggle Root Search Widget Strip")}]
+    }));
+    items.push(json!({
+        "id": "ctrl:starter",
+        "title": i18n::text("Add Starter Widgets (Notes + AI Usage)"),
+        "subtitle": i18n::text("100% local, zero network or account needed"),
+        "section_title": i18n::text("Quick Controls"),
+        "icon": "stars-16",
+        "actions": [{"id": "add-starter", "title": i18n::text("Add Starter Widgets")}]
+    }));
+    items.push(json!({
+        "id": "ctrl:refresh-all",
+        "title": i18n::text("Refresh All Widgets"),
+        "subtitle": i18n::text("Update all enabled Root Search widgets now"),
+        "section_title": i18n::text("Quick Controls"),
+        "icon": "arrow-clockwise-16",
+        "actions": [{"id": "refresh-all", "title": i18n::text("Refresh All Widgets")}]
+    }));
+
+    for kind in BuiltinWidgetKind::all() {
+        let already = config.slots.iter().any(|s| s.id == format!("builtin:{}", kind.id()));
+        items.push(json!({
+            "id": format!("add-builtin:{}", kind.id()),
+            "title": i18n::text(kind.title()),
+            "subtitle": if already {
+                i18n::text("Already added")
+            } else {
+                format!("{} · {}", i18n::text("Built-in"), kind.default_width().label())
+            },
+            "section_title": i18n::text("Add Built-In Widget"),
+            "icon": kind.icon(),
+            "actions": [{"id": "add-builtin", "title": i18n::text("Add Widget")}]
+        }));
+    }
+
+    for ext in discovered {
+        let slot_id = format!("ext:{}:{}", ext.extension_name, ext.widget_name);
+        let already = config.slots.iter().any(|s| s.id == slot_id);
+        items.push(json!({
+            "id": format!("add-ext:{}::{}", ext.extension_dir.to_string_lossy(), ext.widget_name),
+            "title": ext.widget_title,
+            "subtitle": if already {
+                format!("{} · {}", ext.extension_title, i18n::text("Already added"))
+            } else {
+                format!("{} · {}s", ext.extension_title, ext.interval_seconds)
+            },
+            "section_title": i18n::text("Add Extension Widget"),
+            "icon": ext.icon.as_deref().unwrap_or("app-window-grid-2x2-16"),
+            "actions": [{"id": "add-ext", "title": i18n::text("Add Extension Widget")}]
+        }));
+    }
+
+    json!({
+        "kind": "list",
+        "xcastHost": "widgets",
+        "items": items,
+        "actions": [
+            {"id": "toggle-strip", "title": i18n::text("Toggle Root Search Widget Strip")},
+            {"id": "refresh-all", "title": i18n::text("Refresh All Widgets")}
+        ]
+    })
+}
+
+pub fn configure_widget_form_view(slot: &xcast_core::widgets::WidgetSlot) -> Value {
+    use xcast_core::widgets::{BuiltinWidgetKind, WidgetSource};
+    let (key, label, default_val, placeholder) = match &slot.source {
+        WidgetSource::Builtin { kind: BuiltinWidgetKind::Weather } => {
+            ("location", "Location", "San Francisco", "City name, e.g. Tokyo")
+        }
+        WidgetSource::Builtin { kind: BuiltinWidgetKind::FlightTracking } => {
+            ("flight", "Flight Code", "", "e.g. AA100 or UA888")
+        }
+        WidgetSource::Builtin { kind: BuiltinWidgetKind::NextMeeting } => {
+            ("days", "Lookahead Days", "2", "1–14")
+        }
+        WidgetSource::Builtin { kind: BuiltinWidgetKind::LatestNotes } => {
+            ("limit", "Notes to Show", "3", "1–6")
+        }
+        _ => ("value", "Setting", "", ""),
+    };
+    let current = slot
+        .config
+        .get(key)
+        .map(String::as_str)
+        .unwrap_or(default_val);
+    json!({
+        "kind": "form",
+        "xcastHost": "widgets-config",
+        "xcastLocalSettings": true,
+        "fields": [
+            {
+                "id": key,
+                "kind": "textfield",
+                "title": i18n::text(label),
+                "value": current,
+                "placeholder": placeholder
+            }
+        ],
+        "actions": [{"id": "save", "title": i18n::text("Save Widget Setting")}]
+    })
+}
+
+pub fn import_mcp_servers_view(sources: &[xcast_core::mcp::McpImportSource]) -> Value {
+    let mut items = Vec::new();
+    for (s_idx, src) in sources.iter().enumerate() {
+        for (idx, srv) in src.servers.iter().enumerate() {
+            let target = srv
+                .command
+                .as_deref()
+                .or(srv.url.as_deref())
+                .unwrap_or("");
+            items.push(json!({
+                "id": format!("import:{s_idx}:{idx}"),
+                "title": srv.name,
+                "subtitle": format!("{} · {} · {}", src.label, srv.transport, target),
+                "section_title": format!("{} ({})", src.label, src.path.display()),
+                "icon": "download-16",
+                "actions": [
+                    {"id": "import-one", "title": i18n::text("Import Server")},
+                    {"id": "import-all", "title": i18n::text("Import All Discovered Servers")}
+                ]
+            }));
+        }
+    }
+    json!({
+        "kind": "list",
+        "xcastHost": "mcp-import",
+        "items": items,
+        "empty": i18n::text("No importable MCP server configs found in Claude Desktop, Cursor, Windsurf, or Codex."),
+        "actions": [
+            {"id": "import-all", "title": i18n::text("Import All Discovered Servers")}
+        ]
+    })
+}
+
 pub fn quicklink_library_view(presets: &[&QuicklinkPreset]) -> Value {
     let items: Vec<Value> = presets
         .iter()
@@ -991,6 +1216,17 @@ pub fn dictation_view_with_streaming(
                 "title": i18n::text("Dictation Style"),
                 "value": settings.style.id(),
                 "options": style_options
+            },
+            {
+                "id": "rewrite_level",
+                "kind": "dropdown",
+                "title": i18n::text("Rewrite Level"),
+                "value": settings.rewrite_level.id(),
+                "options": [
+                    {"value": "none", "title": i18n::text("None (Raw)")},
+                    {"value": "light", "title": i18n::text("Light")},
+                    {"value": "strong", "title": i18n::text("Strong")}
+                ]
             },
             {
                 "id": "ai_cleanup",
@@ -4333,7 +4569,7 @@ mod tests {
             .find(|a| a["id"] == "dictate-stream-cancel")
             .unwrap();
         assert_eq!(cancel["shortcut"], json!({"modifiers": [], "key": "escape"}));
-        let banner = streaming["fields"][4]["text"].as_str().unwrap();
+        let banner = streaming["fields"][5]["text"].as_str().unwrap();
         assert!(banner.contains("Enter"));
         assert!(banner.contains("Esc"));
 

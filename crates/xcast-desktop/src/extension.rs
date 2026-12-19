@@ -108,9 +108,14 @@ impl<T: Write> Write for WorkerInput<T> {
 #[derive(Default)]
 pub(crate) struct QuickLook {
     preview: Option<(PathBuf, Child)>,
+    hide_guard: Option<crate::window_lifecycle::InactiveHideGuard>,
 }
 
 impl QuickLook {
+    pub(crate) fn is_open(&self) -> bool {
+        self.preview.is_some()
+    }
+
     fn toggle(&mut self, path: &Path) -> Result<()> {
         self.toggle_guarded(path, || true)
     }
@@ -149,6 +154,7 @@ impl QuickLook {
         self.close()?;
         if !same_preview {
             self.preview = Some((path.clone(), spawn(&path)?));
+            self.hide_guard = Some(crate::window_lifecycle::suppress_inactive_hide());
         }
         Ok(())
     }
@@ -160,6 +166,7 @@ impl QuickLook {
             Ok(None) => None,
             Ok(Some(status)) => {
                 self.preview.take();
+                self.hide_guard = None;
                 Some(if status.success() { Ok(()) } else { Err(anyhow::anyhow!("Quick Look monitor exited with {status}")) })
             }
             Err(error) => Some(Err(error.into())),
@@ -168,6 +175,7 @@ impl QuickLook {
 
     pub(crate) fn close(&mut self) -> Result<()> {
         if let Some((_, mut child)) = self.preview.take() {
+            self.hide_guard = None;
             if child.try_wait()?.is_none() {
                 if let Some(stdin) = child.stdin.take() {
                     drop(stdin);
@@ -177,6 +185,7 @@ impl QuickLook {
             }
             child.wait().context("reap Quick Look")?;
         }
+        self.hide_guard = None;
         Ok(())
     }
 }
@@ -907,20 +916,35 @@ fn run_inner(
         let mut request_count = 1usize;
         let mut started = false;
         let mut action_deadline = None;
+        let mut pending_hud_action_deadline: Option<Instant> = None;
+        let mut no_view_finished = false;
+        let mut hud_action_count: u64 = 0;
+        let mut dispatched_hud_count: Option<u64> = None;
         let mut deferred_controls: std::collections::VecDeque<Value> =
             std::collections::VecDeque::new();
         let mut approved_launches = Vec::new();
         let mut selected_file_paths = HashSet::new();
         loop {
             oauth_reservations.prune();
+            let _ = quick_look.poll();
             if has_controls
                 && ((!started && Instant::now() >= deadline)
                     || action_deadline.is_some_and(|until| Instant::now() >= until))
             {
                 bail!("extension timed out");
             }
+            if has_controls
+                && no_view_finished
+                && action_deadline.is_none()
+                && pending_hud_action_deadline.is_some_and(|until| Instant::now() >= until)
+            {
+                return Ok(());
+            }
             if has_controls && action_deadline.is_none() {
                 if let Some(mut control) = deferred_controls.pop_front() {
+                    if control["type"] == "toast_action" {
+                        dispatched_hud_count = Some(hud_action_count);
+                    }
                     request_count += 1;
                     control["request_id"] = json!(request_count.to_string());
                     writeln!(stdin, "{control}")?;
@@ -940,11 +964,25 @@ fn run_inner(
                         bail!("extension timed out");
                     }
                     remaining
+                } else if no_view_finished {
+                    if let Some(until) = pending_hud_action_deadline {
+                        let remaining = until.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            return Ok(());
+                        }
+                        remaining
+                    } else {
+                        return Ok(());
+                    }
                 } else {
                     // Idle interactive session: wake immediately (<1ms) on any control,
                     // worker message, host result, or worker exit; only wake periodically
-                    // to prune stale OAuth loopback reservations.
-                    Duration::from_secs(5)
+                    // to prune stale OAuth loopback reservations (or faster while Quick Look is open).
+                    if quick_look.is_open() {
+                        Duration::from_millis(200)
+                    } else {
+                        Duration::from_secs(5)
+                    }
                 };
                 match rx.recv_timeout(wait_for) {
                     Ok(BridgeOutput::Control(control)) => {
@@ -972,6 +1010,12 @@ fn run_inner(
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         if !started || action_deadline.is_some() {
                             bail!("extension timed out");
+                        }
+                        if no_view_finished
+                            && pending_hud_action_deadline
+                                .is_some_and(|until| Instant::now() >= until)
+                        {
+                            return Ok(());
                         }
                         continue;
                     }
@@ -1059,9 +1103,16 @@ fn run_inner(
                         }
                         // Headless callers consume the first result and then
                         // close the worker. Interactive hosts keep view and
-                        // menu-bar sessions alive for controls/effects.
-                        if !has_controls || mode == Some("no-view") {
+                        // menu-bar sessions alive for controls/effects, and
+                        // briefly keep no-view sessions alive when an
+                        // actionable HUD is awaiting user click.
+                        if !has_controls
+                            || (mode == Some("no-view") && pending_hud_action_deadline.is_none())
+                        {
                             return Ok(());
+                        }
+                        if mode == Some("no-view") {
+                            no_view_finished = true;
                         }
                         continue;
                     }
@@ -1077,6 +1128,12 @@ fn run_inner(
                             let _ = events.send(message);
                         }
                     }
+                    if no_view_finished
+                        && deferred_controls.is_empty()
+                        && dispatched_hud_count == Some(hud_action_count)
+                    {
+                        return Ok(());
+                    }
                 }
                 Some(
                     "toast"
@@ -1089,6 +1146,10 @@ fn run_inner(
                     | "search_clear_request"
                     | "create_entry",
                 ) => {
+                    if message["type"] == "hud" && crate::notification::has_actions(&message) {
+                        hud_action_count += 1;
+                        pending_hud_action_deadline = Some(Instant::now() + Duration::from_secs(10));
+                    }
                     if let Some(events) = &events {
                         if events.send(message).is_err() {
                             return Ok(());
@@ -2546,20 +2607,23 @@ fn confirm_alert(payload: &Value, storage: &Path, directory: &Path) -> Result<Va
         ),
         (icon, _) => icon,
     };
-    let output = Command::new("/usr/bin/osascript")
-        .arg("-e")
-        .arg(include_str!("alert.applescript"))
-        .args([
-            title,
-            message,
-            primary,
-            dismiss,
-            if remember { "true" } else { "false" },
-            primary_style,
-            dismiss_style,
-            icon.as_deref().unwrap_or(""),
-        ])
-        .output();
+    let output = {
+        let _guard = crate::window_lifecycle::suppress_inactive_hide();
+        Command::new("/usr/bin/osascript")
+            .arg("-e")
+            .arg(include_str!("alert.applescript"))
+            .args([
+                title,
+                message,
+                primary,
+                dismiss,
+                if remember { "true" } else { "false" },
+                primary_style,
+                dismiss_style,
+                icon.as_deref().unwrap_or(""),
+            ])
+            .output()
+    };
     let _ = fs::remove_dir_all(image_cache);
     let output = output?;
     crate::extension_safety::check_archive(directory)?;
@@ -3162,20 +3226,23 @@ fn prompt_browser_extension_consent(
         return Ok(BrowserConsentPromptOutcome::Headless);
     }
     let (title, message) = browser_consent_prompt_copy(ext_name, directory, operation);
-    let output = Command::new("/usr/bin/osascript")
-        .arg("-e")
-        .arg(include_str!("alert.applescript"))
-        .args([
-            title.as_str(),
-            message.as_str(),
-            &crate::i18n::text("Allow"),
-            &crate::i18n::text("Deny"),
-            "true",
-            "default",
-            "cancel",
-            "",
-        ])
-        .output();
+    let output = {
+        let _guard = crate::window_lifecycle::suppress_inactive_hide();
+        Command::new("/usr/bin/osascript")
+            .arg("-e")
+            .arg(include_str!("alert.applescript"))
+            .args([
+                title.as_str(),
+                message.as_str(),
+                &crate::i18n::text("Allow"),
+                &crate::i18n::text("Deny"),
+                "true",
+                "default",
+                "cancel",
+                "",
+            ])
+            .output()
+    };
     let Ok(output) = output else {
         return Ok(BrowserConsentPromptOutcome::Headless);
     };
@@ -3367,19 +3434,26 @@ fn host_call(
         Some("window_set_bounds") => window_management_request("set", payload),
         Some("confirm_alert") => confirm_alert(payload, storage, directory),
         Some("close_main_window") => {
-            let script = "on run argv\ntell application \"System Events\" to set visible of first application process whose unix id is (item 1 of argv as integer) to false\nend run";
-            let output = Command::new("/usr/bin/osascript")
-                .arg("-e")
-                .arg(script)
-                .arg(std::process::id().to_string())
-                .output()?;
-            if !output.status.success() {
-                bail!(
-                    "close main window failed: {}",
-                    String::from_utf8_lossy(&output.stderr).trim()
-                );
+            #[cfg(test)]
+            {
+                Ok(Value::Null)
             }
-            Ok(Value::Null)
+            #[cfg(not(test))]
+            {
+                let script = "on run argv\ntell application \"System Events\" to set visible of first application process whose unix id is (item 1 of argv as integer) to false\nend run";
+                let output = Command::new("/usr/bin/osascript")
+                    .arg("-e")
+                    .arg(script)
+                    .arg(std::process::id().to_string())
+                    .output()?;
+                if !output.status.success() {
+                    bail!(
+                        "close main window failed: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    );
+                }
+                Ok(Value::Null)
+            }
         }
         Some("clipboard_copy" | "clipboard_paste") => {
             let keep_launcher_open =
@@ -7851,6 +7925,233 @@ fn has_built_entrypoint(ext_dir: &Path, entry_name: &str) -> bool {
 }
 
 #[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredExtensionWidget {
+    pub extension_dir: PathBuf,
+    pub extension_name: String,
+    pub extension_title: String,
+    pub widget_name: String,
+    pub widget_title: String,
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub interval_seconds: u64,
+}
+
+fn parse_widget_interval_seconds(value: Option<&Value>) -> u64 {
+    let Some(raw) = value.and_then(Value::as_str) else {
+        return 900;
+    };
+    let text = raw.trim().to_ascii_lowercase();
+    let Some(split) = text.len().checked_sub(1) else {
+        return 900;
+    };
+    let (number, unit) = text.split_at(split);
+    let Ok(number) = number.parse::<u64>() else {
+        return 900;
+    };
+    let multiplier = match unit {
+        "s" => 1,
+        "m" => 60,
+        "h" => 3600,
+        "d" => 86_400,
+        _ => return 900,
+    };
+    number
+        .checked_mul(multiplier)
+        .filter(|secs| *secs >= 60)
+        .unwrap_or(900)
+}
+
+pub fn list_extension_widgets(ext_dirs: &[PathBuf]) -> Vec<DiscoveredExtensionWidget> {
+    let mut widgets = Vec::new();
+    let mut seen_dirs = HashSet::new();
+    for dir in ext_dirs {
+        let Ok(canonical) = dir.canonicalize() else {
+            continue;
+        };
+        if !seen_dirs.insert(canonical.clone()) {
+            continue;
+        }
+        let Ok(manifest) = load_merged_manifest_value(&canonical) else {
+            continue;
+        };
+        let ext_name = manifest["name"].as_str().unwrap_or_default().to_owned();
+        if ext_name.is_empty() {
+            continue;
+        }
+        let ext_title = manifest["title"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&ext_name)
+            .to_owned();
+        let Some(items) = manifest["widgets"].as_array() else {
+            continue;
+        };
+        let mut seen_names = HashSet::new();
+        for item in items {
+            let Some(name) = item["name"].as_str() else {
+                continue;
+            };
+            if !is_valid_entry_name(name)
+                || !seen_names.insert(name.to_owned())
+                || !has_built_entrypoint(&canonical, name)
+            {
+                continue;
+            }
+            widgets.push(DiscoveredExtensionWidget {
+                extension_dir: canonical.clone(),
+                extension_name: ext_name.clone(),
+                extension_title: ext_title.clone(),
+                widget_name: name.to_owned(),
+                widget_title: item["title"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(name)
+                    .to_owned(),
+                description: item["description"].as_str().map(str::to_owned),
+                icon: item["icon"].as_str().map(str::to_owned),
+                interval_seconds: parse_widget_interval_seconds(item.get("interval")),
+            });
+        }
+    }
+    widgets.sort_by(|a, b| {
+        a.extension_title
+            .cmp(&b.extension_title)
+            .then_with(|| a.widget_title.cmp(&b.widget_title))
+    });
+    widgets
+}
+
+pub fn run_widget_snapshot(directory: &Path, widget_name: &str) -> Result<Value> {
+    if !is_valid_entry_name(widget_name) {
+        bail!("invalid widget name: {widget_name}");
+    }
+    let canonical = directory.canonicalize().context("extension directory")?;
+    if !has_built_entrypoint(&canonical, widget_name) {
+        bail!("widget entrypoint not found: {widget_name}");
+    }
+    let (ctrl_tx, ctrl_rx) = mpsc::channel();
+    let (ev_tx, ev_rx) = mpsc::channel();
+    let widget = widget_name.to_owned();
+    let worker = thread::spawn(move || {
+        run_inner(
+            &canonical,
+            "",
+            Some(ctrl_rx),
+            Some(ev_tx),
+            None,
+            None,
+            Some(json!({"type":"invoke_widget", "request_id":"1", "widget": widget})),
+        )
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut last_view: Option<Value> = None;
+    let mut worker_error: Option<String> = None;
+    while Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match ev_rx.recv_timeout(remaining) {
+            Ok(msg) => {
+                if msg["type"] == "view" && msg["view"]["kind"] == "widget" {
+                    let is_loading = msg["view"]["isLoading"].as_bool().unwrap_or(false);
+                    last_view = Some(msg["view"].clone());
+                    if !is_loading {
+                        break;
+                    }
+                } else if msg["type"] == "result" && msg["request_id"] == "1" && msg["ok"] == false
+                {
+                    worker_error = Some(
+                        msg["error"]
+                            .as_str()
+                            .unwrap_or("widget failed")
+                            .to_owned(),
+                    );
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = ctrl_tx.send(json!({"type": "close"}));
+    let join_res = worker.join().map_err(|_| anyhow::anyhow!("widget worker panicked"))?;
+    if let Some(err) = worker_error {
+        bail!("widget failed: {err}");
+    }
+    join_res?;
+    last_view.context("widget produced no snapshot")
+}
+
+pub fn invoke_widget_action(
+    directory: &Path,
+    widget_name: &str,
+    action_id: &str,
+) -> Result<Option<Value>> {
+    if !is_valid_entry_name(widget_name) {
+        bail!("invalid widget name: {widget_name}");
+    }
+    let canonical = directory.canonicalize().context("extension directory")?;
+    if !has_built_entrypoint(&canonical, widget_name) {
+        bail!("widget entrypoint not found: {widget_name}");
+    }
+    let (ctrl_tx, ctrl_rx) = mpsc::channel();
+    let (ev_tx, ev_rx) = mpsc::channel();
+    let widget = widget_name.to_owned();
+    let worker = thread::spawn(move || {
+        run_inner(
+            &canonical,
+            "",
+            Some(ctrl_rx),
+            Some(ev_tx),
+            None,
+            None,
+            Some(json!({"type":"invoke_widget", "request_id":"1", "widget": widget})),
+        )
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut latest_view: Option<Value> = None;
+    let mut ready_for_action = false;
+    while Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match ev_rx.recv_timeout(remaining) {
+            Ok(msg) => {
+                if msg["type"] == "view" && msg["view"]["kind"] == "widget" {
+                    let is_loading = msg["view"]["isLoading"].as_bool().unwrap_or(false);
+                    latest_view = Some(msg["view"].clone());
+                    if !is_loading {
+                        ready_for_action = true;
+                        break;
+                    }
+                } else if msg["type"] == "result" && msg["request_id"] == "1" && msg["ok"] == false
+                {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    if ready_for_action {
+        let _ = ctrl_tx.send(json!({"type": "action", "action_id": action_id}));
+        let action_deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < action_deadline {
+            let remaining = action_deadline.saturating_duration_since(Instant::now());
+            match ev_rx.recv_timeout(remaining.min(Duration::from_millis(250))) {
+                Ok(msg) => {
+                    if msg["type"] == "view" && msg["view"]["kind"] == "widget" {
+                        latest_view = Some(msg["view"].clone());
+                    } else if msg["type"] == "result" && msg["request_id"] != "1" {
+                        break;
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    }
+    let _ = ctrl_tx.send(json!({"type": "close"}));
+    worker.join().map_err(|_| anyhow::anyhow!("widget worker panicked"))??;
+    Ok(latest_view)
+}
+
+#[allow(dead_code)]
 pub fn list_extension_mention_providers(ext_dirs: &[PathBuf]) -> Vec<ExtensionMentionProvider> {
     let mut providers = Vec::new();
     let mut seen_dirs = HashSet::new();
@@ -8315,7 +8616,10 @@ mod tests {
     #[test]
     fn quick_look_poll_reports_failed_monitor() -> Result<()> {
         let child = Command::new("/usr/bin/false").spawn()?;
-        let mut preview = QuickLook { preview: Some((PathBuf::from("/fixture"), child)) };
+        let mut preview = QuickLook {
+            preview: Some((PathBuf::from("/fixture"), child)),
+            hide_guard: None,
+        };
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {
             if let Some(result) = preview.poll() {
@@ -11151,6 +11455,158 @@ Do not click [bad js](javascript:alert(1)), [tab js](java	script:alert(1)), or [
                 "Resolved content for tracker://issue/auth-bug"
             );
             assert_eq!(resource.mime_type.as_deref(), Some("text/markdown"));
+            let _ = fs::remove_dir_all(&storage);
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result
+    }
+
+    #[test]
+    fn no_view_actionable_hud_stays_alive_for_post_result_click() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("xcast-hud-action-{}", uuid::Uuid::new_v4()));
+        let dist = root.join("dist");
+        fs::create_dir_all(&dist)?;
+        fs::write(
+            root.join("package.json"),
+            r#"{"name":"hud-fixture","commands":[{"name":"save","title":"Save","mode":"no-view"}]}"#,
+        )?;
+        fs::write(dist.join("package.json"), r#"{"type":"module"}"#)?;
+        fs::write(
+            dist.join("save.js"),
+            r#"
+            import { LocalStorage, showHUD } from '@raycast/api';
+            export default async function Command() {
+              await showHUD('Saved', {
+                primaryAction: {
+                  title: 'Undo',
+                  onAction: async () => { await LocalStorage.setItem('undone', 'yes'); },
+                },
+              });
+            }
+            "#,
+        )?;
+
+        let result = (|| -> Result<()> {
+            let (event_tx, event_rx) = mpsc::channel();
+            let (control_tx, control_rx) = mpsc::channel();
+            let ext = root.clone();
+            let worker = thread::spawn(move || {
+                run_inner(&ext, "save", Some(control_rx), Some(event_tx), None, None, None)
+            });
+
+            let mut hud_event = None;
+            let mut saw_result = false;
+            while !(hud_event.is_some() && saw_result) {
+                let message = match event_rx.recv_timeout(Duration::from_secs(10)) {
+                    Ok(message) => message,
+                    Err(err) => {
+                        let outcome = worker.join().expect("worker panicked");
+                        bail!("event_rx error: {err}; worker={outcome:?}");
+                    }
+                };
+                if message["type"] == "hud" {
+                    hud_event = Some(message);
+                } else if message["type"] == "result" && message["request_id"] == "1" {
+                    assert_eq!(message["ok"], true);
+                    saw_result = true;
+                }
+            }
+            let hud = hud_event.expect("hud event missing");
+            let hud_id = hud["id"].as_str().expect("hud id missing").to_owned();
+            assert_eq!(hud["primaryAction"]["title"], "Undo");
+
+            control_tx.send(json!({
+                "type": "toast_action",
+                "toast_id": hud_id,
+                "slot": "primary",
+            }))?;
+
+            worker.join().expect("worker panicked")?;
+
+            let data = env::var_os("XCAST_DATA_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    PathBuf::from(env::var_os("HOME").unwrap_or_default())
+                        .join("Library/Application Support/XCast")
+                });
+            let storage = data.join("extensions").join(format!(
+                "{:x}",
+                Sha256::digest(root.canonicalize()?.to_string_lossy().as_bytes())
+            ));
+            let saved = fs::read_to_string(storage.join("storage.json"))?;
+            assert!(saved.contains("\"undone\"") && saved.contains("\"yes\""), "{saved}");
+            let _ = fs::remove_dir_all(&storage);
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result
+    }
+
+    #[test]
+    fn extension_widgets_discover_snapshot_and_invoke_action() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("xcast-widget-ext-{}", uuid::Uuid::new_v4()));
+        let dist = root.join("dist");
+        fs::create_dir_all(&dist)?;
+        fs::write(
+            root.join("package.json"),
+            r#"{"name":"widget-demo","title":"Widget Demo","widgets":[{"name":"counter","title":"Counter","interval":"5m"}]}"#,
+        )?;
+        fs::write(dist.join("package.json"), r#"{"type":"module"}"#)?;
+        fs::write(
+            dist.join("counter.js"),
+            r#"
+            import React, { useEffect, useState } from 'react';
+            import { Action, ActionPanel, LocalStorage, Widget } from '@raycast/api';
+            export default function Counter() {
+              const [loading, setLoading] = useState(true);
+              const [count, setCount] = useState(0);
+              useEffect(() => {
+                const t = setTimeout(() => { setCount(7); setLoading(false); }, 30);
+                return () => clearTimeout(t);
+              }, []);
+              return React.createElement(Widget.Status, {
+                isLoading: loading,
+                title: 'Count: ' + count,
+                actions: React.createElement(ActionPanel, null,
+                  React.createElement(Action, {
+                    title: 'Record',
+                    onAction: async () => { await LocalStorage.setItem('clicked', 'yes'); setCount(8); },
+                  })),
+              });
+            }
+            "#,
+        )?;
+
+        let result = (|| -> Result<()> {
+            let discovered = list_extension_widgets(std::slice::from_ref(&root));
+            assert_eq!(discovered.len(), 1);
+            assert_eq!(discovered[0].widget_name, "counter");
+            assert_eq!(discovered[0].interval_seconds, 300);
+
+            let snap = run_widget_snapshot(&root, "counter")?;
+            assert_eq!(snap["kind"], "widget");
+            assert_eq!(snap["isLoading"], false);
+            assert_eq!(snap["title"], "Count: 7");
+
+            let action_id = snap["actions"][0]["id"].as_str().unwrap();
+            let updated = invoke_widget_action(&root, "counter", action_id)?;
+            assert!(updated.is_some());
+
+            let data = env::var_os("XCAST_DATA_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    PathBuf::from(env::var_os("HOME").unwrap_or_default())
+                        .join("Library/Application Support/XCast")
+                });
+            let storage = data.join("extensions").join(format!(
+                "{:x}",
+                Sha256::digest(root.canonicalize()?.to_string_lossy().as_bytes())
+            ));
+            let saved = fs::read_to_string(storage.join("storage.json"))?;
+            assert!(saved.contains("\"clicked\"") && saved.contains("\"yes\""), "{saved}");
             let _ = fs::remove_dir_all(&storage);
             Ok(())
         })();
