@@ -62,6 +62,10 @@ pub struct PairingChallenge {
 pub struct PairedClientInfo {
     pub client_id: String,
     pub label: String,
+    #[serde(default)]
+    pub nickname: Option<String>,
+    #[serde(default)]
+    pub last_profile: Option<String>,
     pub paired_at_unix: i64,
     pub last_seen_unix: i64,
     pub connected: bool,
@@ -71,6 +75,10 @@ pub struct PairedClientInfo {
 struct PairedClientRecord {
     client_id: String,
     label: String,
+    #[serde(default)]
+    nickname: Option<String>,
+    #[serde(default)]
+    last_profile: Option<String>,
     token_sha256: String,
     paired_at_unix: i64,
     last_seen_unix: i64,
@@ -385,9 +393,34 @@ pub fn cancel_pairing() {
     }
 }
 
+fn sanitize_optional_name(raw: Option<&str>) -> Option<String> {
+    let cleaned: String = raw?
+        .chars()
+        .filter(|c| !c.is_control() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(64)
+        .collect();
+    let trimmed = cleaned.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+#[cfg(test)]
 fn verify_pairing_code_at(
     raw_code: &str,
     label: Option<&str>,
+    now: i64,
+) -> std::result::Result<(PairedClientRecord, String), PairingFailure> {
+    verify_pairing_code_with_profile_at(raw_code, label, None, now)
+}
+
+fn verify_pairing_code_with_profile_at(
+    raw_code: &str,
+    label: Option<&str>,
+    profile: Option<&str>,
     now: i64,
 ) -> std::result::Result<(PairedClientRecord, String), PairingFailure> {
     let code = raw_code.trim();
@@ -455,6 +488,8 @@ fn verify_pairing_code_at(
     let record = PairedClientRecord {
         client_id: uuid::Uuid::new_v4().to_string(),
         label: sanitize_label(label),
+        nickname: None,
+        last_profile: sanitize_optional_name(profile),
         token_sha256: sha256_hex(&token),
         paired_at_unix: now,
         last_seen_unix: now,
@@ -481,7 +516,17 @@ fn verify_pairing_code_at(
     Ok((record, token))
 }
 
+#[cfg(test)]
 fn verify_client_token(token: &str, label: Option<&str>, now: i64) -> Result<PairedClientRecord> {
+    verify_client_token_with_profile(token, label, None, now)
+}
+
+fn verify_client_token_with_profile(
+    token: &str,
+    label: Option<&str>,
+    profile: Option<&str>,
+    now: i64,
+) -> Result<PairedClientRecord> {
     let trimmed = token.trim();
     ensure!(
         trimmed.len() >= 16
@@ -502,16 +547,54 @@ fn verify_client_token(token: &str, label: Option<&str>, now: i64) -> Result<Pai
     }
     let idx = matched_idx.context("invalid or revoked browser pairing token")?;
     let updated_label = label.map(|l| sanitize_label(Some(l)));
+    let updated_profile = sanitize_optional_name(profile);
     {
         let rec = &mut state.paired_clients[idx];
         rec.last_seen_unix = now;
         if let Some(new_label) = updated_label {
             rec.label = new_label;
         }
+        if let Some(new_profile) = updated_profile {
+            rec.last_profile = Some(new_profile);
+        }
     }
     let record = state.paired_clients[idx].clone();
     persist_paired_clients(&mut state)?;
     Ok(record)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn rename_paired_client(client_id: &str, nickname: Option<&str>) -> Result<PairedClientInfo> {
+    let sanitized = sanitize_optional_name(nickname);
+    let mut state = state_mutex()
+        .lock()
+        .map_err(|_| anyhow::anyhow!("browser bridge lock poisoned"))?;
+    ensure_paired_loaded(&mut state)?;
+    let idx = state
+        .paired_clients
+        .iter()
+        .position(|rec| rec.client_id == client_id)
+        .context("paired browser client not found")?;
+    let prev = state.paired_clients[idx].nickname.clone();
+    state.paired_clients[idx].nickname = sanitized;
+    if let Err(err) = persist_paired_clients(&mut state) {
+        state.paired_clients[idx].nickname = prev;
+        return Err(err);
+    }
+    let rec = &state.paired_clients[idx];
+    let connected = state
+        .clients
+        .values()
+        .any(|c| c.paired_client_id.as_deref() == Some(rec.client_id.as_str()));
+    Ok(PairedClientInfo {
+        client_id: rec.client_id.clone(),
+        label: rec.label.clone(),
+        nickname: rec.nickname.clone(),
+        last_profile: rec.last_profile.clone(),
+        paired_at_unix: rec.paired_at_unix,
+        last_seen_unix: rec.last_seen_unix,
+        connected,
+    })
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -531,6 +614,8 @@ pub fn paired_clients() -> Result<Vec<PairedClientInfo>> {
             PairedClientInfo {
                 client_id: rec.client_id.clone(),
                 label: rec.label.clone(),
+                nickname: rec.nickname.clone(),
+                last_profile: rec.last_profile.clone(),
                 paired_at_unix: rec.paired_at_unix,
                 last_seen_unix: rec.last_seen_unix,
                 connected,
@@ -882,7 +967,8 @@ fn handle_connection(mut stream: UnixStream) {
             Some("auth") => {
                 let token = msg["token"].as_str().unwrap_or("");
                 let label = msg["label"].as_str();
-                match verify_client_token(token, label, unix_now()) {
+                let profile = msg["profile"].as_str();
+                match verify_client_token_with_profile(token, label, profile, unix_now()) {
                     Ok(record) => {
                         let blocked = effective_blocked_websites_for_handshake();
                         if writeln!(
@@ -920,7 +1006,8 @@ fn handle_connection(mut stream: UnixStream) {
             Some("pair") => {
                 let code = msg["code"].as_str().unwrap_or("");
                 let label = msg["label"].as_str();
-                match verify_pairing_code_at(code, label, unix_now()) {
+                let profile = msg["profile"].as_str();
+                match verify_pairing_code_with_profile_at(code, label, profile, unix_now()) {
                     Ok((record, token)) => {
                         let blocked = effective_blocked_websites_for_handshake();
                         if writeln!(
@@ -1549,6 +1636,44 @@ mod tests {
         unpair_all().unwrap();
         assert!(paired_clients().unwrap().is_empty());
         assert!(verify_client_token(&token2, None, 4_020).is_err());
+    }
+
+    #[test]
+    fn rename_paired_client_and_last_profile_persist_across_reload() {
+        let _scope = TestBridgeScope::new(None);
+        let challenge = begin_pairing_at(5_000).unwrap();
+        let (record, token) = verify_pairing_code_with_profile_at(
+            &challenge.code,
+            Some("Chrome"),
+            Some("  Work\tProfile \n"),
+            5_010,
+        )
+        .unwrap();
+        assert_eq!(record.last_profile.as_deref(), Some("Work Profile"));
+
+        let renamed =
+            rename_paired_client(&record.client_id, Some("  My\x07 Work   Browser  ")).unwrap();
+        assert_eq!(renamed.nickname.as_deref(), Some("My Work Browser"));
+        assert_eq!(renamed.last_profile.as_deref(), Some("Work Profile"));
+
+        // Long nicknames are capped at 64 chars.
+        let long_name = "a".repeat(80);
+        let capped = rename_paired_client(&record.client_id, Some(&long_name)).unwrap();
+        assert_eq!(capped.nickname.as_deref().unwrap().len(), 64);
+
+        // Reload from disk and verify nickname and updated last_profile persist.
+        {
+            let mut state = state_mutex().lock().unwrap();
+            state.paired_clients.clear();
+            state.paired_loaded_from = None;
+        }
+        let authed =
+            verify_client_token_with_profile(&token, None, Some("Personal"), 5_050).unwrap();
+        assert_eq!(authed.nickname.as_deref().unwrap().len(), 64);
+        assert_eq!(authed.last_profile.as_deref(), Some("Personal"));
+
+        let cleared = rename_paired_client(&record.client_id, Some("   ")).unwrap();
+        assert_eq!(cleared.nickname, None);
     }
 
     #[test]

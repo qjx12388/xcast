@@ -779,6 +779,7 @@ pub struct SettingsWindow {
     ai_model_input: Entity<TextInput>,
     ai_key_input: Entity<TextInput>,
     browser_blocked_input: Entity<TextInput>,
+    browser_rename_input: Entity<TextInput>,
     dictation_vocab_input: Entity<TextInput>,
     stock_api_url_input: Entity<TextInput>,
     stock_api_key_input: Entity<TextInput>,
@@ -824,6 +825,7 @@ pub struct SettingsWindow {
     browser_pairing: Option<browser_bridge::PairingChallenge>,
     browser_pairing_poll_active: bool,
     browser_paired_clients: Vec<browser_bridge::PairedClientInfo>,
+    browser_rename_client_id: Option<String>,
     browser_personal_blocked: Vec<String>,
     browser_enterprise_blocked: Vec<String>,
     browser_enterprise_policy_stale: bool,
@@ -975,6 +977,12 @@ impl SettingsWindow {
             input.set_placeholder(&i18n::text("e.g. bank.com or *.internal.corp"), cx);
             input
         });
+        let browser_rename_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_compact(true);
+            input.set_placeholder(&i18n::text("Nickname (blank clears)"), cx);
+            input
+        });
         let dictation_vocab_input = cx.new(|cx| {
             let mut input = TextInput::new(cx);
             input.set_compact(true);
@@ -1050,6 +1058,7 @@ impl SettingsWindow {
             ai_model_input,
             ai_key_input,
             browser_blocked_input,
+            browser_rename_input,
             dictation_vocab_input,
             stock_api_url_input,
             stock_api_key_input,
@@ -1094,6 +1103,7 @@ impl SettingsWindow {
             browser_pairing: None,
             browser_pairing_poll_active: false,
             browser_paired_clients: Vec::new(),
+            browser_rename_client_id: None,
             browser_personal_blocked: Vec::new(),
             browser_enterprise_blocked: Vec::new(),
             browser_enterprise_policy_stale: false,
@@ -1705,11 +1715,51 @@ impl SettingsWindow {
     fn revoke_browser_client(&mut self, client_id: &str, cx: &mut Context<Self>) {
         match browser_bridge::revoke_paired_client(client_id) {
             Ok(_) => {
+                if self.browser_rename_client_id.as_deref() == Some(client_id) {
+                    self.browser_rename_client_id = None;
+                }
                 self.browser_paired_clients = browser_bridge::paired_clients().unwrap_or_default();
                 self.set_ok("Paired browser client revoked");
             }
             Err(error) => self.set_err(error),
         }
+        cx.notify();
+    }
+
+    fn begin_rename_browser_client(
+        &mut self,
+        client_id: &str,
+        current_nickname: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.browser_rename_client_id = Some(client_id.to_owned());
+        let seed = current_nickname.unwrap_or("");
+        self.browser_rename_input.update(cx, |input, cx| {
+            input.set_text(seed, cx);
+        });
+        cx.notify();
+    }
+
+    fn save_rename_browser_client(&mut self, client_id: &str, cx: &mut Context<Self>) {
+        let raw = self.browser_rename_input.read(cx).text().trim().to_owned();
+        let nickname = (!raw.is_empty()).then_some(raw.as_str());
+        match browser_bridge::rename_paired_client(client_id, nickname) {
+            Ok(_) => {
+                self.browser_rename_client_id = None;
+                self.browser_paired_clients = browser_bridge::paired_clients().unwrap_or_default();
+                self.set_ok(if nickname.is_some() {
+                    "Browser nickname saved"
+                } else {
+                    "Browser nickname cleared"
+                });
+            }
+            Err(error) => self.set_err(error),
+        }
+        cx.notify();
+    }
+
+    fn cancel_rename_browser_client(&mut self, cx: &mut Context<Self>) {
+        self.browser_rename_client_id = None;
         cx.notify();
     }
 
@@ -5967,69 +6017,143 @@ impl SettingsWindow {
             let mut list = div().flex().flex_col().gap_1p5();
             for (idx, client) in self.browser_paired_clients.iter().enumerate() {
                 let cid = client.client_id.clone();
+                let cid_rename = client.client_id.clone();
+                let cid_save = client.client_id.clone();
+                let current_nick = client.nickname.clone();
+                let display_name = client
+                    .nickname
+                    .as_deref()
+                    .unwrap_or(&client.label)
+                    .to_owned();
                 let short_id: String = client.client_id.chars().take(8).collect();
+                let meta_line = if client.nickname.is_some() {
+                    format!("{} · ID: {short_id}…", client.label)
+                } else {
+                    format!("ID: {short_id}…")
+                };
+                let is_renaming =
+                    self.browser_rename_client_id.as_deref() == Some(client.client_id.as_str());
                 let (state_text, state_color, state_bg) = if client.connected {
                     (i18n::text("Connected"), rgb(0x22c55e), gpui::rgba(0x22c55e28))
                 } else {
                     (i18n::text("Paired"), colors.muted, colors.badge)
                 };
-                list = list.child(
-                    div()
-                        .px_2p5()
-                        .py_1p5()
-                        .rounded(px(6.))
-                        .bg(colors.surface)
-                        .border_1()
-                        .border_color(colors.divider)
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap_0p5()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .child(
-                                            div()
-                                                .text_size(px(12.))
-                                                .font_weight(gpui::FontWeight::MEDIUM)
-                                                .text_color(colors.text)
-                                                .child(client.label.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded(px(4.))
-                                                .bg(state_bg)
-                                                .text_size(px(10.))
-                                                .text_color(state_color)
-                                                .child(state_text),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(10.))
-                                        .text_color(colors.muted)
-                                        .child(format!("ID: {short_id}…")),
-                                ),
-                        )
-                        .child(action_button(
-                            ("browser-client-revoke", idx),
-                            &i18n::text("Revoke"),
-                            colors,
-                            cx.listener(move |this, _, _, cx| {
-                                this.revoke_browser_client(&cid, cx);
-                            }),
-                        )),
-                );
+                let mut title_row = div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(colors.text)
+                            .child(display_name),
+                    )
+                    .child(
+                        div()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded(px(4.))
+                            .bg(state_bg)
+                            .text_size(px(10.))
+                            .text_color(state_color)
+                            .child(state_text),
+                    );
+                if let Some(profile) = client.last_profile.as_deref() {
+                    title_row = title_row.child(
+                        div()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded(px(4.))
+                            .bg(colors.badge)
+                            .text_size(px(10.))
+                            .text_color(colors.muted)
+                            .child(profile.to_owned()),
+                    );
+                }
+                let mut card = div()
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded(px(6.))
+                    .bg(colors.surface)
+                    .border_1()
+                    .border_color(colors.divider)
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(title_row)
+                                    .child(
+                                        div()
+                                            .text_size(px(10.))
+                                            .text_color(colors.muted)
+                                            .child(meta_line),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(action_button(
+                                        ("browser-client-rename", idx),
+                                        &i18n::text("Rename"),
+                                        colors,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.begin_rename_browser_client(
+                                                &cid_rename,
+                                                current_nick.as_deref(),
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                    .child(action_button(
+                                        ("browser-client-revoke", idx),
+                                        &i18n::text("Revoke"),
+                                        colors,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.revoke_browser_client(&cid, cx);
+                                        }),
+                                    )),
+                            ),
+                    );
+                if is_renaming {
+                    card = card.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(div().flex_1().child(self.browser_rename_input.clone()))
+                            .child(primary_action_button(
+                                ("browser-client-rename-save", idx),
+                                &i18n::text("Save"),
+                                colors,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.save_rename_browser_client(&cid_save, cx);
+                                }),
+                            ))
+                            .child(action_button(
+                                ("browser-client-rename-cancel", idx),
+                                &i18n::text("Cancel"),
+                                colors,
+                                cx.listener(|this, _, _, cx| {
+                                    this.cancel_rename_browser_client(cx);
+                                }),
+                            )),
+                    );
+                }
+                list = list.child(card);
             }
             list
         };
@@ -6860,6 +6984,7 @@ mod tests {
             audio_input_id: Some("BuiltInMic".into()),
             vocabulary: vec!["XCast".into()],
             always_start_new_chat: false,
+            ..DictationSettings::default()
         };
 
         let toggled = update_dictation_always_start_new_chat(&existing, true);

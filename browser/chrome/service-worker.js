@@ -1,12 +1,14 @@
 const HOST = 'com.xcast.browser';
 const AUTH_STORAGE_KEY = 'xcast_browser_auth';
 const BLOCKED_STORAGE_KEY = 'xcast_blocked_websites';
+const PROFILE_STORAGE_KEY = 'xcastProfileName';
 
 let port;
 let authenticated = false;
 let pairingStatus = 'disconnected';
 let lastPairingError = null;
 let storedAuth = null;
+let storedProfileName = '';
 let hostBlockedWebsites = [];
 let localBlockedWebsites = [];
 let storageLoaded = false;
@@ -143,21 +145,48 @@ function assertTabNotBlocked(tab, blocked) {
   }
 }
 
+function normalizeProfileName(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 64);
+}
+
 async function loadStoredState() {
   if (storageLoaded) return;
   storageLoaded = true;
   if (!chrome.storage?.local?.get) return;
   try {
-    const data = await chrome.storage.local.get([AUTH_STORAGE_KEY, BLOCKED_STORAGE_KEY]);
+    const data = await chrome.storage.local.get([
+      AUTH_STORAGE_KEY,
+      BLOCKED_STORAGE_KEY,
+      PROFILE_STORAGE_KEY,
+    ]);
     if (data?.[AUTH_STORAGE_KEY] && typeof data[AUTH_STORAGE_KEY].token === 'string') {
       storedAuth = data[AUTH_STORAGE_KEY];
     }
     if (Array.isArray(data?.[BLOCKED_STORAGE_KEY])) {
       localBlockedWebsites = normalizeBlockedList(data[BLOCKED_STORAGE_KEY]);
     }
+    if (typeof data?.[PROFILE_STORAGE_KEY] === 'string') {
+      storedProfileName = normalizeProfileName(data[PROFILE_STORAGE_KEY]);
+    }
   } catch {
     // Storage unavailable in minimal environment; keep in-memory state.
   }
+}
+
+async function saveProfileName(raw) {
+  storedProfileName = normalizeProfileName(raw);
+  if (!chrome.storage?.local) return storedProfileName;
+  try {
+    if (storedProfileName) {
+      await chrome.storage.local.set({ [PROFILE_STORAGE_KEY]: storedProfileName });
+    } else if (chrome.storage.local.remove) {
+      await chrome.storage.local.remove(PROFILE_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage write errors in non-persistent environments.
+  }
+  return storedProfileName;
 }
 
 async function saveStoredAuth(auth) {
@@ -185,15 +214,21 @@ async function saveLocalBlockedWebsites(list) {
   return localBlockedWebsites;
 }
 
-function sendPairCode(code, label = 'Chrome') {
+function sendPairCode(code, label = 'Chrome', profile = storedProfileName) {
   const trimmed = String(code ?? '').trim();
   if (!/^\d{6}$/.test(trimmed)) {
     return Promise.resolve({ ok: false, error: 'pairing code must be 6 digits' });
   }
+  const normalizedProfile = normalizeProfileName(profile);
   if (!port) connect();
   return new Promise(resolve => {
     pendingPairResolve = resolve;
-    port.postMessage({ type: 'pair', code: trimmed, label });
+    port.postMessage({
+      type: 'pair',
+      code: trimmed,
+      label,
+      ...(normalizedProfile ? { profile: normalizedProfile } : {}),
+    });
   });
 }
 
@@ -229,6 +264,7 @@ function connect() {
             type: 'auth',
             token: storedAuth.token,
             label: storedAuth.label || 'Chrome',
+            ...(storedProfileName ? { profile: storedProfileName } : {}),
           });
         } else {
           pairingStatus = 'unpaired';
@@ -584,12 +620,20 @@ if (chrome.runtime?.onMessage?.addListener) {
           pairingStatus,
           lastPairingError,
           clientId: storedAuth?.clientId ?? null,
+          profileName: storedProfileName,
           localBlockedWebsites,
           hostBlockedWebsites,
         };
       }
       if (message.type === 'xcast_pair') {
-        return sendPairCode(message.code, message.label || 'Chrome');
+        if (typeof message.profile === 'string') {
+          await saveProfileName(message.profile);
+        }
+        return sendPairCode(message.code, message.label || 'Chrome', storedProfileName);
+      }
+      if (message.type === 'xcast_set_profile_name') {
+        const saved = await saveProfileName(message.profileName ?? '');
+        return { ok: true, profileName: saved };
       }
       if (message.type === 'xcast_unpair') {
         return unpairClient();
