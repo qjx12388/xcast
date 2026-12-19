@@ -101,6 +101,7 @@ pub mod script_commands;
 pub mod sync_config;
 pub mod window_layouts;
 pub mod widgets;
+pub mod wrapped;
 pub mod colors;
 pub mod mcp_server;
 pub use sync_config::{SyncCategory, SyncCategorySettings, SYNC_COLLECTIONS};
