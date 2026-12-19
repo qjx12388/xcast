@@ -114,6 +114,11 @@
     "+ 新增筆記",
     "+ 新規ノート"
   ],
+  "+ New Task": [
+    "+ 新任务",
+    "+ 新任務",
+    "+ 新規タスク"
+  ],
   "+15 Minutes": [
     "+15 分钟",
     "+15 分鐘",
@@ -123,6 +128,16 @@
     "1 小时",
     "1 小時",
     "1 時間"
+  ],
+  "100% local · no account": [
+    "100% 本地 · 无需账号",
+    "100% 本機 · 無需帳號",
+    "100% ローカル・アカウント不要"
+  ],
+  "100% local, zero network or account needed": [
+    "100% 本地运行，无需网络或账号",
+    "100% 本機執行，無需網路或帳號",
+    "100% ローカル動作、ネットワーク・アカウント不要"
   ],
   "15 minutes": [
     "15 分钟",
@@ -263,6 +278,11 @@
     "AI 对话历史",
     "AI 對話紀錄",
     "AI チャット履歴"
+  ],
+  "AI Chats": [
+    "AI 对话",
+    "AI 對話",
+    "AI チャット"
   ],
   "AI Command": [
     "AI 命令",
@@ -619,6 +639,11 @@
     "帳號、會話和退出登錄",
     "アカウント、セッション、ログアウト"
   ],
+  "Account-free local Agents Workspace. Select a workspace folder (optional), enter a goal below, and review every proposed write, shell command, or CLI execution before it runs.": [
+    "无需账号的本地智能体工作区。选择工作区文件夹（可选），在下方输入目标，并在每项建议的写入、Shell 命令或 CLI 执行运行前进行审查。",
+    "無需帳號的本機代理工作區。選擇工作區資料夾（選填），在下方輸入目標，並在每項建議的寫入、Shell 指令或 CLI 執行前進行審查。",
+    "アカウント不要のローカルエージェントワークスペース。ワークスペースフォルダ（任意）を選び、目標を入力し、提案された書き込み・シェルコマンド・CLI 実行を事前に確認できます。"
+  ],
   "Action": [
     "操作",
     "操作",
@@ -774,6 +799,11 @@
     "依據輸入新增自動結束規則",
     "検索語から自動終了ルールを追加"
   ],
+  "Add Built-In Widget": [
+    "添加内置小组件",
+    "新增內建小工具",
+    "内蔵ウィジェットを追加"
+  ],
   "Add Claude Code CLI": [
     "添加 Claude Code CLI",
     "新增 Claude Code CLI",
@@ -833,6 +863,11 @@
     "添加域名",
     "新增網域",
     "ドメインを追加"
+  ],
+  "Add Extension Widget": [
+    "添加扩展小组件",
+    "新增擴充功能小工具",
+    "拡張機能ウィジェットを追加"
   ],
   "Add Fallback": [
     "添加回退命令",
@@ -894,6 +929,16 @@
     "新增 Ollama 本地預設",
     "Ollama ローカルプリセットを追加"
   ],
+  "Add Starter Widgets": [
+    "添加入门小组件",
+    "新增入門小工具",
+    "スターターウィジェットを追加"
+  ],
+  "Add Starter Widgets (Notes + AI Usage)": [
+    "添加入门小组件（笔记 + AI 用量）",
+    "新增入門小工具（筆記 + AI 用量）",
+    "スターターウィジェットを追加（ノート + AI 利用量）"
+  ],
   "Add Stdio MCP Server…": [
     "添加 Stdio MCP 服务器…",
     "新增 Stdio MCP 伺服器…",
@@ -903,6 +948,11 @@
     "添加词汇",
     "新增詞彙",
     "単語を追加"
+  ],
+  "Add Widget": [
+    "添加小组件",
+    "新增小工具",
+    "ウィジェットを追加"
   ],
   "Add a new contact to macOS Contacts": [
     "向 macOS 通讯录添加新联系人",
@@ -1069,6 +1119,21 @@
     "代理名稱",
     "エージェント名"
   ],
+  "Agent finished": [
+    "智能体已完成",
+    "代理已完成",
+    "エージェントが完了しました"
+  ],
+  "Agent running…": [
+    "智能体运行中…",
+    "代理執行中…",
+    "エージェント実行中…"
+  ],
+  "Agents Workspace": [
+    "智能体工作区",
+    "代理工作區",
+    "エージェントワークスペース"
+  ],
   "Alias": [
     "别名",
     "別名",
@@ -1228,6 +1293,11 @@
     "接近最大化",
     "接近最大化",
     "ほぼ最大化"
+  ],
+  "Already added": [
+    "已添加",
+    "已新增",
+    "追加済み"
   ],
   "Always Device-Local": [
     "仅保留在本机",
@@ -1419,10 +1489,25 @@
     "設定螢幕邊緣外邊距與相鄰並排視窗之間的內間距（0 至 64 像素）。",
     "ディスプレイ周囲の余白と隣接タイル間の間隔を指定します（0〜64 px）。"
   ],
+  "Applying Hyper Key…": [
+    "正在应用 Hyper 键…",
+    "正在套用 Hyper 鍵…",
+    "Hyper キーを適用中…"
+  ],
   "Applying extension change…": [
     "正在应用扩展更改…",
     "正在應用擴展更改…",
     "拡張機能の変更を適用中…"
+  ],
+  "Approval required before executing proposed action": [
+    "执行建议操作前需要确认",
+    "執行建議操作前需要確認",
+    "提案アクションの実行には承認が必要です"
+  ],
+  "Approve & Execute": [
+    "批准并执行",
+    "核准並執行",
+    "承認して実行"
   ],
   "Approve & Register": [
     "批准并注册",
@@ -1443,6 +1528,11 @@
     "已启用已授权的 MCP 工具",
     "已啟用已授權的 MCP 工具",
     "承認済み MCP ツールが有効です"
+  ],
+  "Approved action completed": [
+    "已批准的操作已完成",
+    "已核准的操作已完成",
+    "承認されたアクションが完了しました"
   ],
   "Approved for AI": [
     "已授权 AI 调用",
@@ -1728,6 +1818,11 @@
     "自动检测 · ⌘↵",
     "自動偵測 · ⌘↵",
     "自動判定 · ⌘↵"
+  ],
+  "Auto-Sort Tasks": [
+    "自动排序任务",
+    "自動排序任務",
+    "タスクを自動並べ替え"
   ],
   "Automatic Updates": [
     "自动更新",
@@ -2329,6 +2424,11 @@
     "已取消釘選計算",
     "計算のピン留めを解除しました"
   ],
+  "Calculations": [
+    "计算记录",
+    "計算紀錄",
+    "計算履歴"
+  ],
   "Calculator": [
     "计算器",
     "計算器",
@@ -2394,10 +2494,20 @@
     "已取消",
     "解約済み"
   ],
+  "Cancelled": [
+    "已取消",
+    "已取消",
+    "キャンセルしました"
+  ],
   "Cancelled turn edit": [
     "已取消编辑该轮提问",
     "已取消編輯該輪提問",
     "ターン編集をキャンセルしました"
+  ],
+  "Cancelling…": [
+    "正在取消…",
+    "正在取消…",
+    "キャンセル中…"
   ],
   "Cannot list retained data: {error}": [
     "无法列出保留的数据：{error}",
@@ -2494,6 +2604,11 @@
     "擷取已暫停。已儲存的歷史記錄保留至刪除或到期。",
     "記録は一時停止中です。保存済みの履歴は削除または期限切れまで残ります。"
   ],
+  "Capture the accessible UI element under the cursor and send it to AI Chat": [
+    "捕获指针下的无障碍界面元素并发送到 AI 对话",
+    "擷取指標下的輔助使用介面元素並傳送至 AI 對話",
+    "カーソル下のアクセシビリティ要素を取得して AI チャットに送信"
+  ],
   "Capture · retention · application exclusions": [
     "采集 · 保留期限 · 排除应用",
     "採集 · 保留期限 · 排除應用",
@@ -2533,6 +2648,11 @@
     "已捕获窗口布局",
     "已擷取視窗版面配置",
     "ウィンドウレイアウトを取得しました"
+  ],
+  "Capturing current clipboard…": [
+    "正在读取当前剪贴板…",
+    "正在讀取目前剪貼簿…",
+    "現在のクリップボードを取得中…"
   ],
   "Capturing the current selection from your active window.": [
     "正在获取当前活动窗口中选中的文本。",
@@ -3129,6 +3249,11 @@
     "剪貼簿為空或受隱私標記保護",
     "クリップボードが空か、プライバシーマーカーで保護されています"
   ],
+  "Clipboard item": [
+    "剪贴板条目",
+    "剪貼簿項目",
+    "クリップボード項目"
+  ],
   "Clipboard item deleted": [
     "已删除剪贴板项目",
     "已刪除剪貼簿項目",
@@ -3529,6 +3654,11 @@
     "設定 URL、密碼或 OIDC SSO 登入，並啟用/匯入/匯出/輪替/抹除金鑰",
     "URL やパスワード/OIDC SSO ログインの設定、およびキーの有効化・インポート・エクスポート・ローテーション・消去を行います"
   ],
+  "Configure Widget": [
+    "配置小组件",
+    "設定小工具",
+    "ウィジェットを設定"
+  ],
   "Configure Window Gaps": [
     "配置窗口间距",
     "設定視窗間距",
@@ -3618,6 +3748,11 @@
     "已配置文件夹",
     "已設定資料夾",
     "設定済みフォルダ"
+  ],
+  "Configured Widgets": [
+    "已配置小组件",
+    "已設定小工具",
+    "設定済みウィジェット"
   ],
   "Configure…": [
     "配置…",
@@ -3809,6 +3944,11 @@
     "繼續對話…",
     "会話を続ける…"
   ],
+  "Continue in Agents": [
+    "在智能体中继续",
+    "在代理中繼續",
+    "エージェントで続ける"
+  ],
   "Continue in Browser": [
     "在浏览器中继续",
     "在瀏覽器中繼續",
@@ -3879,10 +4019,25 @@
     "對話已達 20 輪，請新增對話",
     "会話が20往復に達しました。新しい会話を開始してください"
   ],
+  "Conversation renamed": [
+    "对话已重命名",
+    "對話已重新命名",
+    "会話を名前変更しました"
+  ],
   "Conversation restored": [
     "对话已恢复",
     "對話已還原",
     "会話を復元しました"
+  ],
+  "Conversation title": [
+    "对话标题",
+    "對話標題",
+    "会話のタイトル"
+  ],
+  "Conversation title cannot be empty": [
+    "对话标题不能为空",
+    "對話標題不能為空",
+    "会話タイトルは空にできません"
   ],
   "Conversation unarchived": [
     "对话已取消归档",
@@ -3963,6 +4118,11 @@
     "已复制 SwiftUI 颜色",
     "已複製 SwiftUI 顏色",
     "SwiftUI カラーをコピーしました"
+  ],
+  "Copied Wrapped 2026 summary & exported wallpapers": [
+    "已复制 Wrapped 2026 摘要并导出壁纸",
+    "已複製 Wrapped 2026 摘要並匯出桌布",
+    "Wrapped 2026 のまとめをコピーし壁紙を書き出しました"
   ],
   "Copied bookmark URL": [
     "已复制书签链接",
@@ -4289,6 +4449,11 @@
     "複製 Unicode",
     "Unicode をコピー"
   ],
+  "Copy Wrapped Summary": [
+    "复制 Wrapped 摘要",
+    "複製 Wrapped 摘要",
+    "Wrapped のまとめをコピー"
+  ],
   "Copy a calculation result to save it here. History stays on this Mac.": [
     "复制计算结果后将保存到这里。历史记录仅保存在此 Mac。",
     "複製計算結果後將儲存於此。記錄僅保存在此 Mac。",
@@ -4448,6 +4613,11 @@
     "新建联系人",
     "新增聯絡人",
     "連絡先を作成"
+  ],
+  "Create Daily Note": [
+    "创建每日笔记",
+    "建立每日筆記",
+    "デイリーノートを作成"
   ],
   "Create Event": [
     "创建事件",
@@ -4748,6 +4918,11 @@
     "切换 跟随系统 / 深色 / 浅色",
     "切換 跟隨系統 / 深色 / 淺色",
     "システム / ダーク / ライトを切り替え"
+  ],
+  "Cycle Width": [
+    "切换宽度",
+    "切換寬度",
+    "幅を切り替え"
   ],
   "Daily (HH:MM)": [
     "每日 (HH:MM)",
@@ -5099,6 +5274,11 @@
     "描述要生成的圖片內容…",
     "生成したい画像の説明を入力…"
   ],
+  "Describe the task goal… (Enter to run, Shift+Enter for newline)": [
+    "描述任务目标…（Enter 运行，Shift+Enter 换行）",
+    "描述任務目標…（Enter 執行，Shift+Enter 換行）",
+    "タスク目標を入力…（Enter で実行、Shift+Enter で改行）"
+  ],
   "Description": [
     "说明",
     "說明",
@@ -5398,6 +5578,11 @@
     "发现工具",
     "探索工具",
     "ツールを検出"
+  ],
+  "Discover and import MCP server configs from local AI clients": [
+    "从本地 AI 客户端发现并导入 MCP 服务器配置",
+    "從本機 AI 用戶端探索並匯入 MCP 伺服器設定",
+    "ローカル AI クライアントから MCP サーバー設定を検出・インポート"
   ],
   "Discover and launch Steam, Epic, Heroic and Lutris games": [
     "发现并启动 Steam、Epic、Heroic 和 Lutris 游戏",
@@ -6079,6 +6264,11 @@
     "請輸入要排隊的追問內容",
     "キューに追加するメッセージを入力してください"
   ],
+  "Enter a task goal first": [
+    "请先输入任务目标",
+    "請先輸入任務目標",
+    "先にタスク目標を入力してください"
+  ],
   "Enter a trusted image. Its token is generated locally and visible in Docker metadata.": [
     "请输入可信的镜像。令牌在本地生成，Docker 元数据中可以看到它。",
     "請輸入可信的鏡像。令牌在本地生成，Docker 元資料中可以看到它。",
@@ -6424,6 +6614,16 @@
     "匯出主題 JSON…",
     "テーマ JSON をエクスポート…"
   ],
+  "Export Wallpaper (PNG)": [
+    "导出壁纸 (PNG)",
+    "匯出桌布 (PNG)",
+    "壁紙を書き出し (PNG)"
+  ],
+  "Export Wallpaper (SVG)": [
+    "导出壁纸 (SVG)",
+    "匯出桌布 (SVG)",
+    "壁紙を書き出し (SVG)"
+  ],
   "Export failed": [
     "导出失败",
     "匯出失敗",
@@ -6478,6 +6678,11 @@
     "已导出 .rayconfig 配置包",
     "已匯出 .rayconfig 設定包",
     ".rayconfig バンドルをエクスポートしました"
+  ],
+  "Exported Wrapped wallpaper": [
+    "已导出 Wrapped 壁纸",
+    "已匯出 Wrapped 桌布",
+    "Wrapped 壁紙を書き出しました"
   ],
   "Exported {count} items to {path}": [
     "已导出 {count} 项到 {path}",
@@ -7879,6 +8084,11 @@
     "匯入 Alfred 片段 JSON 或資料夾",
     "Alfred スニペット JSON またはフォルダをインポート"
   ],
+  "Import All Discovered Servers": [
+    "导入所有发现的服务器",
+    "匯入所有探索到的伺服器",
+    "検出したサーバーをすべてインポート"
+  ],
   "Import IdP Metadata": [
     "导入 IdP 元数据",
     "匯入 IdP 中繼資料",
@@ -7898,6 +8108,16 @@
     "导入本地备份…",
     "匯入本機備份…",
     "ローカルバックアップをインポート…"
+  ],
+  "Import MCP Servers": [
+    "导入 MCP 服务器",
+    "匯入 MCP 伺服器",
+    "MCP サーバーをインポート"
+  ],
+  "Import MCP server configs from local AI clients": [
+    "从本地 AI 客户端导入 MCP 服务器配置",
+    "從本機 AI 用戶端匯入 MCP 伺服器設定",
+    "ローカル AI クライアントから MCP サーバー設定をインポート"
   ],
   "Import Quicklinks": [
     "导入快速链接",
@@ -7943,6 +8163,11 @@
     "导入所选共享项目",
     "匯入所選共享項目",
     "選択した共有アイテムをインポート"
+  ],
+  "Import Server": [
+    "导入服务器",
+    "匯入伺服器",
+    "サーバーをインポート"
   ],
   "Import Snippets": [
     "导入文本片段",
@@ -8028,6 +8253,11 @@
     "已将 AI 指令导入本地",
     "已將 AI 指令匯入本機",
     "AI コマンドをローカルにインポートしました"
+  ],
+  "Imported MCP servers": [
+    "已导入 MCP 服务器",
+    "已匯入 MCP 伺服器",
+    "MCP サーバーをインポートしました"
   ],
   "Imported shared item": [
     "已导入共享项目",
@@ -8238,6 +8468,11 @@
     "查看摄像头、记住偏好并打开预览",
     "檢視攝影機、記住偏好設定並開啟預覽",
     "ビデオカメラを確認し、選択を記憶してプレビューを起動"
+  ],
+  "Inspecting screen element under cursor…": [
+    "正在检查指针下的屏幕元素…",
+    "正在檢查指標下的螢幕元素…",
+    "カーソル下の画面要素を取得中…"
   ],
   "Install": [
     "安装",
@@ -8759,6 +8994,11 @@
     "已載入擴充功能商店目錄",
     "拡張ストアのカタログを読み込みました"
   ],
+  "Loaded conversation from AI Chat": [
+    "已从 AI 对话载入",
+    "已從 AI 對話載入",
+    "AI チャットから会話を読み込みました"
+  ],
   "Loaded device sessions": [
     "已加载设备会话",
     "已載入裝置工作階段",
@@ -8978,6 +9218,16 @@
     "本地免账号模式已启用",
     "本機免帳號模式已啟用",
     "アカウント不要のローカルモードが有効です"
+  ],
+  "Local account-free summary and wallpaper export": [
+    "本地无需账号的年度摘要与壁纸导出",
+    "本機無需帳號的年度摘要與桌布匯出",
+    "アカウント不要のローカルまとめと壁紙書き出し"
+  ],
+  "Local account-free year-in-review summary and wallpaper export": [
+    "本地无需账号的年度回顾摘要与壁纸导出",
+    "本機無需帳號的年度回顧摘要與桌布匯出",
+    "アカウント不要のローカル年間まとめと壁紙書き出し"
   ],
   "Local and cloud AI profiles, reasoning effort and auto routing": [
     "本地与云端 AI 配置、推理强度与自动模型路由",
@@ -9284,6 +9534,11 @@
     "設為成員",
     "メンバーに変更"
   ],
+  "Manage": [
+    "管理",
+    "管理",
+    "管理"
+  ],
   "Manage All Fallback Commands…": [
     "管理所有回退命令…",
     "管理所有後備指令…",
@@ -9318,6 +9573,11 @@
     "管理双重验证（在下方输入当前/新的验证器验证码或恢复码）：",
     "管理雙重驗證（在下方輸入目前/新的驗證器驗證碼或復原碼）：",
     "二要素認証を管理（現在/新規の認証アプリコードまたはリカバリコードを以下に入力）："
+  ],
+  "Manage Widgets": [
+    "管理小组件",
+    "管理小工具",
+    "ウィジェットを管理"
   ],
   "Manage custom and preset AI commands": [
     "管理自定义与预设 AI 命令",
@@ -9744,6 +10004,16 @@
     "正在移動項目…",
     "項目を移動中…"
   ],
+  "Moving screenshot to Trash…": [
+    "正在将截图移至废纸篓…",
+    "正在將截圖移至垃圾桶…",
+    "スクリーンショットをゴミ箱へ移動中…"
+  ],
+  "Multi-step local AI agent tasks with workspace scope and approval gates": [
+    "带工作区边界与确认门控的多步骤本地 AI 智能体任务",
+    "具備工作區範圍與核准關卡的多步驟本機 AI 代理任務",
+    "ワークスペース範囲と承認ゲートを備えたマルチステップのローカル AI エージェントタスク"
+  ],
   "Must use https:// (SSRF-pinned, no redirects, no cloud proxy)": [
     "必须使用 https://（SSRF 固定校验，禁止重定向，不经云端代理）",
     "必須使用 https://（SSRF 固定校驗，禁止重新導向，不經雲端代理）",
@@ -9948,6 +10218,11 @@
     "下一曲",
     "下一首",
     "次のトラック"
+  ],
+  "Nickname (blank clears)": [
+    "昵称（留空清除）",
+    "暱稱（留空清除）",
+    "ニックネーム（空欄でクリア）"
   ],
   "No .md skill files found in folder": [
     "文件夹中未找到 .md 技能文件",
@@ -10203,6 +10478,11 @@
     "暂无可用的托管 AI 模型",
     "暫無可用的託管 AI 模型",
     "利用可能なホスト型 AI モデルがありません"
+  ],
+  "No importable MCP server configs found in Claude Desktop, Cursor, Windsurf, or Codex.": [
+    "未在 Claude Desktop、Cursor、Windsurf 或 Codex 中找到可导入的 MCP 服务器配置。",
+    "未在 Claude Desktop、Cursor、Windsurf 或 Codex 中找到可匯入的 MCP 伺服器設定。",
+    "Claude Desktop、Cursor、Windsurf、または Codex にインポート可能な MCP サーバー設定が見つかりませんでした。"
   ],
   "No indexed matches · check Spotlight indexing and directory access": [
     "没有索引结果 · 请检查 Spotlight 索引和目录权限",
@@ -10634,10 +10914,20 @@
     "無",
     "なし"
   ],
+  "None (Raw)": [
+    "无（原文）",
+    "無（原文）",
+    "なし（原文）"
+  ],
   "None (quota & prepaid credits only)": [
     "无（仅限包含配额与预付额度）",
     "無（僅限包含配額與預付額度）",
     "なし（付属枠とプリペイド枠のみ）"
+  ],
+  "None yet": [
+    "暂无",
+    "尚無",
+    "まだありません"
   ],
   "Not Approved": [
     "未授权",
@@ -11254,6 +11544,21 @@
     "在 GitHub 上開啟",
     "GitHub で開く"
   ],
+  "Open or create today's dated Daily Note": [
+    "打开或创建今天的每日笔记",
+    "開啟或建立今天的每日筆記",
+    "本日のデイリーノートを開く／作成"
+  ],
+  "Open or create today's dated Daily Note in Floating Notes": [
+    "在浮动笔记中打开或创建今天的每日笔记",
+    "在浮動筆記中開啟或建立今天的每日筆記",
+    "フローティングノートで本日のデイリーノートを開く／作成"
+  ],
+  "Open or create today's dated Daily Note in Notes": [
+    "在笔记中打开或创建今天的每日笔记",
+    "在筆記中開啟或建立今天的每日筆記",
+    "ノートで本日のデイリーノートを開く／作成"
+  ],
   "Open paths/URLs or confirm bounded shell commands": [
     "打开路径/URL 或确认执行受限 Shell 命令",
     "開啟路徑/URL 或確認執行受限 Shell 指令",
@@ -11318,6 +11623,11 @@
     "已打开书签",
     "已開啟書籤",
     "ブックマークを開きました"
+  ],
+  "Opened daily note": [
+    "已打开每日笔记",
+    "已開啟每日筆記",
+    "デイリーノートを開きました"
   ],
   "Opened macOS Accessibility Settings — enable XCast, then retry": [
     "已打开 macOS 辅助功能设置 — 请启用 XCast 后重试",
@@ -11733,6 +12043,11 @@
     "已粘贴最新截图",
     "已貼上最新截圖",
     "最新のスクリーンショットを貼り付けました"
+  ],
+  "Pasting latest screenshot…": [
+    "正在粘贴最新截图…",
+    "正在貼上最新截圖…",
+    "最新のスクリーンショットを貼り付け中…"
   ],
   "Pasting queued item · {count} remaining in queue": [
     "正在粘贴队列项目 · 队列剩余 {count} 项",
@@ -12634,6 +12949,11 @@
     "依比例遷移顯示器佈局",
     "ディスプレイレイアウトを比例維持で配置"
   ],
+  "Proposed action denied": [
+    "建议操作已拒绝",
+    "建議操作已拒絕",
+    "提案されたアクションを拒否しました"
+  ],
   "Protect your account with RFC 6238 TOTP 2FA and single-use recovery codes. Organizations with require_2fa enforce 2FA on login.": [
     "使用 RFC 6238 TOTP 双因素认证和一次性恢复码保护您的账号。启用 require_2fa 的组织将在登录时强制要求 2FA。",
     "使用 RFC 6238 TOTP 雙重驗證與一次性復原碼保護您的帳號。啟用 require_2fa 的組織將於登入時強制驗證 2FA。",
@@ -12763,6 +13083,11 @@
     "快速添加（自然语言）",
     "快速新增（自然語言）",
     "クイック追加（自然言語）"
+  ],
+  "Quick Controls": [
+    "快捷控制",
+    "快捷控制",
+    "クイック操作"
   ],
   "Quick Look": [
     "快速查看",
@@ -13064,6 +13389,11 @@
     "重新整理 AI 用量",
     "AI利用状況を更新"
   ],
+  "Refresh All Widgets": [
+    "刷新全部小组件",
+    "重新整理所有小工具",
+    "すべてのウィジェットを更新"
+  ],
   "Refresh Apple Notes": [
     "刷新 Apple 备忘录",
     "重新整理 Apple 備忘錄",
@@ -13158,6 +13488,11 @@
     "刷新模型、账单与流水",
     "重新整理模型、帳單與明細",
     "モデル・請求・利用履歴を更新"
+  ],
+  "Refresh Now": [
+    "立即刷新",
+    "立即重新整理",
+    "今すぐ更新"
   ],
   "Refresh Organization Policy": [
     "刷新组织策略",
@@ -13268,6 +13603,11 @@
     "正在刷新应用列表…",
     "正在重新整理應用列表…",
     "アプリケーション一覧を更新中…"
+  ],
+  "Refreshing enabled widgets…": [
+    "正在刷新已启用的小组件…",
+    "正在重新整理已啟用的小工具…",
+    "有効なウィジェットを更新中…"
   ],
   "Refreshing enterprise policy…": [
     "正在刷新企业策略…",
@@ -13434,6 +13774,11 @@
     "移除所選共享項目",
     "選択した共有アイテムを削除"
   ],
+  "Remove Widget": [
+    "移除小组件",
+    "移除小工具",
+    "ウィジェットを削除"
+  ],
   "Remove from Favorites": [
     "从收藏中移除",
     "從收藏中移除",
@@ -13513,6 +13858,11 @@
     "正在移除共享资源…",
     "正在移除共享資源…",
     "共有アセットを削除中…"
+  ],
+  "Rename": [
+    "重命名",
+    "重新命名",
+    "名前を変更"
   ],
   "Rename Color": [
     "重命名颜色",
@@ -13994,6 +14344,11 @@
     "預覽片段",
     "スニペットを確認"
   ],
+  "Review and import MCP server configs from Claude, Cursor, Windsurf or Codex": [
+    "审查并导入 Claude、Cursor、Windsurf 或 Codex 的 MCP 服务器配置",
+    "審查並匯入 Claude、Cursor、Windsurf 或 Codex 的 MCP 伺服器設定",
+    "Claude、Cursor、Windsurf、Codex の MCP サーバー設定を確認してインポート"
+  ],
   "Review each item · Confirm Import or Cancel": [
     "逐项检查 · 确认导入或取消",
     "逐項檢視 · 確認匯入或取消",
@@ -14138,6 +14493,11 @@
     "改写",
     "改寫",
     "書き換え"
+  ],
+  "Rewrite Level": [
+    "改写强度",
+    "改寫強度",
+    "書き換え強度"
   ],
   "Rewrite transcript with active AI provider (offline cleanup when disabled)": [
     "使用当前 AI 提供商润色（关闭时使用本地离线清理）",
@@ -14713,6 +15073,11 @@
     "保存 URL",
     "儲存 URL",
     "URL を保存"
+  ],
+  "Save Widget Setting": [
+    "保存小组件设置",
+    "儲存小工具設定",
+    "ウィジェット設定を保存"
   ],
   "Save Window Gaps": [
     "保存窗口间距",
@@ -15494,6 +15859,11 @@
     "選取要並排的視窗…",
     "タイル配置するウィンドウを選択…"
   ],
+  "Select Workspace…": [
+    "选择工作区…",
+    "選擇工作區…",
+    "ワークスペースを選択…"
+  ],
   "Select a Quicklink, Snippet or Note to edit": [
     "请选择要编辑的快捷链接、片段或笔记",
     "請選擇要編輯的快捷鏈接、片段或筆記",
@@ -15528,6 +15898,11 @@
     "请先选择片段",
     "請先選擇片段",
     "先にスニペットを選択してください"
+  ],
+  "Select a workspace folder first": [
+    "请先选择工作区文件夹",
+    "請先選擇工作區資料夾",
+    "先にワークスペースフォルダを選択してください"
   ],
   "Select an option": [
     "请选择一项",
@@ -15689,6 +16064,11 @@
     "發送提示詞",
     "プロンプトを送信"
   ],
+  "Send Screen Element to AI": [
+    "发送屏幕元素到 AI",
+    "傳送螢幕元素至 AI",
+    "画面要素を AI に送信"
+  ],
   "Send Team Invitation (from query email)": [
     "发送团队邀请（使用搜索框中的邮箱）",
     "發送團隊邀請（使用搜尋欄中的電子郵件）",
@@ -15733,6 +16113,11 @@
     "已向进程发送退出信号",
     "已向行程傳送結束訊號",
     "プロセスに終了シグナルを送信しました"
+  ],
+  "Sent screen element context to AI Chat": [
+    "已将屏幕元素上下文发送到 AI 对话",
+    "已將螢幕元素上下文傳送至 AI 對話",
+    "画面要素のコンテキストを AI チャットに送信しました"
   ],
   "Server Default": [
     "服务器默认",
@@ -16474,6 +16859,11 @@
     "分割",
     "分割表示"
   ],
+  "Stale": [
+    "已过期",
+    "已過期",
+    "古いデータ"
+  ],
   "Standalone Markdown & Checklist Notes": [
     "独立 Markdown 与清单笔记",
     "獨立 Markdown 與清單筆記",
@@ -16714,10 +17104,20 @@
     "已取消即時聽寫",
     "ストリーミング音声入力をキャンセルしました"
   ],
+  "Streaming…": [
+    "流式输出中…",
+    "串流輸出中…",
+    "ストリーミング中…"
+  ],
   "Strictly bound to 127.0.0.1 with Host checks and zero CORS (Origin rejected)": [
     "严格绑定至 127.0.0.1，校验 Host 且禁用 CORS（拒绝所有 Origin 头）",
     "嚴格繫結至 127.0.0.1，校驗 Host 且停用 CORS（拒絕所有 Origin 標頭）",
     "127.0.0.1 に厳格バインドし、Host 検証と CORS 無効化（Origin ヘッダー拒否）を実施"
+  ],
+  "Strong": [
+    "较强",
+    "較強",
+    "強"
   ],
   "Submit": [
     "提交",
@@ -17604,6 +18004,11 @@
     "切換強制單一登入 (SSO)",
     "SSO 必須を切り替え"
   ],
+  "Toggle Root Search Widget Strip": [
+    "显示/隐藏根搜索小组件栏",
+    "顯示/隱藏根搜尋小工具列",
+    "ルート検索ウィジェットバーを表示/非表示"
+  ],
   "Toggle Rule": [
     "切换规则状态",
     "切換規則狀態",
@@ -17734,6 +18139,11 @@
     "工具",
     "ツール"
   ],
+  "Top Command": [
+    "最常用命令",
+    "最常用指令",
+    "最もよく使うコマンド"
+  ],
   "Top Half": [
     "上半屏",
     "上半邊",
@@ -17748,6 +18158,11 @@
     "右上角四分之一",
     "右上四分之一",
     "右上 1/4"
+  ],
+  "Total Launches": [
+    "总启动次数",
+    "總啟動次數",
+    "総起動回数"
   ],
   "Transcript / Draft Text": [
     "转写文本 / 草稿",
@@ -18144,6 +18559,11 @@
     "正在解除安裝擴展…",
     "拡張機能をアンインストール中…"
   ],
+  "Unique Commands": [
+    "使用的命令数",
+    "使用的指令數",
+    "使用コマンド数"
+  ],
   "Units": [
     "单位",
     "單位",
@@ -18283,6 +18703,11 @@
     "更新扩展？",
     "更新擴充功能？",
     "拡張機能を更新しますか？"
+  ],
+  "Update all enabled Root Search widgets now": [
+    "立即更新所有已启用的根搜索小组件",
+    "立即更新所有已啟用的根搜尋小工具",
+    "有効なルート検索ウィジェットを今すぐ更新"
   ],
   "Update available": [
     "有可用更新",
@@ -18604,6 +19029,16 @@
     "使用語音提問 AI 時，開啟新對話而非附加到目前對話中",
     "「音声で AI に質問」を使用する際、現在の会話に追記せず新しい AI チャットを開始します"
   ],
+  "Widget setting saved": [
+    "小组件设置已保存",
+    "小工具設定已儲存",
+    "ウィジェット設定を保存しました"
+  ],
+  "Widgets": [
+    "小组件",
+    "小工具",
+    "ウィジェット"
+  ],
   "Window": [
     "窗口",
     "視窗",
@@ -18864,10 +19299,20 @@
     "工作區 / MCP",
     "ワークスペース / MCP"
   ],
+  "Workspace cleared": [
+    "工作区已清除",
+    "工作區已清除",
+    "ワークスペースをクリアしました"
+  ],
   "Wrapped": [
     "槽位回绕",
     "槽位循環",
     "折り返し"
+  ],
+  "Wrapped 2026": [
+    "年度总结 2026",
+    "年度總結 2026",
+    "年間まとめ 2026"
   ],
   "Writable": [
     "可写",
@@ -18928,6 +19373,11 @@
     "已在程序坞中显示 XCast",
     "已在 Dock 中顯示 XCast",
     "Dock に XCast を表示しました"
+  ],
+  "Year": [
+    "年份",
+    "年份",
+    "年"
   ],
   "You": [
     "你",
@@ -19013,6 +19463,11 @@
     "已启用",
     "已啟用",
     "有効"
+  ],
+  "enabled slots": [
+    "已启用插槽",
+    "已啟用插槽",
+    "有効なスロット"
   ],
   "failed (may require Finder admin permission)": [
     "失败（可能需要访达管理员权限）",
@@ -19453,5 +19908,10 @@
     "↑↓ · 选择   Enter · 复制   Esc · 返回   Ctrl+. · 固定/取消固定   Ctrl+Alt+C · 肤色   Ctrl+Shift+T · 默认肤色",
     "↑↓ · 選擇   Enter · 複製   Esc · 返回   Ctrl+. · 釘選/取消釘選   Ctrl+Alt+C · 膚色   Ctrl+Shift+T · 預設膚色",
     "↑↓ · 選択   Enter · コピー   Esc · 戻る   Ctrl+. · ピン留め/解除   Ctrl+Alt+C · 肌の色   Ctrl+Shift+T · デフォルトの肌の色"
+  ],
+  "↓ Expand": [
+    "↓ 展开",
+    "↓ 展開",
+    "↓ 展開"
   ]
 }
