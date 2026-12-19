@@ -130,7 +130,7 @@ try:
  # An unrelated Quick Look process must survive host death and cleanup.
  unrelated=subprocess.Popen(['/usr/bin/qlmanage','-p','--',str(unrelated_file)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  wait(lambda:bool(window(unrelated.pid)),'unrelated preview');baseline=ql_pids()
- enter_files(require_b=False);p=preview(a,baseline);wait(lambda:bool(window(p)),'preview before host death')
+ foreground();enter_files(require_b=False);p=preview(a,baseline);wait(lambda:bool(window(p)),'preview before host death')
  gui.kill();gui.wait(timeout=10);wait(lambda:p not in ql_pids(),'host-death preview cleanup')
  assert unrelated.poll() is None and window(unrelated.pid),'unrelated preview closed'
  result={'passed':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'panel_ax':True,'monitor_error':True,'preview_toggle':True,'preview_replacement':True,'mode_exit':True,'host_death':True,'unrelated_survived':True,'finder_reveal':True,'stale_error':True,'open_window':True}

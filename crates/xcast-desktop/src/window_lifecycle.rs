@@ -17,10 +17,37 @@ use cocoa::{
 use gpui::{actions, App, Focusable, KeyBinding, Menu, MenuItem, SystemMenuType, WindowHandle};
 #[cfg(target_os = "macos")]
 use objc::{class, msg_send, sel, sel_impl};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 
 static FRONTMOST_APP_PID: AtomicI32 = AtomicI32::new(0);
 static LAST_EXTERNAL_APP_PID: AtomicI32 = AtomicI32::new(0);
+static INACTIVE_HIDE_SUPPRESSIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// RAII scope preventing auto-hide on transient main-window deactivation.
+pub struct InactiveHideScope<'a>(&'a AtomicUsize);
+
+impl<'a> InactiveHideScope<'a> {
+    fn new(counter: &'a AtomicUsize) -> Self {
+        counter.fetch_add(1, Ordering::AcqRel);
+        Self(counter)
+    }
+}
+
+impl Drop for InactiveHideScope<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+pub type InactiveHideGuard = InactiveHideScope<'static>;
+
+pub fn suppress_inactive_hide() -> InactiveHideGuard {
+    InactiveHideScope::new(&INACTIVE_HIDE_SUPPRESSIONS)
+}
+
+pub fn is_inactive_hide_suppressed() -> bool {
+    INACTIVE_HIDE_SUPPRESSIONS.load(Ordering::Acquire) > 0
+}
 
 actions!(
     window_lifecycle,
@@ -326,6 +353,64 @@ pub fn hide_main_window(cx: &mut App) {
         }
     }
     cx.hide();
+}
+
+pub fn has_blocking_auxiliary_window() -> bool {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        let app = NSApplication::sharedApplication(nil);
+        let modal: id = msg_send![app, modalWindow];
+        if modal != nil {
+            return true;
+        }
+        let key_window: id = msg_send![app, keyWindow];
+        if is_window_titled(key_window, b"XCast Notification") {
+            return true;
+        }
+        let windows: id = msg_send![app, windows];
+        let count: usize = msg_send![windows, count];
+        for idx in 0..count {
+            let win: id = msg_send![windows, objectAtIndex: idx];
+            let sheet: id = msg_send![win, attachedSheet];
+            if sheet != nil {
+                return true;
+            }
+            let visible: BOOL = msg_send![win, isVisible];
+            if visible == YES {
+                let is_save_panel: BOOL = msg_send![win, isKindOfClass: class!(NSSavePanel)];
+                if is_save_panel == YES {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+pub fn hide_main_window_if_inactive() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        let app = NSApplication::sharedApplication(nil);
+        let hidden: BOOL = msg_send![app, isHidden];
+        if hidden == YES {
+            return;
+        }
+        let native = main_window();
+        if native == nil {
+            return;
+        }
+        let is_key: BOOL = msg_send![native, isKeyWindow];
+        let visible: BOOL = msg_send![native, isVisible];
+        let minimized: BOOL = msg_send![native, isMiniaturized];
+        // Re-check live AppKit state because GPUI dispatches deactivation async.
+        if is_key != YES && visible == YES && minimized != YES {
+            let _: () = msg_send![native, orderOut: nil];
+        }
+    }
 }
 
 pub fn order_notification_front() {
@@ -676,5 +761,31 @@ mod tests {
             super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, f64::NAN),
             None
         );
+    }
+
+    #[test]
+    fn inactive_hide_scope_tracks_nesting_and_unwinds_on_panic() {
+        let counter = super::AtomicUsize::new(0);
+        assert_eq!(counter.load(super::Ordering::Acquire), 0);
+
+        {
+            let _outer = super::InactiveHideScope::new(&counter);
+            assert_eq!(counter.load(super::Ordering::Acquire), 1);
+            {
+                let _inner = super::InactiveHideScope::new(&counter);
+                assert_eq!(counter.load(super::Ordering::Acquire), 2);
+            }
+            assert_eq!(counter.load(super::Ordering::Acquire), 1);
+
+            let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _panic_scope = super::InactiveHideScope::new(&counter);
+                assert_eq!(counter.load(super::Ordering::Acquire), 2);
+                panic!("unwind check");
+            }));
+            assert!(panicked.is_err());
+            assert_eq!(counter.load(super::Ordering::Acquire), 1);
+        }
+
+        assert_eq!(counter.load(super::Ordering::Acquire), 0);
     }
 }

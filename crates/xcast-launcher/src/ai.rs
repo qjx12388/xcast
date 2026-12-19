@@ -936,6 +936,7 @@ fn action(
 ) {
     let mut leave = false;
     let mut pop_out = false;
+    let dialog_guard = matches!(action, AiAction::Attach).then(|| launcher.enter_native_dialog());
     let Some(state) = launcher.ai.as_mut() else {
         return;
     };
@@ -1182,7 +1183,9 @@ fn action(
                     prompt: Some(i18n::text("Choose Text, PDF, or Image Attachments…").into()),
                 });
                 cx.spawn(async move |launcher, cx| {
-                    let result = match task.await {
+                    let dialog_result = task.await;
+                    drop(dialog_guard);
+                    let result = match dialog_result {
                         Ok(Ok(Some(paths))) => {
                             cx.background_executor()
                                 .spawn(async move { ai_attach::read_attachments(&paths) })

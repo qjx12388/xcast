@@ -21,6 +21,7 @@
   <key>NSSpeechRecognitionUsageDescription</key><string>XCast uses Apple Speech Recognition for local and streaming voice dictation.</string>
   <key>NSMicrophoneUsageDescription</key><string>XCast uses the microphone when you start voice dictation.</string>
   <key>NSAppleEventsUsageDescription</key><string>XCast uses Automation to interact with macOS apps such as Finder, System Events, Apple Notes, Music, and web browsers when you invoke those commands.</string>
+  <key>NSAccessibilityUsageDescription</key><string>XCast needs permission to paste clipboard items, expand text snippets, capture selected text, and arrange windows across apps.</string>
   <key>CFBundleURLTypes</key>
   <array><dict>
     <key>CFBundleURLName</key><string>dev.xcast.XCast.oauth</string>

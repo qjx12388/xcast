@@ -1616,7 +1616,10 @@ impl Launcher {
                                 p1_views::TranslatorPageState::AccessibilityRequired,
                                 cx,
                             );
-                            launcher.open_accessibility_settings(cx);
+                            launcher.prompt_or_open_privacy_settings(
+                                crate::system_settings::PrivacyPermission::Accessibility,
+                                cx,
+                            );
                         } else if cap.method != "blocked-secure" && !cap.text.trim().is_empty() {
                             cx.activate(true);
                             let text = cap.text.trim().to_owned();

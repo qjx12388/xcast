@@ -22,7 +22,8 @@ use xcast_core::{ClipboardItem, Store};
 const MAX_CLIPBOARD_IMAGE_BYTES: u64 = 12_582_912; // 12 MiB
 const MAX_CLIPBOARD_PAYLOAD_BYTES: usize = 1_048_576; // 1 MiB
 const MAX_SDK_INLINE_PNG_BYTES: u64 = 204_800; // 200 KiB raw PNG
-const ACCESSIBILITY_PASTE_ERROR: &str = "Accessibility permission required to paste — enable XCast in System Settings > Privacy & Security > Accessibility (if already listed, remove and re-add XCast)";
+const ACCESSIBILITY_PASTE_ERROR: &str = "Accessibility permission required to paste — enable XCast in System Settings > Privacy & Security > Accessibility (or System & App Protection Override on macOS 27.3+; if already listed, remove and re-add XCast, then restart XCast)";
+const POST_EVENT_PASTE_ERROR: &str = "Quit (⌘Q) and reopen XCast so macOS applies paste access (and ensure XCast has all-app override)";
 
 #[repr(C)]
 struct NativeClipboardResult {
@@ -46,6 +47,8 @@ unsafe extern "C" {
     ) -> NativeClipboardResult;
     fn xcast_clipboard_free(ptr: *mut libc::c_char);
     fn xcast_clipboard_paste(target_pid: i32, keep_open: i32) -> NativePasteResult;
+    fn xcast_clipboard_paste_access(target_pid: i32) -> i32;
+    fn xcast_request_macos_permission(kind: i32) -> i32;
     #[cfg(test)]
     fn xcast_clipboard_release_board(board_name: *const libc::c_char);
     #[cfg(test)]
@@ -118,6 +121,43 @@ fn native_request(
     Ok(serde_json::from_slice(&bytes)?)
 }
 
+fn native_permission_prompt_kind(
+    permission: crate::system_settings::PrivacyPermission,
+) -> Option<i32> {
+    use crate::system_settings::PrivacyPermission as P;
+    match permission {
+        P::Accessibility => Some(0),
+        P::InputMonitoring => Some(1),
+        P::ScreenRecording => Some(2),
+        P::FullDiskAccess
+        | P::Contacts
+        | P::Calendars
+        | P::Reminders
+        | P::Microphone
+        | P::SpeechRecognition => None,
+    }
+}
+
+pub fn preflight_paste_access() -> Result<()> {
+    let raw_pid = PASTE_TARGET_PID.load(Ordering::SeqCst);
+    let pid_i32 = if raw_pid == std::process::id() {
+        0
+    } else {
+        i32::try_from(raw_pid).unwrap_or(0)
+    };
+    let status = unsafe { xcast_clipboard_paste_access(pid_i32) };
+    paste_native_result(status, "post event access not active")
+}
+
+pub fn request_macos_permission_prompt(
+    permission: crate::system_settings::PrivacyPermission,
+) -> bool {
+    let Some(kind) = native_permission_prompt_kind(permission) else {
+        return false;
+    };
+    unsafe { xcast_request_macos_permission(kind) != 0 }
+}
+
 pub fn request(request: &Value) -> Result<Value> {
     native_request(request, None, None)
 }
@@ -166,11 +206,21 @@ fn decode_paste_result(raw: NativePasteResult) -> (i32, String) {
     (raw.status, msg)
 }
 
+fn paste_native_result(status: i32, message: &str) -> Result<()> {
+    match status {
+        0 => Ok(()),
+        3 => bail!("{ACCESSIBILITY_PASTE_ERROR}"),
+        4 => bail!("{POST_EVENT_PASTE_ERROR}"),
+        _ => bail!("{}", format_paste_error(message)),
+    }
+}
+
 fn keep_open_native_result(status: i32, message: &str) -> Result<Option<String>> {
     match status {
         0 => Ok(None),
         2 => Ok(Some(message.trim().to_owned())),
         3 => bail!("{ACCESSIBILITY_PASTE_ERROR}"),
+        4 => bail!("{POST_EVENT_PASTE_ERROR}"),
         _ => bail!("{}", format_paste_error(message)),
     }
 }
@@ -184,11 +234,7 @@ pub fn paste() -> Result<()> {
     // Clipboard history can be invoked without a launcher activation snapshot.
     // Hide XCast and fail closed unless an external application becomes frontmost.
     let (status, message) = decode_paste_result(unsafe { xcast_clipboard_paste(0, 0) });
-    match status {
-        0 => Ok(()),
-        3 => bail!("{ACCESSIBILITY_PASTE_ERROR}"),
-        _ => bail!("{}", format_paste_error(&message)),
-    }
+    paste_native_result(status, &message)
 }
 
 fn paste_to_target(target_pid: u32) -> Result<()> {
@@ -196,11 +242,7 @@ fn paste_to_target(target_pid: u32) -> Result<()> {
     let pid_i32 =
         i32::try_from(target_pid).context("clipboard paste target PID out of range")?;
     let (status, message) = decode_paste_result(unsafe { xcast_clipboard_paste(pid_i32, 0) });
-    match status {
-        0 => Ok(()),
-        3 => bail!("{ACCESSIBILITY_PASTE_ERROR}"),
-        _ => bail!("{}", format_paste_error(&message)),
-    }
+    paste_native_result(status, &message)
 }
 
 /// Paste into the application that was active immediately before XCast.
@@ -228,6 +270,7 @@ pub fn paste_keep_open_to_captured_target(target_pid: u32) -> Result<Option<Stri
     let target_pid = validate_paste_target(target_pid)?;
     let pid_i32 =
         i32::try_from(target_pid).context("clipboard paste target PID out of range")?;
+    let _guard = crate::window_lifecycle::suppress_inactive_hide();
     let (status, message) = decode_paste_result(unsafe { xcast_clipboard_paste(pid_i32, 1) });
     keep_open_native_result(status, &message)
 }
@@ -985,9 +1028,56 @@ mod binary_path_tests {
         let err = paste_to_captured_target(999_999).unwrap_err().to_string();
         assert!(
             err.contains("paste target could not be activated")
-                || err.contains("Accessibility permission required to paste"),
+                || err.contains("Accessibility permission required to paste")
+                || err.contains(POST_EVENT_PASTE_ERROR),
             "unexpected error: {err}"
         );
+    }
+
+    #[test]
+    fn post_event_denied_status_surfaces_restart_guidance_without_settings_loop() {
+        let paste_err = paste_native_result(4, "post event access not active").unwrap_err();
+        assert_eq!(paste_err.to_string(), POST_EVENT_PASTE_ERROR);
+        assert!(crate::system_settings::detect_permission_from_error(&paste_err.to_string()).is_none());
+
+        let keep_open_err = keep_open_native_result(4, "post event access not active").unwrap_err();
+        assert_eq!(keep_open_err.to_string(), POST_EVENT_PASTE_ERROR);
+        assert!(crate::system_settings::detect_permission_from_error(&keep_open_err.to_string()).is_none());
+    }
+
+    #[test]
+    fn native_permission_prompt_maps_supported_categories_and_skips_headless_tests() {
+        use crate::system_settings::PrivacyPermission as P;
+
+        assert_eq!(native_permission_prompt_kind(P::Accessibility), Some(0));
+        assert_eq!(native_permission_prompt_kind(P::InputMonitoring), Some(1));
+        assert_eq!(native_permission_prompt_kind(P::ScreenRecording), Some(2));
+        for perm in [
+            P::FullDiskAccess,
+            P::Contacts,
+            P::Calendars,
+            P::Reminders,
+            P::Microphone,
+            P::SpeechRecognition,
+        ] {
+            assert_eq!(native_permission_prompt_kind(perm), None);
+        }
+        assert!(!request_macos_permission_prompt(P::Accessibility));
+        assert!(!request_macos_permission_prompt(P::InputMonitoring));
+        assert!(!request_macos_permission_prompt(P::ScreenRecording));
+        assert!(!request_macos_permission_prompt(P::FullDiskAccess));
+    }
+
+    #[test]
+    fn preflight_paste_access_returns_valid_status_without_prompting() {
+        let status = unsafe { xcast_clipboard_paste_access(0) };
+        assert!(matches!(status, 0 | 3 | 4), "unexpected status: {status}");
+        let res = preflight_paste_access();
+        if status == 0 {
+            assert!(res.is_ok());
+        } else {
+            assert!(res.is_err());
+        }
     }
 
     #[test]

@@ -3,6 +3,7 @@
 #import <Carbon/Carbon.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -18,7 +19,7 @@ typedef struct {
 } XCastClipboardResult;
 
 typedef struct {
-    int32_t status; // 0 = ok, 1 = error, 2 = restore_error, 3 = accessibility_denied
+    int32_t status; // 0 = ok, 1 = error, 2 = restore_error, 3 = accessibility_denied, 4 = post_event_denied
     char *message;
 } XCastPasteResult;
 
@@ -655,12 +656,91 @@ static XCastPasteResult paste_failure(NSString *reason, BOOL shouldRestore, pid_
     return res;
 }
 
+static BOOL resolve_ax_all_apps_symbols(CFStringRef *outKey, CFStringRef *outAllApps) {
+    static CFStringRef cachedKey = NULL;
+    static CFStringRef cachedAllApps = NULL;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        void *keySym = dlsym(RTLD_DEFAULT, "kAXTrustedCheckOptionTargetBundleIdentifier");
+        void *allSym = dlsym(RTLD_DEFAULT, "kAXTrustedCheckTargetAllApplications");
+        if (keySym && allSym) {
+            CFStringRef keyVal = *(CFStringRef *)keySym;
+            CFStringRef allVal = *(CFStringRef *)allSym;
+            if (keyVal && allVal) {
+                cachedKey = keyVal;
+                cachedAllApps = allVal;
+            }
+        }
+    });
+    if (!cachedKey || !cachedAllApps) return NO;
+    if (outKey) *outKey = cachedKey;
+    if (outAllApps) *outAllApps = cachedAllApps;
+    return YES;
+}
+
+static BOOL ax_is_trusted_for_target(pid_t target_pid, BOOL prompt) {
+    NSMutableDictionary *opts = [NSMutableDictionary dictionary];
+    if (prompt) {
+        opts[(__bridge id)kAXTrustedCheckOptionPrompt] = @YES;
+    }
+    CFStringRef targetKey = NULL;
+    CFStringRef allApps = NULL;
+    if (resolve_ax_all_apps_symbols(&targetKey, &allApps)) {
+        if (!prompt && target_pid > 0) {
+            NSRunningApplication *target =
+                [NSRunningApplication runningApplicationWithProcessIdentifier:target_pid];
+            NSString *bundleId = target.bundleIdentifier;
+            if (bundleId.length > 0) {
+                opts[(__bridge id)targetKey] = bundleId;
+            } else {
+                opts[(__bridge id)targetKey] = (__bridge id)allApps;
+            }
+        } else {
+            opts[(__bridge id)targetKey] = (__bridge id)allApps;
+        }
+    }
+    if (opts.count == 0) {
+        return AXIsProcessTrusted() ? YES : NO;
+    }
+    return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts) ? YES : NO;
+}
+
+int32_t xcast_clipboard_paste_access(int32_t target_pid) {
+    @autoreleasepool {
+        if (!ax_is_trusted_for_target((pid_t)target_pid, NO)) {
+            return 3;
+        }
+        if (!CGPreflightPostEventAccess()) {
+            return 4;
+        }
+        return 0;
+    }
+}
+
+static BOOL request_post_event_access_on_main(void) {
+    if ([NSThread isMainThread]) {
+        return CGRequestPostEventAccess() ? YES : NO;
+    }
+    if (NSApp != nil && [NSApp isRunning]) {
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        __block BOOL granted = NO;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            granted = CGRequestPostEventAccess() ? YES : NO;
+            dispatch_semaphore_signal(sem);
+        });
+        if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC)) == 0) {
+            return granted;
+        }
+    }
+    return NO;
+}
+
 XCastPasteResult xcast_clipboard_paste(int32_t target_pid, int32_t keep_open) {
     @autoreleasepool {
         XCastPasteResult res = {0, NULL};
         pid_t selfPid = getpid();
 
-        if (!AXIsProcessTrusted()) {
+        if (!ax_is_trusted_for_target((pid_t)target_pid, NO)) {
             res.status = 3;
             return res;
         }
@@ -672,6 +752,18 @@ XCastPasteResult xcast_clipboard_paste(int32_t target_pid, int32_t keep_open) {
         }
 
         NSRunningApplication *selfApp = [NSRunningApplication currentApplication];
+        if (!CGPreflightPostEventAccess()) {
+            BOOL isGuiApp = (NSApp != nil && [NSApp isRunning]);
+            BOOL grantedNow = isGuiApp ? request_post_event_access_on_main() : NO;
+            if (!grantedNow) {
+                if (isGuiApp && selfApp && (selfApp.isHidden || frontmost_pid() != selfPid)) {
+                    (void)restore_xcast_app(selfPid, selfApp);
+                }
+                res.status = 4;
+                res.message = copy_nsstring(@"post event access not active");
+                return res;
+            }
+        }
         BOOL switchedFocus = NO;
 
         if (target_pid > 0) {
@@ -742,7 +834,7 @@ XCastPasteResult xcast_clipboard_paste(int32_t target_pid, int32_t keep_open) {
 
         if (switchedFocus) {
             // Brief settle so the newly activated application's key window accepts HID input.
-            usleep(10000);
+            usleep(40000);
         }
 
         // Final fail-closed check immediately before synthesizing Cmd+V.
@@ -769,7 +861,7 @@ XCastPasteResult xcast_clipboard_paste(int32_t target_pid, int32_t keep_open) {
         CGEventSetFlags(keyDown, kCGEventFlagMaskCommand);
         CGEventSetFlags(keyUp, kCGEventFlagMaskCommand);
         CGEventPost(kCGHIDEventTap, keyDown);
-        usleep(5000);
+        usleep(10000);
         CGEventPost(kCGHIDEventTap, keyUp);
 
         CFRelease(keyDown);
@@ -787,5 +879,32 @@ XCastPasteResult xcast_clipboard_paste(int32_t target_pid, int32_t keep_open) {
         }
 
         return res;
+    }
+}
+
+int32_t xcast_request_macos_permission(int32_t kind) {
+    @autoreleasepool {
+        if (NSApp == nil || ![NSApp isRunning] || kind < 0 || kind > 2) {
+            return 0;
+        }
+        void (^promptBlock)(void) = ^{
+            if (kind == 0) {
+                if (!ax_is_trusted_for_target(0, NO)) {
+                    (void)ax_is_trusted_for_target(0, YES);
+                } else if (!CGPreflightPostEventAccess()) {
+                    (void)CGRequestPostEventAccess();
+                }
+            } else if (kind == 1) {
+                (void)CGRequestListenEventAccess();
+            } else if (kind == 2) {
+                (void)CGRequestScreenCaptureAccess();
+            }
+        };
+        if ([NSThread isMainThread]) {
+            promptBlock();
+        } else {
+            dispatch_async(dispatch_get_main_queue(), promptBlock);
+        }
+        return 1;
     }
 }
