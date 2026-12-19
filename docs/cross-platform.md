@@ -227,7 +227,10 @@ By default, closing the `xcast-launcher` window hides/minimizes it to the
 background (`close_to_background: true` in `lifecycle.json`) so single-instance
 activation, global hotkeys (Windows/X11) and tray activation keep running; use
 **Quit XCast** (`Ctrl+Q` / Action Panel) or toggle **Quit When Window Closes**
-to exit on window close. An optional system tray icon uses `StatusNotifierItem`
+to exit on window close. When the main launcher window becomes inactive, it
+also automatically hides (macOS) or minimizes (Windows/Linux) while keeping open
+Notes/AI Chat popout windows and active file dialogs intact. An optional system
+tray icon uses `StatusNotifierItem`
 (with a 2-second bounded fallback when no desktop tray watcher is available) on
 Linux and `Shell_NotifyIconW` (`Show XCast` / `Quit XCast`) on Windows.
 
@@ -329,6 +332,15 @@ signature or automatic updater). Remaining feature and verification boundaries:
 - No local Node/Docker extension execution runtime in `xcast-launcher` (`xcast:extension-store`
   is read-only catalog & safety inspection; extension workers, scripts, and MCP servers
   remain untrusted processes and are not OS-sandboxed).
+- Portable pure-Rust features added in `xcast-launcher`: `Create Daily Note`
+  (`xcast:create-daily-note`), `Wrapped 2026` (`xcast:wrapped-2026` with clipboard
+  summary + deterministic SVG/PNG export), `Import MCP Servers`
+  (`xcast:import-mcp-servers`), Notes checklist `Auto-Sort Tasks` & `↑`/`↓`
+  reordering, Unicode-case-insensitive calculator history search, and inherited
+  `xcast-core` calculator (crypto/travel-time/space-separated sums/Chinese dates)
+  plus dynamic system proxy for trusted AI provider calls. macOS-only native
+  integrations (Screen Awareness AX/`screencapture`, Apple Contacts/Calendar/Speech,
+  Spaces `CanJoinAllSpaces`) remain exclusive to `xcast-desktop`.
 - Windows/Linux CI checks compilation and automated logic; native GPU, physical
   keyboard/IME, screen reader, multi-monitor, Windows Core Audio hardware, live Linux
   desktop `secret-tool`/tray/autostart, packaged installation on a clean system,

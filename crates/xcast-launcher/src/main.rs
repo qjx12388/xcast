@@ -10,7 +10,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Arc,
     },
     time::{Duration, Instant},
@@ -269,6 +269,150 @@ enum CloudDialogMode {
 
 fn launcher_hotkey_should_hide(window_active: bool) -> bool {
     window_active
+}
+
+fn should_hide_main_window_on_deactivation(
+    was_active: bool,
+    active: bool,
+    blocking_dialog: bool,
+) -> bool {
+    was_active && !active && !blocking_dialog
+}
+
+pub(crate) struct NativeDialogGuard(Arc<AtomicUsize>);
+
+impl NativeDialogGuard {
+    fn new(depth: Arc<AtomicUsize>) -> Self {
+        depth.fetch_add(1, Ordering::AcqRel);
+        Self(depth)
+    }
+}
+
+impl Drop for NativeDialogGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn macos_is_window_titled(window: *mut objc::runtime::Object, expected: &[u8]) -> bool {
+    use objc::{msg_send, runtime::Object, sel, sel_impl};
+    if window.is_null() {
+        return false;
+    }
+    let title: *mut Object = msg_send![window, title];
+    if title.is_null() {
+        return false;
+    }
+    let text: *const std::ffi::c_char = msg_send![title, UTF8String];
+    !text.is_null() && std::ffi::CStr::from_ptr(text).to_bytes() == expected
+}
+
+fn has_blocking_macos_panel() -> bool {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        use objc::{
+            class, msg_send,
+            runtime::{Object, BOOL, YES},
+            sel, sel_impl,
+        };
+        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return false;
+        }
+        let modal: *mut Object = msg_send![app, modalWindow];
+        if !modal.is_null() {
+            return true;
+        }
+        let windows: *mut Object = msg_send![app, windows];
+        if windows.is_null() {
+            return false;
+        }
+        let count: usize = msg_send![windows, count];
+        for idx in 0..count {
+            let win: *mut Object = msg_send![windows, objectAtIndex: idx];
+            if win.is_null() {
+                continue;
+            }
+            let sheet: *mut Object = msg_send![win, attachedSheet];
+            if !sheet.is_null() {
+                return true;
+            }
+            let visible: BOOL = msg_send![win, isVisible];
+            if visible == YES {
+                let is_save_panel: BOOL = msg_send![win, isKindOfClass: class!(NSSavePanel)];
+                if is_save_panel == YES {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+fn hide_inactive_launcher_window(window: &mut Window, cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        use objc::{
+            class, msg_send,
+            runtime::{Object, BOOL, YES},
+            sel, sel_impl,
+        };
+        let _ = window;
+        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        let hidden: BOOL = msg_send![app, isHidden];
+        if hidden == YES {
+            return;
+        }
+        let windows: *mut Object = msg_send![app, windows];
+        if windows.is_null() {
+            return;
+        }
+        let count: usize = msg_send![windows, count];
+        let mut main: *mut Object = std::ptr::null_mut();
+        let mut has_other_visible_normal_window = false;
+        for idx in 0..count {
+            let win: *mut Object = msg_send![windows, objectAtIndex: idx];
+            if win.is_null() {
+                continue;
+            }
+            if main.is_null() && macos_is_window_titled(win, b"XCast") {
+                main = win;
+            } else {
+                let visible: BOOL = msg_send![win, isVisible];
+                let level: isize = msg_send![win, level];
+                if visible == YES && level == 0 {
+                    has_other_visible_normal_window = true;
+                }
+            }
+        }
+        if main.is_null() {
+            return;
+        }
+        let is_key: BOOL = msg_send![main, isKeyWindow];
+        let visible: BOOL = msg_send![main, isVisible];
+        let minimized: BOOL = msg_send![main, isMiniaturized];
+        if is_key == YES || visible != YES || minimized == YES {
+            return;
+        }
+        if has_other_visible_normal_window {
+            let _: () = msg_send![main, orderOut: std::ptr::null_mut::<Object>()];
+        } else {
+            cx.hide();
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = cx;
+        window.minimize_window();
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -938,6 +1082,8 @@ struct Launcher {
     tray_status: TrayStatus,
     close_to_background: Arc<AtomicBool>,
     quit_requested: Arc<AtomicBool>,
+    window_was_active: bool,
+    native_dialog_depth: Arc<AtomicUsize>,
     _action_input_observer: Subscription,
     _input_observer: Subscription,
 }
@@ -1641,6 +1787,23 @@ impl Launcher {
             }
             Err(_) => None,
         };
+        let window_was_active = window.is_window_active();
+        let native_dialog_depth = Arc::new(AtomicUsize::new(0));
+        cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+            let active = window.is_window_active();
+            let blocking = this.native_dialog_depth.load(Ordering::Acquire) > 0
+                || has_blocking_macos_panel();
+            let should_hide = should_hide_main_window_on_deactivation(
+                this.window_was_active,
+                active,
+                blocking,
+            );
+            this.window_was_active = active;
+            if should_hide {
+                hide_inactive_launcher_window(window, cx);
+            }
+        })
+        .detach();
         let mut this = Self {
             store,
             input,
@@ -1820,6 +1983,8 @@ impl Launcher {
             tray_status,
             close_to_background,
             quit_requested,
+            window_was_active,
+            native_dialog_depth,
             _action_input_observer: action_observer,
             _input_observer: observer,
         };
@@ -1827,6 +1992,10 @@ impl Launcher {
         this.refresh(cx);
         this.scan(cx);
         this
+    }
+
+    pub(crate) fn enter_native_dialog(&self) -> NativeDialogGuard {
+        NativeDialogGuard::new(Arc::clone(&self.native_dialog_depth))
     }
 
     fn in_calculator_history(&self) -> bool {
@@ -2609,14 +2778,14 @@ impl Launcher {
             let ql = query.trim().to_lowercase();
             match subview {
                 SubView::CalculatorHistory => {
-                    match self.store.calculator_history_records() {
+                    match self.store.search_calculator_history(&query) {
                         Ok(records) => {
                             self.calculator_pinned_ids = records
                                 .iter()
                                 .filter(|rec| rec.pinned)
                                 .map(|rec| rec.entry.id.clone())
                                 .collect();
-                            let entries: Vec<Entry> = records
+                            self.results = records
                                 .into_iter()
                                 .map(|mut rec| {
                                     if rec.pinned {
@@ -2625,7 +2794,6 @@ impl Launcher {
                                     rec.entry
                                 })
                                 .collect();
-                            self.results = filter_calculator_history(&entries, &query);
                         }
                         Err(error) => {
                             self.calculator_pinned_ids.clear();
@@ -4421,6 +4589,9 @@ impl Launcher {
                 ("xcast:enterprise-admin", "Enterprise Admin", "Manage org SSO, SAML metadata, verified domains, SCIM tokens, policy & audit prune"),
                 ("xcast:enterprise-policy", "Enterprise Policy Status", "Inspect active MDM or organization policy boundaries"),
                 ("xcast:popout-notes", "Open Notes Window", "Pop out standalone Markdown & Checklist Notes window"),
+                ("xcast:create-daily-note", "Create Daily Note", "Open or create today's dated Daily Note in Notes"),
+                ("xcast:wrapped-2026", "Wrapped 2026", "Local account-free year-in-review summary and wallpaper export"),
+                ("xcast:import-mcp-servers", "Import MCP Servers", "Discover and import MCP server configs from local AI clients"),
                 ("xcast:popout-ai-chat", "Open AI Chat Window", "Pop out standalone AI Chat workspace window"),
             ] {
                 let subtitle_owned = if id == "xcast:keep-awake" {
@@ -5409,6 +5580,110 @@ impl Launcher {
             cx.notify();
             return;
         }
+        if entry.id == "xcast:create-daily-note" {
+            match self.store.open_or_create_today_daily_note() {
+                Ok(note) => {
+                    self.open_popout_notes_window(Some(note.entry.id), cx);
+                    self.status = i18n::text("Opened daily note");
+                }
+                Err(error) => self.status = error.to_string(),
+            }
+            cx.notify();
+            return;
+        }
+        if entry.id == "xcast:wrapped-2026" {
+            let titles: std::collections::HashMap<String, String> = self
+                .index
+                .entries()
+                .iter()
+                .map(|e| (e.id.clone(), e.title.clone()))
+                .collect();
+            let notes = self
+                .store
+                .list_notes(xcast_core::notes::NoteSort::UpdatedDesc)
+                .map(|v| v.len())
+                .unwrap_or(0);
+            let calculations = self.store.calculator_history().map(|v| v.len()).unwrap_or(0);
+            let all_entries = self.store.list().unwrap_or_default();
+            let snippets = all_entries.iter().filter(|e| e.kind == EntryKind::Snippet).count();
+            let quicklinks = all_entries.iter().filter(|e| e.kind == EntryKind::Quicklink).count();
+            let ai_hist = xcast_core::ai_history::History::load(&xcast_core::ai_history::path())
+                .unwrap_or_default();
+            let ai_chats = ai_hist.conversations.len();
+            let ai_messages = ai_hist.conversations.iter().map(|c| c.messages.len()).sum();
+            let dictations = xcast_core::dictation::load_dictation_history()
+                .map(|h| h.entries.len())
+                .unwrap_or(0);
+            let translations = xcast_core::translator::TranslationHistory::load_from(
+                &xcast_core::translator::TranslationHistory::default_path(),
+            )
+            .map(|h| h.entries.len())
+            .unwrap_or(0);
+            let clipboard_items = self.store.clipboard_history("", 500).map(|v| v.len()).unwrap_or(0);
+            let summary = xcast_core::wrapped::compute_wrapped_summary(
+                2026,
+                &self.usage,
+                &titles,
+                xcast_core::wrapped::WrappedCounts {
+                    notes,
+                    calculations,
+                    snippets,
+                    quicklinks,
+                    ai_chats,
+                    ai_messages,
+                    dictations,
+                    translations,
+                    clipboard_items,
+                },
+            );
+            let md = xcast_core::wrapped::render_wrapped_markdown(&summary);
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(md));
+            let export_dir = std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(std::path::PathBuf::from)
+                .map(|h| {
+                    let desktop = h.join("Desktop");
+                    if desktop.is_dir() { desktop } else { h }
+                })
+                .unwrap_or_else(|| std::path::PathBuf::from("."));
+            let svg = xcast_core::wrapped::render_wrapped_wallpaper_svg(&summary);
+            let png = xcast_core::wrapped::render_wrapped_wallpaper_png(&summary);
+            let svg_path = export_dir.join("XCast-Wrapped-2026.svg");
+            let png_path = export_dir.join("XCast-Wrapped-2026.png");
+            match xcast_core::wrapped::export_wrapped_file(&svg_path, svg.as_bytes())
+                .and_then(|_| xcast_core::wrapped::export_wrapped_file(&png_path, &png))
+            {
+                Ok(_) => {
+                    self.status = format!(
+                        "{}: {}",
+                        i18n::text("Copied Wrapped 2026 summary & exported wallpapers"),
+                        export_dir.display()
+                    );
+                }
+                Err(error) => self.status = error.to_string(),
+            }
+            cx.notify();
+            return;
+        }
+        if entry.id == "xcast:import-mcp-servers" {
+            let sources = xcast_core::mcp::discover_local_mcp_import_sources();
+            let path = xcast_core::mcp::user_servers_path();
+            let mut imported = 0usize;
+            for src in sources {
+                for srv in src.servers {
+                    if xcast_core::mcp::upsert_user_server_at(&path, srv).is_ok() {
+                        imported += 1;
+                    }
+                }
+            }
+            self.status = if imported == 0 {
+                i18n::text("No importable MCP server configs found in Claude Desktop, Cursor, Windsurf, or Codex.")
+            } else {
+                format!("{}: {imported}", i18n::text("Imported MCP servers"))
+            };
+            cx.notify();
+            return;
+        }
         if entry.id == "xcast:popout-ai-chat" {
             self.open_popout_ai_window(cx);
             cx.notify();
@@ -6056,6 +6331,7 @@ impl Launcher {
         let generation = self.snippet_transfer_generation;
         self.snippet_transfer = Some(SnippetTransfer::ChoosingImport(generation));
         self.status.clear();
+        let dialog_guard = self.enter_native_dialog();
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: matches!(
@@ -6080,7 +6356,9 @@ impl Launcher {
             ),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let path = match receiver.await {
+            let receiver_result = receiver.await;
+            drop(dialog_guard);
+            let path = match receiver_result {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
                 Ok(Ok(None)) => None,
                 result => {
@@ -6140,9 +6418,11 @@ impl Launcher {
         let generation = self.snippet_transfer_generation;
         self.snippet_transfer = Some(SnippetTransfer::ChoosingExport(generation));
         let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let dialog_guard = self.enter_native_dialog();
         let receiver = cx.prompt_for_new_path(&directory, Some(match kind { TransferKind::Snippets(_) => "snippets.json", TransferKind::Quicklinks => "quicklinks.json" }));
         cx.spawn_in(window, async move |this, cx| {
             let result = receiver.await;
+            drop(dialog_guard);
             let path = this.update_in(cx, |this, _, cx| {
                 if !matches!(this.snippet_transfer, Some(SnippetTransfer::ChoosingExport(g)) if g == generation) { return None; }
                 let path = match result {
@@ -6570,6 +6850,7 @@ impl Launcher {
     fn begin_backup_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.snippet_transfer_generation += 1;
         let generation = self.snippet_transfer_generation;
+        let dialog_guard = self.enter_native_dialog();
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -6577,7 +6858,9 @@ impl Launcher {
             prompt: Some(i18n::text("Choose XCast Backup JSON").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = receiver.await else {
+            let receiver_result = receiver.await;
+            drop(dialog_guard);
+            let Ok(Ok(Some(paths))) = receiver_result else {
                 return;
             };
             let Some(path) = paths.into_iter().next() else {
@@ -6613,9 +6896,12 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let dialog_guard = self.enter_native_dialog();
         let receiver = cx.prompt_for_new_path(&directory, Some("xcast-backup.json"));
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(path))) = receiver.await else {
+            let receiver_result = receiver.await;
+            drop(dialog_guard);
+            let Ok(Ok(Some(path))) = receiver_result else {
                 return;
             };
             let res = cx
@@ -6645,9 +6931,12 @@ impl Launcher {
 
     fn begin_rayconfig_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let dialog_guard = self.enter_native_dialog();
         let receiver = cx.prompt_for_new_path(&directory, Some("xcast.rayconfig"));
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(path))) = receiver.await else {
+            let receiver_result = receiver.await;
+            drop(dialog_guard);
+            let Ok(Ok(Some(path))) = receiver_result else {
                 return;
             };
             let res = cx
@@ -6681,6 +6970,7 @@ impl Launcher {
     }
 
     fn begin_rayconfig_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dialog_guard = self.enter_native_dialog();
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -6688,7 +6978,9 @@ impl Launcher {
             prompt: Some(i18n::text("Choose .rayconfig or JSON file").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = receiver.await else {
+            let receiver_result = receiver.await;
+            drop(dialog_guard);
+            let Ok(Ok(Some(paths))) = receiver_result else {
                 return;
             };
             let Some(path) = paths.into_iter().next() else {
@@ -9519,6 +9811,7 @@ impl Launcher {
                     let (_, base, token) = resolve_cloud_credentials()?;
                     let raw = self.input.read(cx).text().trim().to_owned();
                     if raw.is_empty() {
+                        let dialog_guard = self.enter_native_dialog();
                         let receiver = cx.prompt_for_paths(PathPromptOptions {
                             files: true,
                             directories: false,
@@ -9526,7 +9819,9 @@ impl Launcher {
                             prompt: Some(i18n::text("Choose SAML IdP Metadata XML").into()),
                         });
                         cx.spawn_in(window, async move |this, cx| {
-                            let Ok(Ok(Some(paths))) = receiver.await else {
+                            let receiver_result = receiver.await;
+                            drop(dialog_guard);
+                            let Ok(Ok(Some(paths))) = receiver_result else {
                                 return;
                             };
                             let Some(path) = paths.into_iter().next() else {
@@ -15441,7 +15736,19 @@ fn main() -> Result<()> {
     };
     let (tray, tray_rx, tray_status) = xcast_launcher::tray::start(&data_dir);
     let store = Store::open(&default_db_path())?;
-    Application::new().run(move |cx: &mut App| {
+    let application = Application::new();
+    let reopen_view = std::rc::Rc::new(std::cell::Cell::new(
+        None::<gpui::WindowHandle<Launcher>>,
+    ));
+    let reopen_handle = reopen_view.clone();
+    application.on_reopen(move |cx| {
+        if let Some(view) = reopen_handle.get() {
+            let _ = view.update(cx, |this, window, cx| {
+                activate_launcher(this, window, cx);
+            });
+        }
+    });
+    application.run(move |cx: &mut App| {
         let _tray = tray;
         input::bind_keys(cx);
         cx.set_global(theme::Theme {
@@ -15492,6 +15799,7 @@ fn main() -> Result<()> {
                 return;
             }
         };
+        reopen_view.set(Some(handle));
         let close_flag = Arc::clone(&close_to_background);
         let quit_flag = Arc::clone(&quit_requested);
         let _ = handle.update(cx, |_, window, cx| {
@@ -16737,6 +17045,9 @@ fn collect_extension_groups_for_entries(
             commands: vec![
                 cmd("xcast:clipboard-history", "Clipboard History", "Browse, search, pin and copy clips"),
                 cmd("xcast:popout-notes", "Open Notes Window", "Standalone Markdown & Checklist Notes"),
+                cmd("xcast:create-daily-note", "Create Daily Note", "Open or create today's dated Daily Note"),
+                cmd("xcast:wrapped-2026", "Wrapped 2026", "Local account-free summary and wallpaper export"),
+                cmd("xcast:import-mcp-servers", "Import MCP Servers", "Import MCP server configs from local AI clients"),
                 cmd("xcast:calculator-history", "Calculator History", "Browse and manage recent calculations"),
                 cmd("xcast:online-calculator", "Online Calculator Settings", "Weather, distance, flight, and BYO stock quotes"),
                 cmd("xcast:emoji-symbols", "Search Emoji & Symbols", "Browse emoji and Unicode symbols"),
@@ -17200,6 +17511,7 @@ fn backup_document_summary(doc: &xcast_core::BackupDocument) -> xcast_core::Back
     summary
 }
 
+#[cfg(test)]
 fn filter_calculator_history(items: &[Entry], query: &str) -> Vec<Entry> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
@@ -17247,6 +17559,32 @@ mod ai_cli_tests {
         ] {
             assert!(cloud_dialog_escape_should_step_back(submode));
         }
+    }
+
+    #[test]
+    fn inactive_deactivation_hides_launcher_unless_dialog_active() {
+        use super::{should_hide_main_window_on_deactivation, NativeDialogGuard};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        assert!(should_hide_main_window_on_deactivation(true, false, false));
+        assert!(!should_hide_main_window_on_deactivation(false, false, false));
+        assert!(!should_hide_main_window_on_deactivation(true, true, false));
+        assert!(!should_hide_main_window_on_deactivation(true, false, true));
+
+        let depth = Arc::new(AtomicUsize::new(0));
+        {
+            let _outer = NativeDialogGuard::new(Arc::clone(&depth));
+            assert_eq!(depth.load(Ordering::Acquire), 1);
+            {
+                let _inner = NativeDialogGuard::new(Arc::clone(&depth));
+                assert_eq!(depth.load(Ordering::Acquire), 2);
+            }
+            assert_eq!(depth.load(Ordering::Acquire), 1);
+        }
+        assert_eq!(depth.load(Ordering::Acquire), 0);
     }
 
     #[test]

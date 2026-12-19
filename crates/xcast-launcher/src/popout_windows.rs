@@ -31,9 +31,8 @@ use xcast_core::{
     mcp::{self, McpApprovalStore, McpServerConfig, ToolCallRecord},
     notes::{
         fold_markdown_headings, insert_formatting, note_stats, parse_checklists,
-        parse_heading_sections, split_inline_highlights, toggle_checklist_item,
-        visible_heading_sections, HeadingSection, HighlightSegment, MarkdownInsert, NoteRecord,
-        NoteSort,
+        parse_heading_sections, reorder_list_item, split_inline_highlights,
+        toggle_and_sort_checklist_item, visible_heading_sections, HeadingSection, HighlightSegment, MarkdownInsert, NoteRecord, NoteSort,
     },
     Store,
 };
@@ -236,6 +235,7 @@ pub struct PopoutNotesWindow {
     pending_delete_id: Option<String>,
     sort: NoteSort,
     view_mode: NotesViewMode,
+    auto_sort_checked: bool,
     collapsed_headings: HashMap<String, Vec<usize>>,
     active_pinned: bool,
     syncing_inputs: bool,
@@ -349,6 +349,7 @@ impl PopoutNotesWindow {
             pending_delete_id: None,
             sort: NoteSort::UpdatedDesc,
             view_mode: NotesViewMode::Split,
+            auto_sort_checked: false,
             collapsed_headings: HashMap::new(),
             active_pinned: false,
             syncing_inputs: false,
@@ -544,7 +545,23 @@ impl PopoutNotesWindow {
 
     fn toggle_check(&mut self, index: usize, cx: &mut Context<Self>) {
         let body = self.body_input.read(cx).text().to_owned();
-        if let Some(next) = toggle_checklist_item(&body, index) {
+        if let Some(next) = toggle_and_sort_checklist_item(&body, index, self.auto_sort_checked) {
+            self.body_input
+                .update(cx, |input, cx| input.set_text(&next, cx));
+            if self.selected_id.is_some() {
+                self.save_current(cx);
+            } else {
+                cx.notify();
+            }
+        }
+    }
+
+    fn move_check(&mut self, index: usize, move_up: bool, cx: &mut Context<Self>) {
+        let body = self.body_input.read(cx).text().to_owned();
+        let Some(item) = parse_checklists(&body).into_iter().nth(index) else {
+            return;
+        };
+        if let Some(next) = reorder_list_item(&body, item.line_index, move_up) {
             self.body_input
                 .update(cx, |input, cx| input.set_text(&next, cx));
             if self.selected_id.is_some() {
@@ -627,15 +644,43 @@ impl Render for PopoutNotesWindow {
             let mark = if item.checked { "[x]" } else { "[ ]" };
             checklist_panel = checklist_panel.child(
                 div()
-                    .id(SharedString::from(format!("note-check:{idx}")))
-                    .px_2()
-                    .py_1()
+                    .flex()
+                    .items_center()
+                    .gap_1()
                     .rounded_md()
-                    .cursor_pointer()
                     .bg(colors.surface)
+                    .px_1p5()
+                    .py_1()
                     .text_xs()
-                    .child(format!("{mark} {}", item.text))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_check(idx, cx))),
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("note-check:{idx}")))
+                            .cursor_pointer()
+                            .child(format!("{mark} {}", item.text))
+                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_check(idx, cx))),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("note-check-up:{idx}")))
+                            .px_1()
+                            .cursor_pointer()
+                            .text_color(colors.muted)
+                            .child("↑")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.move_check(idx, true, cx)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("note-check-dn:{idx}")))
+                            .px_1()
+                            .cursor_pointer()
+                            .text_color(colors.muted)
+                            .child("↓")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.move_check(idx, false, cx)
+                            })),
+                    ),
             );
         }
 
@@ -819,6 +864,24 @@ impl Render for PopoutNotesWindow {
                                     .flex()
                                     .items_center()
                                     .gap_1()
+                                    .child(
+                                        div()
+                                            .id("popout-note-autosort")
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(if self.auto_sort_checked {
+                                                colors.selected
+                                            } else {
+                                                colors.surface
+                                            })
+                                            .child(i18n::text("Auto-Sort Tasks"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.auto_sort_checked = !this.auto_sort_checked;
+                                                cx.notify();
+                                            })),
+                                    )
                                     .when(
                                         has_foldable_headings && self.view_mode != NotesViewMode::Edit,
                                         |row| {
@@ -2296,5 +2359,14 @@ After next";
                 HighlightSegment::Plain(" and `==literal==`."),
             ]
         );
+    }
+
+    #[test]
+    fn checklist_auto_sort_and_reorder_preserve_markdown_tasks() {
+        let body = "- [ ] First\n- [ ] Second\n- [ ] Third";
+        let sorted = toggle_and_sort_checklist_item(body, 0, true).unwrap();
+        assert_eq!(sorted, "- [ ] Second\n- [ ] Third\n- [x] First");
+        let moved = reorder_list_item(&sorted, 1, true).unwrap();
+        assert_eq!(moved, "- [ ] Third\n- [ ] Second\n- [x] First");
     }
 }
