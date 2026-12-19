@@ -5,15 +5,20 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { AI, configureRuntime, handleHostResult } from './sdk.mjs';
 
-test('AI.Model includes the Raycast 2.15.1 model additions and remaps', () => {
+test('AI.Model includes the Raycast 2.18.1 model additions and deprecated remaps', () => {
   assert.equal(Object.isFrozen(AI.Model), true);
-  assert.equal(Object.keys(AI.Model).length, 190);
+  assert.equal(Object.keys(AI.Model).length, 193);
   assert.equal(AI.Model['OpenAI_GPT-6.1_Terra'], 'openai-gpt-6.1-terra');
   assert.equal(AI.Model['Vercel_Kimi_K3.1_Pro'], 'gateway-moonshotai/kimi-k3.1-pro');
   assert.equal(AI.Model['OpenAI_GPT-6.2_Astra'], 'openai-gpt-6.2-astra');
+  assert.equal(AI.Model['OpenAI_GPT-6.3_Astra'], 'openai-gpt-6.3-astra');
   assert.equal(AI.Model['OpenAI_GPT-6.2_Sol'], 'openai-gpt-6.2-sol');
   assert.equal(AI.Model['Anthropic_Claude_Fable_5.2'], 'anthropic-claude-fable-5-2');
   assert.equal(AI.Model['Vercel_Muse_Ember'], 'gateway-meta/muse-ember');
+  assert.equal(AI.Model['Vercel_Muse_Ember_1.1'], 'gateway-meta/muse-ember');
+  assert.equal(AI.Model['Vercel_GLM-5.4'], 'gateway-zai/glm-5.4');
+  assert.equal(AI.Model['Mistral_Codestral'], 'mistral-codestral-latest');
+  assert.equal(AI.Model['OpenAI_GPT-6_Astra'], 'openai-gpt-6-astra');
   assert.equal(AI.Model['Google_Gemini_4_Carbon'], 'google-gemini-4-carbon');
   assert.equal(AI.Model['Google_Gemini_4_Hydrogen'], 'google-gemini-4-hydrogen');
   assert.equal(AI.Model['Google_Gemini_4_Neon'], 'google-gemini-4-neon');

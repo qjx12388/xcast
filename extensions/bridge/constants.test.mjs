@@ -1,18 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Color, Icon } from './constants.mjs';
 import { Image, ImageMask } from './sdk.mjs';
 
-test('Color and Icon expose Raycast 2.10.1 values', () => {
+const iconsDir = join(dirname(fileURLToPath(import.meta.url)), 'icons');
+
+test('Color and Icon expose Raycast 2.18.1 values and SVG assets', () => {
   assert.deepEqual(Color, {
-    Blue: 'raycast-blue', Green: 'raycast-green', Magenta: 'raycast-magenta',
+    Blue: 'raycast-blue',
+    Brown: { light: '#8b5a2b', dark: '#c68b59', adjustContrast: false },
+    Green: 'raycast-green', Magenta: 'raycast-magenta',
     Orange: 'raycast-orange', Purple: 'raycast-purple', Red: 'raycast-red', Yellow: 'raycast-yellow',
     PrimaryText: 'raycast-primary-text', SecondaryText: 'raycast-secondary-text',
   });
   for (const [name, value] of [
     ['Circle', 'circle-16'], ['Document', 'blank-document-16'], ['Gear', 'cog-16'],
     ['CopyClipboard', 'copy-clipboard-16'], ['Xmark', 'xmark-16'],
+    ['Avocado', 'avacado-16'], ['Brain', 'brain-16'], ['GitBranch', 'git-branch-16'],
+    ['Robot', 'robot-16'], ['WindowTopLeft', 'window-top-left-16'], ['Wrench', 'wrench-16'],
   ]) assert.equal(Icon[name], value);
+  assert.equal(Object.keys(Icon).length, 563);
+  for (const value of new Set(Object.values(Icon))) {
+    const svg = readFileSync(join(iconsDir, `${value}.svg`), 'utf8');
+    assert.ok(svg.includes('<svg'), `missing <svg in ${value}.svg`);
+  }
   assert.equal(Object.isFrozen(Color), true);
   assert.equal(Object.isFrozen(Icon), true);
 });

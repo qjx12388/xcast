@@ -61,3 +61,45 @@ test('uses the typeof target for aliases instead of the property name', () => {
     'ActionPanel.Item.Style',
   ]);
 });
+
+test('checks value-bearing exported namespaces and inline component/enum members', () => {
+  const declaration = `
+    export declare namespace Widget {
+      export type Props = { isLoading: boolean };
+      const EmptyState: FunctionComponent<EmptyStateProps>;
+      const Gauges: FunctionComponent<GaugesProps> & {
+        Item: FunctionComponent<GaugesItemProps>;
+        Variant: typeof WidgetGaugesVariant;
+      };
+      export namespace Gauges {
+        export type Props = GaugesProps;
+      }
+    }
+  `;
+
+  assert.deepEqual([...expectedMemberPaths(declaration)].sort(), [
+    'Widget.EmptyState',
+    'Widget.Gauges',
+    'Widget.Gauges.Item',
+    'Widget.Gauges.Variant',
+  ]);
+  assert.deepEqual(missingRuntimeMembers(declaration, {
+    Widget: { EmptyState: () => {}, Gauges: { Variant: { Ring: 'ring' } } },
+  }), ['Widget.Gauges.Item']);
+});
+
+test('treats a defined getter returning undefined as present', () => {
+  const declaration = `
+    export declare namespace OAuth {
+      const clientIdMetadataDocument: string;
+      const missingKey: string;
+    }
+  `;
+  const runtime = {
+    OAuth: {
+      get clientIdMetadataDocument() { return undefined; },
+    },
+  };
+
+  assert.deepEqual(missingRuntimeMembers(declaration, runtime), ['OAuth.missingKey']);
+});

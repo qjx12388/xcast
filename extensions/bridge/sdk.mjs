@@ -37,6 +37,7 @@ export function configureRuntime(value) {
   const textSize = value?.textSize ?? process.env.XCAST_TEXT_SIZE;
   runtime = { ...value,
     launchType: value?.launchType ?? 'userInitiated', entryPointType: value?.entryPointType ?? 'command',
+    inWidgetAction: false,
     raycastVersion: value?.raycastVersion ?? process.env.XCAST_RAYCAST_VERSION ?? '0.1.3',
     isDevelopment: value?.isDevelopment ?? process.env.XCAST_DEVELOPMENT !== '0',
     appearance: appearance === 'light' ? 'light' : 'dark',
@@ -52,6 +53,13 @@ export function configureRuntime(value) {
 function current() {
   if (!runtime) throw new Error('XCast extension runtime is not initialized');
   return runtime;
+}
+
+function assertWidgetInteractiveAllowed(api) {
+  const ctx = current();
+  if (ctx.entryPointType === 'widget' && !ctx.inWidgetAction) {
+    throw new Error(`${api} requires an explicit widget action`);
+  }
 }
 
 let extensionModelCache;
@@ -374,7 +382,7 @@ export const OAuth = Object.freeze({
       if (typeof providerId !== 'string' || !providerId || providerId.length > 128) throw new TypeError('OAuth provider ID required');
       this.providerId = providerId;
     }
-    async connect() { return await hostCall('oauth_connect', { providerId: this.providerId }); }
+    async connect() { assertWidgetInteractiveAllowed('OAuth.HostClient.connect'); return await hostCall('oauth_connect', { providerId: this.providerId }); }
     async status() { return await hostCall('oauth_status', { providerId: this.providerId }); }
     async request({ url, method = 'GET', body } = {}) {
       if (typeof url !== 'string' || typeof method !== 'string' || (body !== undefined && typeof body !== 'string')) throw new TypeError('OAuth request requires a URL, method and optional string body');
@@ -438,6 +446,7 @@ export const OAuth = Object.freeze({
       return { clientId, codeVerifier, codeChallenge, state, redirectURI, toURL: () => url.toString() };
     }
     async authorize(options) {
+      assertWidgetInteractiveAllowed('OAuth.PKCEClient.authorize');
       const url = typeof options?.toURL === 'function' ? options.toURL() : options?.url;
       if (typeof url !== 'string' || !this.state) throw new TypeError('create an OAuth authorization request first');
       if (this.authorizing) throw new Error('OAuth authorization is already in progress');
@@ -713,6 +722,7 @@ export class Toast {
   update() { if (this.visible) void this.show(); }
 
   async show() {
+    assertWidgetInteractiveAllowed('showToast');
     const display = this.message ? `${this.title} — ${this.message}` : this.title;
     const action = value => value && typeof value.onAction === 'function'
       ? { title: String(value.title ?? ''), shortcut: normalizeShortcut(value.shortcut) } : undefined;
@@ -736,11 +746,18 @@ export class Toast {
 export const ToastStyle = Toast.Style;
 
 const visibleToasts = new Map();
+const MAX_VISIBLE_HUDS = 16;
 export async function handleToastAction(id, slot) {
   const toast = visibleToasts.get(String(id));
   if (!toast?.visible) throw new Error('toast is no longer visible');
   const action = slot === 'primary' ? toast.primaryAction : slot === 'secondary' ? toast.secondaryAction : undefined;
   if (typeof action?.onAction !== 'function') throw new Error('unknown toast action');
+  if (toast.kind === 'hud') {
+    toast.visible = false;
+    visibleToasts.delete(toast.id);
+    await action.onAction();
+    return;
+  }
   await action.onAction(toast);
 }
 
@@ -761,10 +778,34 @@ function windowCloseOptions(options = {}) {
   return { clearRootSearch, popToRootType };
 }
 
+function normalizeHudAction(action, label) {
+  if (action === undefined) return undefined;
+  if (!action || typeof action !== 'object' || typeof action.title !== 'string' || !action.title || typeof action.onAction !== 'function') {
+    throw new TypeError(`${label} must have a non-empty title and onAction function`);
+  }
+  return { title: action.title, onAction: action.onAction };
+}
+
 export async function showHUD(title, options = {}) {
+  assertWidgetInteractiveAllowed('showHUD');
   const closeOptions = windowCloseOptions(options);
+  const primaryAction = normalizeHudAction(options.primaryAction, 'primaryAction');
+  const secondaryAction = normalizeHudAction(options.secondaryAction, 'secondaryAction');
+  const id = randomUUID();
+  if (primaryAction || secondaryAction) {
+    const hudIds = [...visibleToasts.values()].filter(entry => entry.kind === 'hud').map(entry => entry.id);
+    while (hudIds.length >= MAX_VISIBLE_HUDS) visibleToasts.delete(hudIds.shift());
+    visibleToasts.set(id, { id, visible: true, kind: 'hud', primaryAction, secondaryAction });
+  }
   await hostCall('close_main_window', {});
-  current().send({ type: 'hud', title: String(title), ...closeOptions });
+  current().send({
+    type: 'hud',
+    id,
+    title: String(title),
+    ...closeOptions,
+    ...(primaryAction ? { primaryAction: { title: primaryAction.title } } : {}),
+    ...(secondaryAction ? { secondaryAction: { title: secondaryAction.title } } : {}),
+  });
 }
 
 export const Alert = Object.freeze({ ActionStyle: Object.freeze({
@@ -773,6 +814,7 @@ export const Alert = Object.freeze({ ActionStyle: Object.freeze({
 export const AlertActionStyle = Alert.ActionStyle;
 
 export async function confirmAlert(options) {
+  assertWidgetInteractiveAllowed('confirmAlert');
   if (!options || typeof options.title !== 'string' || !options.title) {
     throw new TypeError('alert title is required');
   }
@@ -895,6 +937,10 @@ function entryPointPreferences() {
     const tool = ctx.manifest.tools.find(item => item?.name === ctx.command?.name);
     if (Array.isArray(tool?.preferences)) return tool.preferences;
   }
+  if (ctx.entryPointType === 'widget' && Array.isArray(ctx.manifest?.widgets)) {
+    const widget = ctx.manifest.widgets.find(item => item?.name === ctx.command?.name);
+    if (Array.isArray(widget?.preferences)) return widget.preferences;
+  }
   return [];
 }
 
@@ -914,10 +960,12 @@ export function getPreferenceValues() {
   return { ...defaults, ...preferences };
 }
 export async function openCommandPreferences() {
+  assertWidgetInteractiveAllowed('openCommandPreferences');
   await hostCall('open_preferences', { scope: 'command' });
 }
 
 export async function openExtensionPreferences() {
+  assertWidgetInteractiveAllowed('openExtensionPreferences');
   await hostCall('open_preferences', { scope: 'extension' });
 }
 // The deprecated object reads the same values as getPreferenceValues at access time.
@@ -1733,16 +1781,20 @@ function visitActions(node, register, actions = [], onSubmenu, context = {}, sec
     } else if ((child.type === Action || kind === 'action') && typeof props.onAction === 'function') {
       actions.push(registerAction(String(props.title ?? 'Action'), props.onAction));
     } else if (kind === 'push' && React.isValidElement(props.target)) {
-      actions.push(registerAction(String(props.title ?? 'Open'), async () => { currentSession.navigation.push(props.target, props.onPop); await props.onPush?.(); }));
+      if (context.widget !== true) {
+        actions.push(registerAction(String(props.title ?? 'Open'), async () => { currentSession.navigation.push(props.target, props.onPop); await props.onPush?.(); }));
+      }
     } else if (kind === 'submit-form' && typeof props.onSubmit === 'function') {
-      actions.push(registerAction(String(props.title ?? 'Submit'), async () => {
-        const values = currentSession.getFormValues();
-        await currentSession.persistStoredFormValues();
-        const result = await props.onSubmit(values);
-        // An explicit false means the submission failed; retain drafts for retry.
-        if (result !== false) await currentSession.clearDraftValues();
-        return result;
-      }));
+      if (context.widget !== true) {
+        actions.push(registerAction(String(props.title ?? 'Submit'), async () => {
+          const values = currentSession.getFormValues();
+          await currentSession.persistStoredFormValues();
+          const result = await props.onSubmit(values);
+          // An explicit false means the submission failed; retain drafts for retry.
+          if (result !== false) await currentSession.clearDraftValues();
+          return result;
+        }));
+      }
     } else if (kind === 'submenu') {
       const action = registerAction(String(props.title ?? 'More'), async () => {
         onSubmenu?.(String(props.title ?? ''));
@@ -1821,6 +1873,210 @@ async function removeStoredValue(id, kind) {
   try { await LocalStorage.removeItem(`${storedStoragePrefix()}${kind}/${id}`); }
   catch { /* persistence is best-effort */ }
 }
+
+const WIDGET_MAX_ITEMS = 12;
+const WIDGET_MAX_POINTS = 120;
+
+function widgetDevWarn(message) {
+  if (runtime?.isDevelopment) console.error(`[XCast Widget] ${message}`);
+}
+
+function widgetTimestamp(value) {
+  const ms = value instanceof Date ? value.getTime() : typeof value === 'number' ? value : NaN;
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
+function widgetText(value) {
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && typeof value.value === 'string') {
+    const color = colorLike(value.color);
+    return color ? { value: value.value, color } : { value: value.value };
+  }
+  return undefined;
+}
+
+function widgetIconFields(icon) {
+  const fields = {};
+  const source = iconSource(icon);
+  if (typeof source === 'string') fields.icon = source;
+  const mask = iconMask(icon);
+  if (mask) fields.icon_mask = mask;
+  const fallback = iconFallback(icon);
+  if (fallback) fields.icon_fallback = fallback;
+  const tint = iconTint(icon);
+  if (tint) fields.icon_tint = tint;
+  if (typeof icon?.tooltip === 'string') fields.icon_tooltip = icon.tooltip;
+  return fields;
+}
+
+function widgetAccessories(accessories) {
+  if (!Array.isArray(accessories)) return undefined;
+  const out = accessories.map(item => {
+    if (!item || typeof item !== 'object') return null;
+    const entry = { ...widgetIconFields(item.icon) };
+    const text = widgetText(item.text);
+    if (text !== undefined) entry.text = text;
+    if (typeof item.tooltip === 'string') entry.tooltip = item.tooltip;
+    return Object.keys(entry).length ? entry : null;
+  }).filter(Boolean);
+  return out.length ? out : undefined;
+}
+
+function widgetFraction(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  if (value < 0 || value > 1) widgetDevWarn(`fraction ${value} clamped to [0, 1]`);
+  return Math.min(1, Math.max(0, value));
+}
+
+function thinTimedPoints(points) {
+  if (points.length <= WIDGET_MAX_POINTS) return points;
+  widgetDevWarn(`chart timed points (${points.length}) thinned to <= ${WIDGET_MAX_POINTS}`);
+  const first = points[0];
+  const last = points.at(-1);
+  const middle = points.slice(1, -1);
+  const budget = WIDGET_MAX_POINTS - 2;
+  const minT = first.time;
+  const span = Math.max(1, last.time - minT);
+  const buckets = Math.max(1, Math.floor(budget / 3));
+  const grouped = Array.from({ length: buckets }, () => []);
+  for (const pt of middle) {
+    const idx = Math.min(buckets - 1, Math.floor(((pt.time - minT) / span) * buckets));
+    grouped[idx].push(pt);
+  }
+  const picked = [first];
+  for (const bucket of grouped) {
+    if (!bucket.length) continue;
+    const numeric = bucket.filter(pt => pt.value !== null);
+    const gap = bucket.find(pt => pt.value === null);
+    const keep = [];
+    if (gap) keep.push(gap);
+    if (numeric.length) {
+      let lo = numeric[0];
+      let hi = numeric[0];
+      for (const pt of numeric) {
+        if (pt.value < lo.value) lo = pt;
+        if (pt.value > hi.value) hi = pt;
+      }
+      keep.push(lo);
+      if (hi !== lo) keep.push(hi);
+    }
+    keep.sort((a, b) => a.time - b.time);
+    for (const pt of keep) {
+      if (picked.length < WIDGET_MAX_POINTS - 1) picked.push(pt);
+    }
+  }
+  picked.push(last);
+  return picked;
+}
+
+function normalizeChartProps(props) {
+  const raw = Array.isArray(props.points) ? props.points : [];
+  const isTimed = raw.some(pt => pt && typeof pt === 'object');
+  const out = {};
+  if (isTimed) {
+    let start = widgetTimestamp(props.start);
+    let end = widgetTimestamp(props.end);
+    if (start !== undefined && end !== undefined && start >= end) {
+      widgetDevWarn('chart start must be before end; ignoring both');
+      start = undefined;
+      end = undefined;
+    }
+    let points = raw.map(pt => {
+      if (!pt || typeof pt !== 'object') return null;
+      const time = widgetTimestamp(pt.time);
+      if (time === undefined) return null;
+      if (pt.value === null) return { time, value: null };
+      if (typeof pt.value !== 'number' || !Number.isFinite(pt.value)) {
+        widgetDevWarn('chart point value must be finite or null; omitted');
+        return null;
+      }
+      return { time, value: pt.value };
+    }).filter(Boolean).sort((a, b) => a.time - b.time);
+    if (start !== undefined) points = points.filter(pt => pt.time >= start);
+    if (end !== undefined) points = points.filter(pt => pt.time <= end);
+    out.points = thinTimedPoints(points);
+    if (start !== undefined) out.start = start;
+    if (end !== undefined) out.end = end;
+  } else {
+    if (props.start !== undefined || props.end !== undefined) {
+      widgetDevWarn('chart start/end ignored for plain number points');
+    }
+    const points = raw.filter(v => {
+      if (v === null) return true;
+      if (typeof v === 'number' && Number.isFinite(v)) return true;
+      widgetDevWarn('chart number must be finite or null; omitted');
+      return false;
+    });
+    if (points.length > WIDGET_MAX_POINTS) {
+      widgetDevWarn(`chart points (${points.length}) truncated to last ${WIDGET_MAX_POINTS}`);
+      out.points = points.slice(-WIDGET_MAX_POINTS);
+    } else {
+      out.points = points;
+    }
+  }
+  let min = typeof props.min === 'number' && Number.isFinite(props.min) ? props.min : undefined;
+  let max = typeof props.max === 'number' && Number.isFinite(props.max) ? props.max : undefined;
+  if (min !== undefined && max !== undefined && min >= max) {
+    widgetDevWarn('chart min must be below max; ignoring both');
+    min = undefined;
+    max = undefined;
+  }
+  if (min !== undefined) out.min = min;
+  if (max !== undefined) out.max = max;
+  if (typeof props.referenceLine === 'number' && Number.isFinite(props.referenceLine)) {
+    const aboveMin = min === undefined || props.referenceLine >= min;
+    const belowMax = max === undefined || props.referenceLine <= max;
+    if (aboveMin && belowMax) out.referenceLine = props.referenceLine;
+    else widgetDevWarn('chart referenceLine outside [min, max]; omitted');
+  }
+  return out;
+}
+
+function widgetContainer(template, props) {
+  return React.createElement(
+    'xcast-widget-root',
+    { ...props, template },
+    React.createElement('xcast-action-root', null, props.actions),
+    props.children,
+  );
+}
+
+function widgetItem(props) {
+  return React.createElement(
+    'xcast-widget-item',
+    props,
+    React.createElement('xcast-action-root', null, props.actions),
+  );
+}
+
+const WidgetEmptyState = props => React.createElement('xcast-widget-empty-state', {
+  title: props.title,
+  subtitle: props.subtitle,
+});
+const WidgetCharts = props => widgetContainer('charts', props);
+WidgetCharts.Item = widgetItem;
+const WidgetGauges = props => widgetContainer('gauges', props);
+WidgetGauges.Item = widgetItem;
+WidgetGauges.Variant = Object.freeze({ Ring: 'ring', Dial: 'dial' });
+const WidgetList = props => widgetContainer('list', props);
+WidgetList.Item = widgetItem;
+WidgetList.Layout = Object.freeze({ Tiles: 'tiles', Rows: 'rows' });
+const WidgetMedia = props => widgetContainer('media', props);
+const WidgetStats = props => widgetContainer('stats', props);
+WidgetStats.Item = widgetItem;
+const WidgetStatus = props => widgetContainer('status', props);
+const WidgetTimer = props => widgetContainer('timer', props);
+
+export const Widget = Object.freeze({
+  EmptyState: WidgetEmptyState,
+  Charts: WidgetCharts,
+  Gauges: WidgetGauges,
+  List: WidgetList,
+  Media: WidgetMedia,
+  Stats: WidgetStats,
+  Status: WidgetStatus,
+  Timer: WidgetTimer,
+});
 
 export class ViewSession {
   constructor(Component, args, send) {
@@ -2180,6 +2436,134 @@ export class ViewSession {
     };
     const pages = this.renderer.toJSON();
     const page = Array.isArray(pages) ? pages.at(-1) : pages;
+    const widgetRoot = page?.children?.find(node => node?.type === 'xcast-widget-root');
+    if (widgetRoot) {
+      const props = widgetRoot.props ?? {};
+      const template = String(props.template ?? 'status');
+      const widgetView = { kind: 'widget', template, isLoading: !!props.isLoading };
+      const widgetActionNodes = widgetRoot.children?.find(child => child?.type === 'xcast-action-root')?.children ?? props.actions;
+      const rootActions = visitActions(jsonActionElement(widgetActionNodes), register, [], undefined, {
+        panel: this.actionPanelContexts.get(this.depth - 1),
+        navigation: this.navigation,
+        widget: true,
+      });
+      if (rootActions.length) widgetView.actions = rootActions;
+      const emptyNode = widgetRoot.children?.find(child => child?.type === 'xcast-widget-empty-state');
+      if (emptyNode) {
+        widgetView.emptyState = {
+          title: String(emptyNode.props?.title ?? ''),
+          ...(emptyNode.props?.subtitle !== undefined ? { subtitle: String(emptyNode.props.subtitle) } : {}),
+        };
+      }
+      const itemNodes = (widgetRoot.children ?? []).filter(child => child?.type === 'xcast-widget-item');
+      if (['charts', 'gauges', 'list', 'stats'].includes(template)) {
+        if (itemNodes.length > WIDGET_MAX_ITEMS) {
+          widgetDevWarn(`${template} items (${itemNodes.length}) truncated to ${WIDGET_MAX_ITEMS}`);
+        }
+        if (template === 'gauges') widgetView.variant = props.variant === Widget.Gauges.Variant.Dial ? 'dial' : 'ring';
+        if (template === 'list') widgetView.layout = props.layout === Widget.List.Layout.Rows ? 'rows' : 'tiles';
+        widgetView.items = itemNodes.slice(0, WIDGET_MAX_ITEMS).map(itemNode => {
+          const itemProps = itemNode.props ?? {};
+          const item = { title: String(itemProps.title ?? '') };
+          const hasId = typeof itemProps.id === 'string' && itemProps.id.length > 0;
+          if (hasId) item.id = itemProps.id;
+          if (template === 'charts') {
+            const accessories = widgetAccessories(itemProps.accessories);
+            if (accessories) item.accessories = accessories;
+            const color = colorLike(itemProps.color);
+            if (color) item.color = color;
+            Object.assign(item, normalizeChartProps(itemProps));
+          } else if (template === 'gauges') {
+            if (typeof itemProps.subtitle === 'string') item.subtitle = itemProps.subtitle;
+            if (typeof itemProps.value === 'string') item.value = itemProps.value;
+            const fraction = widgetFraction(itemProps.fraction);
+            if (fraction !== undefined) item.fraction = fraction;
+            Object.assign(item, widgetIconFields(itemProps.icon));
+            const color = colorLike(itemProps.color);
+            if (color) item.color = color;
+            if (itemProps.isStale === true) item.isStale = true;
+            if (typeof itemProps.tooltip === 'string') item.tooltip = itemProps.tooltip;
+          } else if (template === 'list') {
+            const subtitle = widgetText(itemProps.subtitle);
+            if (subtitle !== undefined) item.subtitle = subtitle;
+            const accessories = widgetAccessories(itemProps.accessories);
+            if (accessories) item.accessories = accessories;
+            Object.assign(item, widgetIconFields(itemProps.icon));
+          } else if (template === 'stats') {
+            item.value = String(itemProps.value ?? '');
+            const fraction = widgetFraction(itemProps.fraction);
+            if (fraction !== undefined) item.fraction = fraction;
+            const color = colorLike(itemProps.color);
+            if (color) item.color = color;
+            if (itemProps.isStale === true) item.isStale = true;
+            if (typeof itemProps.tooltip === 'string') item.tooltip = itemProps.tooltip;
+          }
+          if (hasId) {
+            const itemActionNodes = itemNode.children?.find(child => child?.type === 'xcast-action-root')?.children ?? itemProps.actions;
+            const itemActions = visitActions(jsonActionElement(itemActionNodes), register, [], undefined, {
+              panel: this.actionPanelContexts.get(this.depth - 1),
+              navigation: this.navigation,
+              widget: true,
+            });
+            if (itemActions.length) item.actions = itemActions;
+          }
+          return item;
+        });
+      } else if (template === 'status') {
+        widgetView.title = String(props.title ?? '');
+        if (props.subtitle !== undefined) widgetView.subtitle = String(props.subtitle);
+      } else if (template === 'timer') {
+        widgetView.title = String(props.title ?? '');
+        if (props.subtitle !== undefined) widgetView.subtitle = String(props.subtitle);
+        const endsAt = widgetTimestamp(props.endsAt);
+        const startedAt = widgetTimestamp(props.startedAt);
+        const pausedAt = widgetTimestamp(props.pausedAt);
+        if (endsAt !== undefined) widgetView.endsAt = endsAt;
+        if (startedAt !== undefined) widgetView.startedAt = startedAt;
+        if (pausedAt !== undefined) widgetView.pausedAt = pausedAt;
+        if (typeof props.duration === 'number' && Number.isFinite(props.duration) && props.duration >= 0) {
+          widgetView.duration = props.duration;
+        }
+        const color = colorLike(props.color);
+        if (color) widgetView.color = color;
+      } else if (template === 'media') {
+        const m = props.media;
+        if (m && typeof m === 'object' && typeof m.title === 'string'
+          && typeof m.position === 'number' && Number.isFinite(m.position) && m.position >= 0
+          && typeof m.observedAt === 'number' && Number.isFinite(m.observedAt)) {
+          const duration = typeof m.duration === 'number' && Number.isFinite(m.duration) && m.duration >= 0 ? m.duration : undefined;
+          widgetView.media = {
+            title: m.title,
+            ...(typeof m.artist === 'string' ? { artist: m.artist } : {}),
+            ...(duration !== undefined ? { duration } : {}),
+            position: m.position,
+            observedAt: m.observedAt,
+            isPlaying: !!m.isPlaying,
+            ...(m.artwork !== undefined ? { artwork: widgetIconFields(m.artwork) } : {}),
+            ...(m.appIcon !== undefined ? { appIcon: widgetIconFields(m.appIcon) } : {}),
+          };
+        }
+        const mediaActions = {};
+        const panelExtras = [];
+        for (const [prop, key, title] of [
+          ['onTogglePlayback', 'togglePlayback', 'Play/Pause'],
+          ['onNext', 'next', 'Skip Forward'],
+          ['onPrevious', 'previous', 'Skip Back'],
+        ]) {
+          if (typeof props[prop] === 'function') {
+            const registered = register(title, props[prop]);
+            mediaActions[key] = registered.id;
+            panelExtras.push(registered);
+          }
+        }
+        if (Object.keys(mediaActions).length) {
+          widgetView.mediaActions = mediaActions;
+          widgetView.actions = [...(widgetView.actions ?? []), ...panelExtras];
+        }
+      }
+      this.actions = actions;
+      return widgetView;
+    }
     const menuRoot = page?.children?.find(node => node?.type === 'xcast-menu-bar');
     if (menuRoot) {
       const menuItems = nodes => (nodes ?? []).map(node => {
@@ -2310,8 +2694,15 @@ export class ViewSession {
       ? { type: eventType } : eventType === 'pick-date'
         ? { type: eventType, date: eventValue ?? null } : undefined;
     let completion;
-    act(() => { completion = callback(event); });
-    await completion;
+    const ctx = runtime;
+    const unlockWidget = ctx?.entryPointType === 'widget';
+    if (unlockWidget) ctx.inWidgetAction = true;
+    try {
+      act(() => { completion = callback(event); });
+      await completion;
+    } finally {
+      if (unlockWidget) ctx.inWidgetAction = false;
+    }
     await this.flush();
   }
 

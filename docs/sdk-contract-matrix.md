@@ -1,10 +1,15 @@
 # XCast / Raycast SDK contract matrix
 
-审计日期：2026-12-09（历史原生实窗基线保留 2026-11-08 归档）。固定比较输入已升级至 Raycast `@raycast/api` 2.15.1
-（`/tmp/raycast-api-2.15.1.d.ts`：`190/190` `AI.Model`、`79/79` 顶层导出、`100/100` 嵌套组件成员）与 `@raycast/utils` 2.3.3（`27/27`）的公开声明及实现。
+审计日期：2026-12-18（历史原生实窗基线保留 2026-11-08 归档）。固定比较输入已升级至 Raycast `@raycast/api` 2.18.1
+（`193/193` `AI.Model`、`563/563` `Icon`、`88/88` 顶层值导出含 `Widget`、`141/141` 嵌套运行时成员）与 `@raycast/utils` 2.3.3（`27/27`）的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
 
-## Current authoritative status (2026-12-09 SDK 2.15.1 update; 2026-11-08 native GUI archive)
+## Current authoritative status (2026-12-18 SDK 2.18.1 update; 2026-11-08 native GUI archive)
+
+- **2026-12-18 `@raycast/api@2.18.1` Phase 1 Parity:**
+  - Updated `scripts/check-raycast-exports.mjs` and `scripts/check-raycast-members.mjs` default baseline to `2.18.1` with value-bearing namespace scanning (leading-space-tolerant) and `in`-based getter presence checks (`88/88` top-level value exports including `Widget`, `141/141` nested members including all 14 `Widget.*` paths, `Color.Brown`, and `OAuth.clientIdMetadataDocument`).
+  - Synced `extensions/bridge/ai-models.mjs` (`193/193`) and `extensions/bridge/constants.mjs` (`563/563` `Icon` entries with 85 newly generated public-domain/ISC Lucide SVGs in `extensions/bridge/icons/`).
+  - Implemented `Widget` SDK templates, `manifest.widgets[].preferences`, `worker.mjs` `invoke_widget` entrypoint (`entryPointType: 'widget'`, `launchType: 'background'`), 12-item/120-point bounds, background interactive API guards, and actionable `showHUD` (`HUDAction` `primaryAction`/`secondaryAction`) with desktop popup action buttons, 8 s actionable HUD auto-dismiss, dismiss-on-action, and 10 s `no-view` worker grace period. Root Search widget hosting UI arrives in Phase 2.
 
 - **2026-12-09 `@raycast/api@2.15.1` & Bridge/Host Alignment (`9f3411c..eb6e825`):**
   - Updated `scripts/check-raycast-exports.mjs` and `scripts/check-raycast-members.mjs` default declaration baseline from `2.11.1` to `2.15.1` (`190/190` `AI.Model` keys in `extensions/bridge/ai-models.mjs`, `79/79` declared top-level exports, `100/100` nested members; `@raycast/utils@2.3.3` `27/27`).

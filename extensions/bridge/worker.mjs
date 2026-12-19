@@ -175,6 +175,46 @@ for await (const line of createInterface({ input: process.stdin })) {
       }).finally(() => { active = false; drainControls(); });
       continue;
     }
+    if (request.type === 'invoke_widget') {
+      if (active) throw new Error('command already running');
+      const widgetName = request.widget ?? request.command;
+      const declaration = (manifest.widgets ?? []).find(item => item.name === widgetName);
+      if (!declaration) throw new Error('unknown widget');
+      session?.stop();
+      session = undefined;
+      configureRuntime({
+        root,
+        manifest,
+        command: {
+          name: declaration.name,
+          mode: 'widget',
+          ...(declaration.preferences ? { preferences: declaration.preferences } : {}),
+        },
+        send,
+        preferences: request.preferences,
+        entryPointType: 'widget',
+        launchType: 'background',
+        raycastVersion: request.raycastVersion,
+        appearance: request.appearance,
+        textSize: request.textSize,
+        isDevelopment: request.isDevelopment,
+      });
+      const epoch = generation;
+      active = true;
+      running = Promise.resolve().then(async () => {
+        const module = await import(pathToFileURL(resolve(root, 'dist', `${declaration.name}.js`)).href);
+        if (epoch !== generation) return;
+        if (typeof module.default !== 'function') throw new Error('widget must export default function');
+        session = new ViewSession(module.default, { launchType: 'background' }, message => {
+          if (epoch === generation) send({ ...message, request_id: request.request_id });
+        });
+        await session.start();
+        if (epoch === generation) send({ type: 'result', request_id: request.request_id, ok: true });
+      }).catch(error => {
+        if (epoch === generation) send({ type: 'result', request_id: request.request_id, ok: false, error: String(error.message ?? error) });
+      }).finally(() => { active = false; drainControls(); });
+      continue;
+    }
     if (request.type !== 'invoke') throw new Error('unknown request');
     if (active) throw new Error('command already running');
     session?.stop();

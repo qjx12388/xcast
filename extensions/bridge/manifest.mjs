@@ -604,6 +604,7 @@ function normalizeWidgets(value) {
       ...(typeof widget.description === 'string' ? { description: widget.description } : {}),
       ...(typeof widget.icon === 'string' ? { icon: widget.icon } : {}),
       ...(typeof widget.interval === 'string' ? { interval: widget.interval } : {}),
+      ...copyPreferenceList(widget, 'preferences'),
     });
   }
   return widgets;
@@ -644,7 +645,8 @@ export async function readManifest(directory) {
   const widgets = data.widgets === undefined ? undefined : normalizeWidgets(data.widgets);
   const hasCapabilities = (Array.isArray(tools) && tools.length > 0)
     || Boolean(resourceProvider.resourceProvider)
-    || Boolean(ai && Object.keys(ai).length > 0);
+    || Boolean(ai && Object.keys(ai).length > 0)
+    || (Array.isArray(widgets) && widgets.length > 0);
   if (data.commands === undefined && !hasCapabilities) {
     throw new Error('extension requires name and commands array');
   }

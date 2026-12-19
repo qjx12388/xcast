@@ -1,4 +1,4 @@
-// Raycast @raycast/api 2.15.1 AI.Model values.
+// Raycast @raycast/api 2.18.1 AI.Model values.
 export const Model = Object.freeze({
   "OpenAI_GPT-5.4": "openai-gpt-5.4",
   "OpenAI_GPT-5.4_mini": "openai-gpt-5.4-mini",
@@ -8,6 +8,7 @@ export const Model = Object.freeze({
   "OpenAI_GPT-5.6_Luna": "openai-gpt-5.6-luna",
   "OpenAI_GPT-6_Astra": "openai-gpt-6-astra",
   "OpenAI_GPT-6.2_Astra": "openai-gpt-6.2-astra",
+  "OpenAI_GPT-6.3_Astra": "openai-gpt-6.3-astra",
   "OpenAI_GPT-6_Sol": "openai-gpt-6-sol",
   "OpenAI_GPT-6.1_Sol": "openai-gpt-6.1-sol",
   "OpenAI_GPT-6.2_Sol": "openai-gpt-6.2-sol",
@@ -27,6 +28,7 @@ export const Model = Object.freeze({
   "Vercel_Muse_Spark_1.3": "gateway-meta/muse-spark-1.3",
   "Vercel_Muse_Wonder_1.0": "gateway-meta/muse-wonder-1.0",
   "Vercel_Muse_Ember": "gateway-meta/muse-ember",
+  "Vercel_Muse_Ember_1.1": "gateway-meta/muse-ember",
   "Mistral_Large": "mistral-mistral-large-latest",
   "Mistral_Medium": "mistral-mistral-medium-latest",
   "Mistral_Small": "mistral-mistral-small-latest",
@@ -43,6 +45,7 @@ export const Model = Object.freeze({
   "Vercel_GLM-5.2": "gateway-zai/glm-5.2",
   "Vercel_GLM-5.3": "gateway-zai/glm-5.3",
   "Vercel_GLM-5.3_Flash": "gateway-zai/glm-5.3-flash",
+  "Vercel_GLM-5.4": "gateway-zai/glm-5.4",
   "Vercel_Kimi_K2.7_Code": "gateway-moonshotai/kimi-k2.7-code",
   "Vercel_Kimi_K3": "gateway-moonshotai/kimi-k3",
   "Vercel_Kimi_K3.1_Pro": "gateway-moonshotai/kimi-k3.1-pro",

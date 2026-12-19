@@ -392,11 +392,11 @@ test('public deprecated component aliases point to working components', () => {
   ]) assert.equal(alias, component);
 });
 
-test('Icon and Color expose the public Raycast 2.10.1 enum values', () => {
+test('Icon and Color expose the public Raycast 2.18.1 enum values', () => {
   assert.equal(Icon.Circle, 'circle-16');
   assert.equal(Icon.Window, 'app-window-16');
   assert.equal(Color.Blue, 'raycast-blue');
-  assert.equal(Object.keys(Icon).length, 478);
+  assert.equal(Object.keys(Icon).length, 563);
 });
 
 test('Toast supports updating and hiding a visible notification', async () => {
@@ -1029,7 +1029,8 @@ test('window close APIs wait for host success and forward root options', async (
   assert.equal(calls[2].method, 'close_main_window');
   handleHostResult({ call_id: calls[2].call_id, ok: true, value: null });
   await hud;
-  assert.deepEqual(calls[3], { type: 'hud', title: 'Done', clearRootSearch: false, popToRootType: 'immediate' });
+  assert.equal(typeof calls[3].id, 'string');
+  assert.deepEqual(calls[3], { type: 'hud', id: calls[3].id, title: 'Done', clearRootSearch: false, popToRootType: 'immediate' });
   await assert.rejects(closeMainWindow({ popToRootType: 'unknown' }), /invalid popToRootType/);
   assert.equal(calls.length, 4);
   const failed = showHUD('Hidden');
