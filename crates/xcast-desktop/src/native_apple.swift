@@ -477,6 +477,89 @@ case "contacts-create":
         emitFailure("Failed to save contact: \(error.localizedDescription)")
     }
 
+case "contacts-update":
+    let input = readStdinJson()
+    let id = (input["id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if id.isEmpty {
+        emitFailure("Contact identifier is required")
+    }
+    let store = CNContactStore()
+    ensureContactsAccess(store)
+    let keys: [CNKeyDescriptor] = [
+        CNContactIdentifierKey as CNKeyDescriptor,
+        CNContactGivenNameKey as CNKeyDescriptor,
+        CNContactFamilyNameKey as CNKeyDescriptor,
+        CNContactOrganizationNameKey as CNKeyDescriptor,
+        CNContactEmailAddressesKey as CNKeyDescriptor,
+        CNContactPhoneNumbersKey as CNKeyDescriptor,
+    ]
+    do {
+        let existing = try store.unifiedContact(withIdentifier: id, keysToFetch: keys)
+        guard let mutable = existing.mutableCopy() as? CNMutableContact else {
+            emitFailure("Failed to create mutable contact copy")
+        }
+        if let v = input["givenName"] as? String {
+            mutable.givenName = v.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let v = input["familyName"] as? String {
+            mutable.familyName = v.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let v = input["organization"] as? String {
+            mutable.organizationName = v.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let v = input["email"] as? String {
+            let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
+            mutable.emailAddresses = trimmed.isEmpty
+                ? []
+                : [CNLabeledValue(label: CNLabelWork, value: trimmed as NSString)]
+        }
+        if let v = input["phone"] as? String {
+            let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
+            mutable.phoneNumbers = trimmed.isEmpty
+                ? []
+                : [CNLabeledValue(label: CNLabelPhoneNumberMain, value: CNPhoneNumber(stringValue: trimmed))]
+        }
+        let saveReq = CNSaveRequest()
+        saveReq.update(mutable)
+        try store.execute(saveReq)
+        let full = "\(mutable.givenName) \(mutable.familyName)".trimmingCharacters(in: .whitespaces)
+        let org = mutable.organizationName
+        let email = (mutable.emailAddresses.first?.value as String?) ?? ""
+        let phone = mutable.phoneNumbers.first?.value.stringValue ?? ""
+        let name = full.isEmpty ? (org.isEmpty ? email : org) : full
+        emitSuccess([
+            "id": mutable.identifier,
+            "name": name,
+            "email": email,
+            "phone": phone,
+            "organization": org,
+        ])
+    } catch {
+        emitFailure("Failed to update contact: \(error.localizedDescription)")
+    }
+
+case "contacts-delete":
+    let input = readStdinJson()
+    let id = (input["id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if id.isEmpty {
+        emitFailure("Contact identifier is required")
+    }
+    let store = CNContactStore()
+    ensureContactsAccess(store)
+    let keys: [CNKeyDescriptor] = [CNContactIdentifierKey as CNKeyDescriptor]
+    do {
+        let existing = try store.unifiedContact(withIdentifier: id, keysToFetch: keys)
+        guard let mutable = existing.mutableCopy() as? CNMutableContact else {
+            emitFailure("Failed to create mutable contact copy")
+        }
+        let saveReq = CNSaveRequest()
+        saveReq.delete(mutable)
+        try store.execute(saveReq)
+        emitSuccess(["deleted": true, "id": id])
+    } catch {
+        emitFailure("Failed to delete contact: \(error.localizedDescription)")
+    }
+
 case "calendar-upcoming":
     let daysRaw = args.count >= 3 ? (Int(args[2]) ?? 7) : 7
     let days = max(1, min(daysRaw, 30))
@@ -1436,18 +1519,21 @@ case "notes-open":
 
 case "dictate-stream":
     let emitQueue = DispatchQueue(label: "dev.xcast.dictate-stream.emit")
-    func emitStreamError(_ message: String, permissionDenied: Bool = false) -> Never {
+    func emitStreamError(_ message: String, permissionDenied: Bool = false, reason: String = "unavailable", locale: String = "") -> Never {
         emitNdjsonLine([
             "type": "error",
             "error": message,
             "permissionDenied": permissionDenied,
+            "reason": reason,
+            "locale": locale,
+            "onDevice": false,
         ], queue: emitQueue)
         exit(0)
     }
 
     let audioStatus = AVCaptureDevice.authorizationStatus(for: .audio)
     if audioStatus == .denied || audioStatus == .restricted {
-        emitStreamError("Microphone permission denied in System Settings", permissionDenied: true)
+        emitStreamError("Microphone permission denied in System Settings", permissionDenied: true, reason: "microphone_denied")
     }
     if audioStatus == .notDetermined {
         let micSem = DispatchSemaphore(value: 0)
@@ -1464,7 +1550,7 @@ case "dictate-stream":
 
     let speechStatus = SFSpeechRecognizer.authorizationStatus()
     if speechStatus == .denied || speechStatus == .restricted {
-        emitStreamError("Speech Recognition permission denied in System Settings", permissionDenied: true)
+        emitStreamError("Speech Recognition permission denied in System Settings", permissionDenied: true, reason: "speech_denied")
     }
     if speechStatus == .notDetermined {
         let speechSem = DispatchSemaphore(value: 0)
@@ -1485,14 +1571,14 @@ case "dictate-stream":
         ? SFSpeechRecognizer()
         : SFSpeechRecognizer(locale: Locale(identifier: localeArg))
     guard let recognizer = recognizerOpt, recognizer.isAvailable else {
-        emitStreamError("Speech recognizer is unavailable on this system")
+        emitStreamError("Speech recognizer is unavailable on this system", reason: "recognizer_unavailable", locale: localeArg)
     }
 
     let audioEngine = AVAudioEngine()
     let inputNode = audioEngine.inputNode
     let format = inputNode.outputFormat(forBus: 0)
     guard format.sampleRate > 0 && format.channelCount > 0 else {
-        emitStreamError("No active microphone input format detected")
+        emitStreamError("No active microphone input format detected", reason: "no_audio_input", locale: localeArg)
     }
 
     let req = SFSpeechAudioBufferRecognitionRequest()
@@ -1608,7 +1694,7 @@ case "dictate-stream":
     audioEngine.stop()
     inputNode.removeTap(onBus: 0)
     req.endAudio()
-    _ = finalSem.wait(timeout: .now() + 1.2)
+    _ = finalSem.wait(timeout: .now() + 0.35)
     task.cancel()
 
     state.lock.lock()
@@ -2120,6 +2206,176 @@ case "transcode-image":
     case .failure(let err):
         emitFailure(err.localizedDescription)
     }
+
+case "pick-screen-element":
+    let payload = readStdinJson()
+    let includeScreenshot = (payload["includeScreenshot"] as? Bool) ?? false
+    let promptIfUntrusted = (payload["promptIfUntrusted"] as? Bool) ?? false
+    var trusted = AXIsProcessTrusted()
+    if !trusted && promptIfUntrusted {
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        trusted = AXIsProcessTrustedWithOptions(opts)
+    }
+    if !trusted {
+        emitFailure("Accessibility permission is required to inspect screen elements")
+    }
+
+    func elementString(_ elem: AXUIElement, _ attr: String) -> String {
+        var raw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(elem, attr as CFString, &raw) == .success,
+              let s = raw as? String else {
+            return ""
+        }
+        return s
+    }
+
+    func elementFrame(_ elem: AXUIElement) -> CGRect? {
+        var posRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(elem, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(elem, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let posVal = posRef,
+              let sizeVal = sizeRef,
+              CFGetTypeID(posVal) == AXValueGetTypeID(),
+              CFGetTypeID(sizeVal) == AXValueGetTypeID() else {
+            return nil
+        }
+        var pt = CGPoint.zero
+        var sz = CGSize.zero
+        guard AXValueGetValue(posVal as! AXValue, .cgPoint, &pt),
+              AXValueGetValue(sizeVal as! AXValue, .cgSize, &sz) else {
+            return nil
+        }
+        return CGRect(origin: pt, size: sz)
+    }
+
+    let mouse = NSEvent.mouseLocation
+    let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+    let cgX = Float(mouse.x)
+    let cgY = Float(primaryHeight > 0 ? primaryHeight - mouse.y : mouse.y)
+    let sys = withAXTimeout(AXUIElementCreateSystemWide())
+    var hitRef: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(sys, cgX, cgY, &hitRef) == .success,
+          let hitElem = hitRef else {
+        emitFailure("No accessible screen element found under cursor")
+    }
+    withAXTimeout(hitElem)
+
+    var pid: pid_t = 0
+    AXUIElementGetPid(hitElem, &pid)
+    let runningApp = pid > 0 ? NSRunningApplication(processIdentifier: pid) : nil
+    let appName = runningApp?.localizedName ?? ""
+    let bundleId = runningApp?.bundleIdentifier ?? ""
+
+    // Fail-closed password field guard across element + up to 6 ancestors.
+    var cursor: AXUIElement? = hitElem
+    var isSecure = false
+    for _ in 0..<7 {
+        guard let node = cursor else { break }
+        let r = elementString(node, kAXRoleAttribute)
+        let sr = elementString(node, kAXSubroleAttribute)
+        if r == "AXSecureTextField" || sr == "AXSecureTextField" {
+            isSecure = true
+            break
+        }
+        var parentRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(node, kAXParentAttribute as CFString, &parentRef) == .success,
+           let parent = parentRef {
+            let parentElem = parent as! AXUIElement
+            withAXTimeout(parentElem)
+            cursor = parentElem
+        } else {
+            cursor = nil
+        }
+    }
+
+    if isSecure {
+        emitSuccess([
+            "blockedSecureField": true,
+            "appName": appName,
+            "bundleId": bundleId,
+            "pid": Int(pid),
+            "role": "AXSecureTextField",
+            "subrole": "",
+            "title": "",
+            "description": "",
+            "value": "",
+            "frame": NSNull(),
+            "screenshotPath": NSNull(),
+            "screenshotError": NSNull(),
+        ])
+    }
+
+    let role = elementString(hitElem, kAXRoleAttribute)
+    let subrole = elementString(hitElem, kAXSubroleAttribute)
+    let title = String(elementString(hitElem, kAXTitleAttribute).prefix(512))
+    let desc = String(elementString(hitElem, kAXDescriptionAttribute).prefix(1024))
+    let rawValue = elementString(hitElem, kAXValueAttribute)
+    let valueText = String(rawValue.prefix(4096))
+    let frame = elementFrame(hitElem)
+    var frameObj: Any = NSNull()
+    var screenshotPath: Any = NSNull()
+    var screenshotError: Any = NSNull()
+
+    if let rect = frame {
+        frameObj = [
+            "x": rect.origin.x,
+            "y": rect.origin.y,
+            "width": rect.size.width,
+            "height": rect.size.height,
+        ]
+        if includeScreenshot
+            && rect.size.width >= 8 && rect.size.height >= 8
+            && rect.size.width <= 4096 && rect.size.height <= 4096 {
+            if !CGPreflightScreenCaptureAccess() {
+                screenshotError = "Screen Recording permission is required for element screenshots"
+            } else {
+                let tmpPath = NSTemporaryDirectory() + "xcast-element-\(UUID().uuidString).png"
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                let region = "\(Int(rect.origin.x.rounded())),\(Int(rect.origin.y.rounded())),\(Int(rect.size.width.rounded())),\(Int(rect.size.height.rounded()))"
+                proc.arguments = ["-x", "-R", region, tmpPath]
+                let sem = DispatchSemaphore(value: 0)
+                proc.terminationHandler = { _ in sem.signal() }
+                do {
+                    try proc.run()
+                    if sem.wait(timeout: .now() + 3.0) == .timedOut {
+                        proc.terminate()
+                        screenshotError = "Element screenshot timed out"
+                    } else if proc.terminationStatus == 0 {
+                        var st = stat()
+                        if lstat(tmpPath, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG && st.st_size > 0 && st.st_size <= 2 * 1024 * 1024 {
+                            _ = chmod(tmpPath, 0o600)
+                            screenshotPath = tmpPath
+                        } else {
+                            unlink(tmpPath)
+                            screenshotError = "Element screenshot rejected (invalid or > 2 MiB)"
+                        }
+                    } else {
+                        unlink(tmpPath)
+                        screenshotError = "Element screenshot capture failed"
+                    }
+                } catch {
+                    screenshotError = "Element screenshot unavailable: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    emitSuccess([
+        "blockedSecureField": false,
+        "appName": appName,
+        "bundleId": bundleId,
+        "pid": Int(pid),
+        "role": role,
+        "subrole": subrole,
+        "title": title,
+        "description": desc,
+        "value": valueText,
+        "frame": frameObj,
+        "screenshotPath": screenshotPath,
+        "screenshotError": screenshotError,
+    ])
 
 default:
     emitFailure("Unknown native_apple subcommand: \(args[1])")

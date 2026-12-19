@@ -156,6 +156,71 @@ impl McpHostProvider for DesktopMcpHostProvider {
         self.data_revision.fetch_add(1, Ordering::Relaxed);
         Ok(created)
     }
+
+    fn upcoming_calendar(&self, days: u32) -> Result<Vec<serde_json::Value>> {
+        let events = crate::native_apple::calendar_upcoming(days.clamp(1, 14))?;
+        Ok(events
+            .into_iter()
+            .take(50)
+            .map(|ev| {
+                serde_json::json!({
+                    "title": ev.title,
+                    "start": ev.start,
+                    "calendar": ev.calendar,
+                    "location": ev.location,
+                })
+            })
+            .collect())
+    }
+
+    fn list_browser_tabs(&self, limit: usize) -> Result<Vec<serde_json::Value>> {
+        let raw = crate::browser_bridge::request("get_tabs", &serde_json::json!({}))?;
+        let arr = raw
+            .get("tabs")
+            .and_then(serde_json::Value::as_array)
+            .or_else(|| raw.as_array())
+            .cloned()
+            .unwrap_or_default();
+        Ok(arr
+            .into_iter()
+            .take(limit)
+            .map(|tab| {
+                serde_json::json!({
+                    "title": tab["title"],
+                    "url": tab["url"],
+                    "active": tab["active"],
+                })
+            })
+            .collect())
+    }
+
+    fn list_ai_commands(&self) -> Result<Vec<serde_json::Value>> {
+        let cmds = xcast_core::ai_commands::load_all_commands()?;
+        Ok(cmds
+            .into_iter()
+            .map(|cmd| {
+                serde_json::json!({
+                    "id": cmd.id,
+                    "title": cmd.title,
+                    "subtitle": cmd.subtitle,
+                })
+            })
+            .collect())
+    }
+
+    fn list_approved_mcp_tools(&self) -> Result<Vec<serde_json::Value>> {
+        let approvals = xcast_core::mcp::load_approvals()?;
+        let mut out = Vec::new();
+        for (server, tools) in approvals.approved {
+            for tool in tools {
+                out.push(serde_json::json!({
+                    "server": server,
+                    "tool": tool,
+                }));
+            }
+        }
+        Ok(out)
+    }
 }
 
 fn sanitize_dialog_text(raw: &str, max_chars: usize, preserve_newlines: bool) -> String {
@@ -243,6 +308,7 @@ fn run_native_alert_confirmation(title: &str, message: &str) -> Result<Vec<u8>> 
     if std::env::var_os("XCAST_HEADLESS").is_some() {
         anyhow::bail!("Headless environment cannot display native mutation confirmation");
     }
+    let _guard = crate::window_lifecycle::suppress_inactive_hide();
     let mut child = Command::new("/usr/bin/osascript")
         .arg("-e")
         .arg(include_str!("alert.applescript"))
@@ -289,6 +355,28 @@ pub fn confirm_mcp_mutation(req: &McpMutationRequest) -> bool {
         return false;
     }
     confirm_mcp_mutation_with(req, run_native_alert_confirmation)
+}
+
+/// Fail-closed native macOS confirmation dialog for host-initiated sensitive mutations
+/// (such as AI Chat updating or deleting a local macOS Contact).
+pub fn confirm_host_mutation_dialog(title: &str, message: &str) -> bool {
+    if cfg!(test) || std::env::var_os("XCAST_HEADLESS").is_some() {
+        return false;
+    }
+    let clean_title: String = title
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(120)
+        .collect();
+    let clean_msg: String = message
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .take(1200)
+        .collect();
+    match run_native_alert_confirmation(&clean_title, &clean_msg) {
+        Ok(stdout) => parse_alert_confirmation(&stdout),
+        Err(_) => false,
+    }
 }
 
 /// Manages the lifecycle of XCast's optional local `127.0.0.1` MCP server against `mcp-server.json`.
@@ -661,6 +749,7 @@ mod tests {
             port: 0,
             allow_mutations: false,
             clients: Vec::new(),
+            ..McpServerConfig::default()
         };
         let issued = cfg.create_client_token("Test Client").unwrap();
         save_config_at(&cfg_path, &cfg).unwrap();
@@ -763,6 +852,7 @@ mod tests {
             port: 0,
             allow_mutations: true,
             clients: Vec::new(),
+            ..McpServerConfig::default()
         };
         let issued2 = cfg2.create_client_token("Approved Client").unwrap();
         save_config_at(&cfg_path, &cfg2).unwrap();
