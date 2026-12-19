@@ -92,6 +92,22 @@ impl Store {
             .collect())
     }
 
+    pub fn search_calculator_history(&self, query: &str) -> Result<Vec<CalculationRecord>> {
+        let normalized = query.trim().to_lowercase();
+        let words: Vec<&str> = normalized.split_whitespace().collect();
+        let records = self.calculator_history_records()?;
+        if words.is_empty() {
+            return Ok(records);
+        }
+        Ok(records
+            .into_iter()
+            .filter(|rec| {
+                let hay = format!("{} {}", rec.entry.title, rec.entry.subtitle).to_lowercase();
+                words.iter().all(|w| hay.contains(w))
+            })
+            .collect())
+    }
+
     pub fn pin_calculation(&self, id: &str, pinned: bool) -> Result<()> {
         let updated = self.db.execute(
             "UPDATE calculator_history SET pinned = ?2 WHERE id = ?1",
@@ -208,5 +224,30 @@ mod tests {
         assert!(store.pin_calculation("calculator:missing", true).is_err());
         store.delete_calculation(None).unwrap();
         assert!(store.calculator_history_records().unwrap().is_empty());
+    }
+
+    #[test]
+    fn search_calculator_history_is_unicode_case_insensitive() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("db")).unwrap();
+        for (id, result, expr) in [
+            ("calculator:über fare", "€12.50", "ÜBER fare"),
+            ("calculator:élève score", "95%", "ÉLÈVE score"),
+            ("calculator:москва time", "18:00", "МОСКВА time"),
+        ] {
+            store
+                .record_calculation(&Entry {
+                    id: id.into(),
+                    kind: EntryKind::Calculator,
+                    title: result.into(),
+                    subtitle: expr.into(),
+                    target: result.into(),
+                })
+                .unwrap();
+        }
+        assert_eq!(store.search_calculator_history("über").unwrap().len(), 1);
+        assert_eq!(store.search_calculator_history("ÜBER").unwrap().len(), 1);
+        assert_eq!(store.search_calculator_history("élève").unwrap().len(), 1);
+        assert_eq!(store.search_calculator_history("москва").unwrap().len(), 1);
     }
 }

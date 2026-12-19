@@ -80,9 +80,89 @@ fn matches_date_lead_word(word: &str) -> bool {
     )
 }
 
+fn normalize_cjk_date_units(raw: &str) -> String {
+    let mut s = raw.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    for (dup, single) in [
+        ("年年", "年"),
+        ("月月", "月"),
+        ("日日", "日"),
+        ("天天", "天"),
+        ("周周", "周"),
+        ("个个", "个"),
+    ] {
+        for _ in 0..4 {
+            if !s.contains(dup) {
+                break;
+            }
+            s = s.replace(dup, single);
+        }
+    }
+    s
+}
+
+fn eval_chinese_relative_date(
+    raw: &str,
+    now_local: DateTime<Tz>,
+    today: NaiveDate,
+) -> Option<String> {
+    if !raw.contains(['年', '月', '日', '天', '周']) {
+        return None;
+    }
+    let compact = normalize_cjk_date_units(raw);
+    if let Some((y_str, rest)) = compact.split_once('年') {
+        if let Some((m_str, rest)) = rest.split_once('月') {
+            if let Some(d_str) = rest.strip_suffix('日').or_else(|| rest.strip_suffix('号')) {
+                if !y_str.is_empty()
+                    && !m_str.is_empty()
+                    && !d_str.is_empty()
+                    && y_str.bytes().all(|b| b.is_ascii_digit())
+                    && m_str.bytes().all(|b| b.is_ascii_digit())
+                    && d_str.bytes().all(|b| b.is_ascii_digit())
+                {
+                    let year: i32 = y_str.parse().ok()?;
+                    let month: u32 = m_str.parse().ok()?;
+                    let day: u32 = d_str.parse().ok()?;
+                    let date = NaiveDate::from_ymd_opt(year, month, day)?;
+                    return Some(format_date(date));
+                }
+            }
+        }
+    }
+    let (body, sign) = if let Some(b) = compact
+        .strip_suffix("以后")
+        .or_else(|| compact.strip_suffix("之后"))
+        .or_else(|| compact.strip_suffix('后'))
+    {
+        (b, 1i64)
+    } else {
+        let b = compact
+            .strip_suffix("以前")
+            .or_else(|| compact.strip_suffix("之前"))
+            .or_else(|| compact.strip_suffix('前'))?;
+        (b, -1i64)
+    };
+    let digit_len = body.bytes().take_while(u8::is_ascii_digit).count();
+    if digit_len == 0 || digit_len == body.len() {
+        return None;
+    }
+    let amount: i64 = body[..digit_len].parse().ok()?;
+    let unit_str = body[digit_len..].strip_prefix('个').unwrap_or(&body[digit_len..]);
+    let unit = match unit_str {
+        "年" => DateUnit::Year,
+        "月" => DateUnit::Month,
+        "周" | "星期" => DateUnit::Week,
+        "天" | "日" => DateUnit::Day,
+        _ => return None,
+    };
+    apply_unit_delta(None, now_local, today, amount * sign, unit)
+}
+
 fn could_be_date_expression(trimmed: &str) -> bool {
     if trimmed.is_empty() || trimmed.len() > 256 {
         return false;
+    }
+    if trimmed.contains(['年', '月', '日', '天', '周']) {
+        return true;
     }
     let Some(first_ws) = trimmed.find(char::is_whitespace) else {
         return trimmed.eq_ignore_ascii_case("epoch") || trimmed.eq_ignore_ascii_case("quarter");
@@ -128,6 +208,9 @@ pub(crate) fn calculate_at_with_locale(
     let lower = normalized.to_ascii_lowercase();
     let today = now_local.date_naive();
 
+    if let Some(res) = eval_chinese_relative_date(&normalized, now_local, today) {
+        return Some(res);
+    }
     if let Some(res) = eval_unix_timestamp(&lower, now_local) {
         return Some(res);
     }
@@ -1699,5 +1782,43 @@ mod tests {
         // Cached local timezone path evaluates valid queries deterministically.
         assert!(calculate("epoch").is_some());
         assert!(calculate("quarter").is_some());
+    }
+
+    #[test]
+    fn chinese_relative_dates_and_duplicate_units_normalize_cleanly() {
+        let now = sample_now();
+        let tz = Tz::America__Los_Angeles;
+        assert_eq!(
+            calculate_at("3个月后", now, tz).as_deref(),
+            Some("Tue, Mar 2, 2027")
+        );
+        assert_eq!(
+            calculate_at("2年后", now, tz).as_deref(),
+            Some("Sat, Dec 2, 2028")
+        );
+        assert_eq!(
+            calculate_at("10天后", now, tz).as_deref(),
+            Some("Sat, Dec 12, 2026")
+        );
+        assert_eq!(
+            calculate_at("5天前", now, tz).as_deref(),
+            Some("Fri, Nov 27, 2026")
+        );
+        assert_eq!(
+            calculate_at("3月月后", now, tz),
+            calculate_at("3个月后", now, tz)
+        );
+        assert_eq!(
+            calculate_at("2年年后", now, tz),
+            calculate_at("2年后", now, tz)
+        );
+        assert_eq!(
+            calculate_at("10日日后", now, tz),
+            calculate_at("10天后", now, tz)
+        );
+        assert_eq!(
+            calculate_at("2026年年12月月02日日", now, tz).as_deref(),
+            Some("Wed, Dec 2, 2026")
+        );
     }
 }

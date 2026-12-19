@@ -1588,4 +1588,26 @@ mod tests {
         assert_eq!(view["items"][0]["accessories"][0]["text"], "Active");
         assert_eq!(view["items"][0]["actions"][0]["id"], "deactivate");
     }
+
+    #[test]
+    fn filter_handles_non_ascii_unicode_case_folding() {
+        let mut view = json!({
+            "items": [
+                {"title": "ÜBER Expense", "subtitle": "Receipt"},
+                {"title": "ÉLÈVE Roster", "subtitle": "School"},
+                {"title": "МОСКВА Office", "subtitle": "Branch"}
+            ]
+        });
+        filter(&mut view, "über");
+        assert_eq!(view["items"].as_array().unwrap().len(), 1);
+        assert_eq!(view["items"][0]["title"], "ÜBER Expense");
+
+        filter(&mut view, "élève");
+        assert_eq!(view["items"].as_array().unwrap().len(), 1);
+        assert_eq!(view["items"][0]["title"], "ÉLÈVE Roster");
+
+        filter(&mut view, "москва");
+        assert_eq!(view["items"].as_array().unwrap().len(), 1);
+        assert_eq!(view["items"][0]["title"], "МОСКВА Office");
+    }
 }

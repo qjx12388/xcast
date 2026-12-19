@@ -121,30 +121,177 @@ pub fn parse_weather_query(raw: &str) -> Option<(String, bool)> {
     None
 }
 
-pub fn parse_distance_query(raw: &str) -> Option<(String, String)> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TravelTimeUnit {
+    Seconds,
+    Minutes,
+    Hours,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DistanceQueryOptions {
+    pub origin: String,
+    pub destination: String,
+    pub offset_seconds: i64,
+    pub output_unit: Option<TravelTimeUnit>,
+    pub travel_time_mode: bool,
+}
+
+const MAX_TRAVEL_TIME_OFFSET_SECS: i64 = 365 * 86_400;
+
+fn parse_travel_time_unit(token: &str) -> Option<TravelTimeUnit> {
+    match token.to_ascii_lowercase().as_str() {
+        "s" | "sec" | "secs" | "second" | "seconds" => Some(TravelTimeUnit::Seconds),
+        "m" | "min" | "mins" | "minute" | "minutes" => Some(TravelTimeUnit::Minutes),
+        "h" | "hr" | "hrs" | "hour" | "hours" => Some(TravelTimeUnit::Hours),
+        _ => None,
+    }
+}
+
+fn strip_trailing_travel_unit(body: &str) -> (&str, Option<TravelTimeUnit>) {
+    let lower = body.to_ascii_lowercase();
+    if let Some(idx) = lower.rfind(" in ") {
+        let unit_str = body[idx + 4..].trim();
+        if let Some(unit) = parse_travel_time_unit(unit_str) {
+            return (body[..idx].trim(), Some(unit));
+        }
+    }
+    (body, None)
+}
+
+fn parse_duration_terms(raw: &str) -> Option<i64> {
+    let mut rest = raw.trim();
+    if rest.is_empty() {
+        return None;
+    }
+    let mut total: i64 = 0;
+    let mut matched = false;
+    while !rest.is_empty() {
+        let digits_len = rest
+            .bytes()
+            .take_while(|b| b.is_ascii_digit() || *b == b'.')
+            .count();
+        if digits_len == 0 {
+            return None;
+        }
+        let num: f64 = rest[..digits_len].parse().ok()?;
+        if !num.is_finite() || num < 0.0 {
+            return None;
+        }
+        rest = rest[digits_len..].trim_start();
+        let unit_len = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+        if unit_len == 0 {
+            return None;
+        }
+        let unit = parse_travel_time_unit(&rest[..unit_len])?;
+        let mult = match unit {
+            TravelTimeUnit::Seconds => 1.0,
+            TravelTimeUnit::Minutes => 60.0,
+            TravelTimeUnit::Hours => 3600.0,
+        };
+        let secs = (num * mult).round();
+        if !secs.is_finite() || secs > MAX_TRAVEL_TIME_OFFSET_SECS as f64 {
+            return None;
+        }
+        total = total.checked_add(secs as i64)?;
+        if total > MAX_TRAVEL_TIME_OFFSET_SECS {
+            return None;
+        }
+        rest = rest[unit_len..].trim_start();
+        matched = true;
+    }
+    matched.then_some(total)
+}
+
+fn strip_trailing_travel_offsets(mut body: &str) -> (&str, i64) {
+    let mut total_offset: i64 = 0;
+    for _ in 0..8 {
+        let Some((idx, sign)) = body
+            .rfind(" + ")
+            .map(|i| (i, 1i64))
+            .into_iter()
+            .chain(body.rfind(" - ").map(|i| (i, -1i64)))
+            .max_by_key(|(i, _)| *i)
+        else {
+            break;
+        };
+        let rhs = body[idx + 3..].trim();
+        let Some(secs) = parse_duration_terms(rhs) else {
+            break;
+        };
+        let signed = secs.saturating_mul(sign);
+        let next = total_offset.saturating_add(signed);
+        if next.abs() > MAX_TRAVEL_TIME_OFFSET_SECS {
+            break;
+        }
+        total_offset = next;
+        body = body[..idx].trim();
+    }
+    (body, total_offset)
+}
+
+pub fn parse_distance_query_extended(raw: &str) -> Option<DistanceQueryOptions> {
     let trimmed = raw.trim().strip_prefix('=')?.trim();
     let lower = trimmed.to_ascii_lowercase();
-    let body = if let Some(rest) = lower.strip_prefix("distance between ").map(|_| &trimmed["distance between ".len()..]) {
-        rest.trim()
-    } else if let Some(rest) = lower.strip_prefix("distance from ").map(|_| &trimmed["distance from ".len()..]) {
-        rest.trim()
-    } else if let Some(rest) = lower.strip_prefix("distance ").map(|_| &trimmed["distance ".len()..]) {
-        rest.trim()
+    let (body, travel_time_mode) = if let Some(rest) = lower
+        .strip_prefix("distance between ")
+        .map(|_| &trimmed["distance between ".len()..])
+    {
+        (rest.trim(), false)
+    } else if let Some(rest) = lower
+        .strip_prefix("distance from ")
+        .map(|_| &trimmed["distance from ".len()..])
+    {
+        (rest.trim(), false)
+    } else if let Some(rest) = lower
+        .strip_prefix("distance ")
+        .map(|_| &trimmed["distance ".len()..])
+    {
+        (rest.trim(), false)
+    } else if let Some(rest) = lower
+        .strip_prefix("travel time between ")
+        .map(|_| &trimmed["travel time between ".len()..])
+    {
+        (rest.trim(), true)
+    } else if let Some(rest) = lower
+        .strip_prefix("travel time from ")
+        .map(|_| &trimmed["travel time from ".len()..])
+    {
+        (rest.trim(), true)
+    } else if let Some(rest) = lower
+        .strip_prefix("driving time from ")
+        .map(|_| &trimmed["driving time from ".len()..])
+    {
+        (rest.trim(), true)
     } else {
-        let rest = lower.strip_prefix("travel time from ").map(|_| &trimmed["travel time from ".len()..])?;
-        rest.trim()
+        let rest = lower
+            .strip_prefix("drive time from ")
+            .map(|_| &trimmed["drive time from ".len()..])?;
+        (rest.trim(), true)
     };
+    let (body, output_unit) = strip_trailing_travel_unit(body);
+    let (body, offset_seconds) = strip_trailing_travel_offsets(body);
     let lower_body = body.to_ascii_lowercase();
     for sep in [" to ", " and "] {
         if let Some(idx) = lower_body.find(sep) {
             let a = body[..idx].trim();
             let b = body[idx + sep.len()..].trim();
             if !a.is_empty() && !b.is_empty() && a.len() <= 80 && b.len() <= 80 {
-                return Some((a.to_owned(), b.to_owned()));
+                return Some(DistanceQueryOptions {
+                    origin: a.to_owned(),
+                    destination: b.to_owned(),
+                    offset_seconds,
+                    output_unit,
+                    travel_time_mode,
+                });
             }
         }
     }
     None
+}
+
+pub fn parse_distance_query(raw: &str) -> Option<(String, String)> {
+    parse_distance_query_extended(raw).map(|q| (q.origin, q.destination))
 }
 
 pub fn parse_flight_query(raw: &str) -> Option<String> {
@@ -469,6 +616,102 @@ pub fn format_distance_result(
         title: format!("{origin_name} → {dest_name}: {dist_str}"),
         subtitle: format!("Great-circle distance (geometric){route_note}"),
         copy_value: dist_str,
+        source: "Nominatim / OSRM".into(),
+        fetched_at,
+    }
+}
+
+fn format_adjusted_duration(seconds: f64, unit: Option<TravelTimeUnit>) -> String {
+    let clamped = seconds.max(0.0);
+    match unit {
+        Some(TravelTimeUnit::Seconds) => format!("{} seconds", clamped.round() as u64),
+        Some(TravelTimeUnit::Minutes) => {
+            let mins = clamped / 60.0;
+            if (mins - mins.round()).abs() < 0.05 {
+                format!("{} minutes", mins.round() as u64)
+            } else {
+                format!("{mins:.1} minutes")
+            }
+        }
+        Some(TravelTimeUnit::Hours) => {
+            let hrs = clamped / 3600.0;
+            format!("{hrs:.2} hours")
+        }
+        None => {
+            let mins = (clamped / 60.0).round() as u64;
+            let hrs = mins / 60;
+            let rem = mins % 60;
+            if hrs > 0 {
+                format!("{hrs}h {rem}m")
+            } else {
+                format!("{mins}m")
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn format_distance_result_adjusted(
+    origin_name: &str,
+    dest_name: &str,
+    geometric_km: f64,
+    route_meters: Option<f64>,
+    route_seconds: Option<f64>,
+    metric: bool,
+    offset_seconds: i64,
+    output_unit: Option<TravelTimeUnit>,
+    travel_time_mode: bool,
+    fetched_at: i64,
+) -> OnlineCalcResult {
+    if offset_seconds == 0 && output_unit.is_none() && !travel_time_mode {
+        return format_distance_result(
+            origin_name,
+            dest_name,
+            geometric_km,
+            route_meters,
+            route_seconds,
+            metric,
+            fetched_at,
+        );
+    }
+    let dist_str = if metric {
+        format!("{geometric_km:.1} km")
+    } else {
+        format!("{:.1} mi", geometric_km * 0.621371)
+    };
+    let Some(base_secs) = route_seconds.filter(|s| s.is_finite() && *s > 0.0) else {
+        return format_distance_result(
+            origin_name,
+            dest_name,
+            geometric_km,
+            route_meters,
+            route_seconds,
+            metric,
+            fetched_at,
+        );
+    };
+    let adjusted_secs = (base_secs + offset_seconds as f64).max(0.0);
+    let dur_str = format_adjusted_duration(adjusted_secs, output_unit);
+    let road = route_meters
+        .filter(|m| m.is_finite() && *m > 0.0)
+        .map(|m| {
+            if metric {
+                format!(" · Driving route {:.1} km", m / 1000.0)
+            } else {
+                format!(" · Driving route {:.1} mi", (m / 1000.0) * 0.621371)
+            }
+        })
+        .unwrap_or_default();
+    let offset_note = if offset_seconds != 0 {
+        let sign = if offset_seconds > 0 { "+" } else { "-" };
+        format!(" (base {} {sign} {})", format_adjusted_duration(base_secs, None), format_adjusted_duration(offset_seconds.abs() as f64, None))
+    } else {
+        String::new()
+    };
+    OnlineCalcResult {
+        title: format!("{origin_name} → {dest_name}: {dur_str}"),
+        subtitle: format!("Travel time{offset_note} · Great-circle {dist_str}{road} (non-live traffic)"),
+        copy_value: dur_str,
         source: "Nominatim / OSRM".into(),
         fetched_at,
     }
@@ -911,7 +1154,19 @@ mod network {
                 let route_dur = route
                     .as_ref()
                     .and_then(|r| r["routes"][0]["duration"].as_f64());
-                format_distance_result(&label_a, &label_b, geom_km, route_dist, route_dur, settings.metric, now)
+                let ext = parse_distance_query_extended(raw);
+                format_distance_result_adjusted(
+                    &label_a,
+                    &label_b,
+                    geom_km,
+                    route_dist,
+                    route_dur,
+                    settings.metric,
+                    ext.as_ref().map_or(0, |e| e.offset_seconds),
+                    ext.as_ref().and_then(|e| e.output_unit),
+                    ext.as_ref().is_some_and(|e| e.travel_time_mode),
+                    now,
+                )
             }
             OnlineCalcQuery::Flight { code } => {
                 let Some(endpoint) = settings
@@ -1293,5 +1548,79 @@ mod tests {
         secure.save_to(&path)?;
         assert_eq!(OnlineCalculatorSettings::load_from(&path)?, secure);
         Ok(())
+    }
+
+    #[test]
+    fn extended_distance_and_travel_time_arithmetic_and_units() {
+        let q1 = parse_distance_query_extended("= travel time from NYC to Boston + 2h").unwrap();
+        assert_eq!(q1.origin, "NYC");
+        assert_eq!(q1.destination, "Boston");
+        assert_eq!(q1.offset_seconds, 7200);
+        assert_eq!(q1.output_unit, None);
+        assert!(q1.travel_time_mode);
+
+        let q2 = parse_distance_query_extended(
+            "= travel time from NYC to Boston - 15m in minutes",
+        )
+        .unwrap();
+        assert_eq!(q2.offset_seconds, -900);
+        assert_eq!(q2.output_unit, Some(TravelTimeUnit::Minutes));
+
+        let q3 =
+            parse_distance_query_extended("= distance from Paris to Lyon in hours").unwrap();
+        assert_eq!(q3.origin, "Paris");
+        assert_eq!(q3.destination, "Lyon");
+        assert_eq!(q3.offset_seconds, 0);
+        assert_eq!(q3.output_unit, Some(TravelTimeUnit::Hours));
+        assert!(!q3.travel_time_mode);
+
+        let q4 =
+            parse_distance_query_extended("= drive time from SF to LA + 1h 30m").unwrap();
+        assert_eq!(q4.offset_seconds, 5400);
+        assert_eq!(parse_distance_query("= travel time from NYC to Boston + 2h"), Some(("NYC".into(), "Boston".into())));
+
+        let res = format_distance_result_adjusted(
+            "NYC",
+            "Boston",
+            306.0,
+            Some(346_000.0),
+            Some(14_400.0),
+            true,
+            7200,
+            None,
+            true,
+            100,
+        );
+        assert_eq!(res.copy_value, "6h 0m");
+        assert!(res.title.contains("6h 0m"));
+        assert!(res.subtitle.contains("base 4h 0m + 2h 0m"));
+
+        let mins = format_distance_result_adjusted(
+            "NYC",
+            "Boston",
+            306.0,
+            Some(346_000.0),
+            Some(5400.0),
+            true,
+            -900,
+            Some(TravelTimeUnit::Minutes),
+            true,
+            100,
+        );
+        assert_eq!(mins.copy_value, "75 minutes");
+
+        let hrs = format_distance_result_adjusted(
+            "Paris",
+            "Lyon",
+            392.0,
+            Some(465_000.0),
+            Some(16_200.0),
+            true,
+            0,
+            Some(TravelTimeUnit::Hours),
+            false,
+            100,
+        );
+        assert_eq!(hrs.copy_value, "4.50 hours");
     }
 }

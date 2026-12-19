@@ -12,6 +12,26 @@ use std::{
 const MAX_BYTES: u64 = 128 * 1024;
 const TTL: u64 = 24 * 60 * 60;
 const HOST: &str = "api.frankfurter.dev";
+const CRYPTO_MAX_BYTES: u64 = 64 * 1024;
+const CRYPTO_TTL: u64 = 5 * 60;
+const CRYPTO_HOST: &str = "api.coingecko.com";
+
+pub const SUPPORTED_CRYPTO: &[(&str, &str)] = &[
+    ("BTC", "bitcoin"),
+    ("ETH", "ethereum"),
+    ("SOL", "solana"),
+    ("USDC", "usd-coin"),
+    ("USDT", "tether"),
+    ("HYPE", "hyperliquid"),
+    ("ZEC", "zcash"),
+    ("DAI", "dai"),
+    ("NEAR", "near"),
+    ("SUI", "sui"),
+    ("HBAR", "hedera-hashgraph"),
+    ("TAO", "bittensor"),
+    ("CRO", "crypto-com-chain"),
+    ("QNT", "quant-network"),
+];
 
 #[derive(Debug, PartialEq)]
 struct Query {
@@ -24,6 +44,15 @@ fn code(value: &str) -> bool {
     value.len() == 3 && value.bytes().all(|ch| ch.is_ascii_uppercase())
 }
 
+pub fn is_crypto_ticker(value: &str) -> bool {
+    let upper = value.to_ascii_uppercase();
+    SUPPORTED_CRYPTO.iter().any(|(ticker, _)| *ticker == upper)
+}
+
+fn ticker_code(value: &str) -> bool {
+    code(value) || is_crypto_ticker(value)
+}
+
 fn parse(query: &str) -> Option<Query> {
     let words: Vec<_> = query.trim().strip_prefix('=')?.split_whitespace().collect();
     if words.len() != 4 || !matches!(words[2].to_ascii_lowercase().as_str(), "to" | "in") {
@@ -32,7 +61,8 @@ fn parse(query: &str) -> Option<Query> {
     let from = words[1].to_ascii_uppercase();
     let to = words[3].to_ascii_uppercase();
     // Three-letter physical units (e.g. lbs) still belong to the local calculator.
-    if crate::convert_units(&words.join(" ")).is_some() || !code(&from) || !code(&to) {
+    if crate::convert_units(&words.join(" ")).is_some() || !ticker_code(&from) || !ticker_code(&to)
+    {
         return None;
     }
     let amount: f64 = words[0].parse().ok()?;
@@ -41,6 +71,53 @@ fn parse(query: &str) -> Option<Query> {
 
 pub fn is_query(query: &str) -> bool {
     parse(query).is_some()
+}
+
+pub fn is_crypto_query(query: &str) -> bool {
+    parse(query).is_some_and(|q| is_crypto_ticker(&q.from) || is_crypto_ticker(&q.to))
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CryptoRates {
+    pub fetched_at: u64,
+    pub usd_prices: HashMap<String, f64>,
+}
+
+impl CryptoRates {
+    fn fresh(&self, at: u64) -> bool {
+        self.fetched_at <= at && at - self.fetched_at < CRYPTO_TTL
+    }
+}
+
+pub fn convert_crypto_amount(
+    amount: f64,
+    from: &str,
+    to: &str,
+    crypto_usd: &HashMap<String, f64>,
+    fiat_eur_rates: Option<&HashMap<String, f64>>,
+) -> Option<f64> {
+    if !amount.is_finite() {
+        return None;
+    }
+    let unit_usd = |ticker: &str| -> Option<f64> {
+        let upper = ticker.to_ascii_uppercase();
+        let price = if upper == "USD" {
+            1.0
+        } else if is_crypto_ticker(&upper) {
+            *crypto_usd.get(&upper)?
+        } else {
+            let rates = fiat_eur_rates?;
+            let usd_per_eur = *rates.get("USD")?;
+            if upper == "EUR" {
+                usd_per_eur
+            } else {
+                usd_per_eur / *rates.get(&upper)?
+            }
+        };
+        (price.is_finite() && price > 0.0).then_some(price)
+    };
+    let result = amount * unit_usd(from)? / unit_usd(to)?;
+    result.is_finite().then_some(result)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -133,6 +210,10 @@ pub struct Currency {
     pending: bool,
     last_attempt: Option<Instant>,
     error: Option<String>,
+    crypto_cache: Option<CryptoRates>,
+    crypto_pending: bool,
+    crypto_last_attempt: Option<Instant>,
+    crypto_error: Option<String>,
 }
 
 impl Currency {
@@ -156,11 +237,20 @@ impl Currency {
             pending: false,
             last_attempt: None,
             error: None,
+            crypto_cache: None,
+            crypto_pending: false,
+            crypto_last_attempt: None,
+            crypto_error: None,
         }
     }
 
     pub fn begin(&mut self, query: &str) -> bool {
-        if !is_query(query)
+        let Some(parsed) = parse(query) else {
+            return false;
+        };
+        let needs_fiat = (!is_crypto_ticker(&parsed.from) && parsed.from != "USD")
+            || (!is_crypto_ticker(&parsed.to) && parsed.to != "USD");
+        if !needs_fiat
             || self.pending
             || self.cache.as_ref().is_some_and(|cache| cache.fresh(now()))
             || self
@@ -173,6 +263,37 @@ impl Currency {
         self.last_attempt = Some(Instant::now());
         self.error = None;
         true
+    }
+
+    pub fn begin_crypto(&mut self, query: &str, online_enabled: bool) -> bool {
+        if !online_enabled
+            || !is_crypto_query(query)
+            || self.crypto_pending
+            || self
+                .crypto_cache
+                .as_ref()
+                .is_some_and(|cache| cache.fresh(now()))
+            || self
+                .crypto_last_attempt
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(60))
+        {
+            return false;
+        }
+        self.crypto_pending = true;
+        self.crypto_last_attempt = Some(Instant::now());
+        self.crypto_error = None;
+        true
+    }
+
+    pub fn finish_crypto(&mut self, result: Result<CryptoRates>) {
+        self.crypto_pending = false;
+        match result {
+            Ok(rates) => {
+                self.crypto_cache = Some(rates);
+                self.crypto_error = None;
+            }
+            Err(error) => self.crypto_error = Some(format!("Crypto prices unavailable: {error}")),
+        }
     }
 
     pub fn finish(&mut self, result: Result<Cache>) {
@@ -202,9 +323,78 @@ impl Currency {
     }
 
     pub fn result(&self, query: &str) -> (Option<Entry>, Option<String>) {
+        self.result_with_online(query, false)
+    }
+
+    pub fn result_with_online(
+        &self,
+        query: &str,
+        online_enabled: bool,
+    ) -> (Option<Entry>, Option<String>) {
         let Some(query) = parse(query) else {
             return (None, None);
         };
+        if is_crypto_ticker(&query.from) || is_crypto_ticker(&query.to) {
+            if !online_enabled {
+                return (
+                    None,
+                    Some(
+                        "Enable Online Calculator in Settings for live crypto prices (CoinGecko)"
+                            .into(),
+                    ),
+                );
+            }
+            let needs_fiat = (!is_crypto_ticker(&query.from) && query.from != "USD")
+                || (!is_crypto_ticker(&query.to) && query.to != "USD");
+            let Some(crypto) = &self.crypto_cache else {
+                return (
+                    None,
+                    Some(
+                        self.crypto_error
+                            .clone()
+                            .unwrap_or_else(|| "Loading crypto prices…".into()),
+                    ),
+                );
+            };
+            if needs_fiat && self.cache.is_none() {
+                return (
+                    None,
+                    Some(
+                        self.error
+                            .clone()
+                            .unwrap_or_else(|| "Loading exchange rates…".into()),
+                    ),
+                );
+            }
+            if let Some(value) = convert_crypto_amount(
+                query.amount,
+                &query.from,
+                &query.to,
+                &crypto.usd_prices,
+                self.cache.as_ref().map(|c| &c.data.rates),
+            ) {
+                let value = format_conversion(value);
+                let cached = if crypto.fresh(now()) {
+                    ""
+                } else {
+                    " · cached/offline"
+                };
+                return (
+                    Some(Entry {
+                        id: "calculator:currency".into(),
+                        kind: EntryKind::Calculator,
+                        title: format!("{value} {}", query.to),
+                        target: value,
+                        subtitle: format!("Copy result · CoinGecko{cached}"),
+                    }),
+                    None,
+                );
+            }
+            return (
+                None,
+                Some("Currency unsupported or result out of range (CoinGecko)".into()),
+            );
+        }
         if let Some(cache) = &self.cache {
             if let Some(value) = cache.data.convert(&query) {
                 let value = format_conversion(value);
@@ -278,6 +468,59 @@ pub fn fetch() -> Result<Cache> {
     Ok(Cache {
         fetched_at: now(),
         data,
+    })
+}
+
+pub fn fetch_crypto_rates() -> Result<CryptoRates> {
+    // Fixed host and fixed 14-coin query: user-typed text is never sent to CoinGecko.
+    let address = (CRYPTO_HOST, 443)
+        .to_socket_addrs()?
+        .find(|address| !crate::ai::is_blocked_ip(address.ip()))
+        .context("Crypto price host has no public address")?;
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .resolve(CRYPTO_HOST, address)
+        .build()?;
+    let ids = SUPPORTED_CRYPTO
+        .iter()
+        .map(|(_, id)| *id)
+        .collect::<Vec<_>>()
+        .join(",");
+    let url = format!("https://{CRYPTO_HOST}/api/v3/simple/price?ids={ids}&vs_currencies=usd");
+    let mut response = client.get(url).send()?.error_for_status()?;
+    if response
+        .content_length()
+        .is_some_and(|size| size > CRYPTO_MAX_BYTES)
+    {
+        bail!("Crypto price response exceeds size limit");
+    }
+    let mut bytes = Vec::new();
+    (&mut response)
+        .take(CRYPTO_MAX_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > CRYPTO_MAX_BYTES {
+        bail!("Crypto price response exceeds size limit");
+    }
+    let payload: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let mut usd_prices = HashMap::new();
+    for (ticker, id) in SUPPORTED_CRYPTO {
+        if let Some(price) = payload
+            .get(*id)
+            .and_then(|v| v.get("usd"))
+            .and_then(serde_json::Value::as_f64)
+            .filter(|p| p.is_finite() && *p > 0.0)
+        {
+            usd_prices.insert((*ticker).to_owned(), price);
+        }
+    }
+    if usd_prices.is_empty() {
+        bail!("No valid crypto prices returned");
+    }
+    Ok(CryptoRates {
+        fetched_at: now(),
+        usd_prices,
     })
 }
 
@@ -378,5 +621,65 @@ mod tests {
         assert!(entry.subtitle.contains("2026-11-04 · cached/offline"));
         assert!(!reopened.begin("= 1 EUR to USD"));
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn crypto_tickers_conversion_and_offline_gate() {
+        assert_eq!(SUPPORTED_CRYPTO.len(), 14);
+        for ticker in ["USDC", "USDT", "HYPE", "NEAR", "HBAR", "BTC", "QNT"] {
+            assert!(is_crypto_ticker(ticker), "{ticker}");
+        }
+        assert_eq!(
+            parse("= 250 usdc to hype"),
+            Some(Query {
+                amount: 250.,
+                from: "USDC".into(),
+                to: "HYPE".into(),
+            })
+        );
+        assert!(is_crypto_query("= 2 hbar to usd"));
+        assert!(!is_crypto_query("= 10 usd to eur"));
+
+        let mut crypto_usd = HashMap::new();
+        crypto_usd.insert("BTC".into(), 100_000.0);
+        crypto_usd.insert("ETH".into(), 4_000.0);
+        crypto_usd.insert("USDC".into(), 1.0);
+        let fiat = cache().data.rates;
+        assert_eq!(
+            convert_crypto_amount(2.0, "BTC", "USD", &crypto_usd, None),
+            Some(200_000.0)
+        );
+        assert_eq!(
+            convert_crypto_amount(1.0, "BTC", "ETH", &crypto_usd, None),
+            Some(25.0)
+        );
+        assert!(
+            (convert_crypto_amount(1.2, "BTC", "EUR", &crypto_usd, Some(&fiat)).unwrap()
+                - 100_000.0)
+                .abs()
+                < 1e-6
+        );
+        assert!(
+            (convert_crypto_amount(120_000.0, "USD", "BTC", &crypto_usd, None).unwrap() - 1.2)
+                .abs()
+                < 1e-9
+        );
+
+        let path =
+            std::env::temp_dir().join(format!("xcast-crypto-test-{}.json", uuid::Uuid::new_v4()));
+        let mut state = Currency::new(path);
+        assert!(!state.begin_crypto("= 1 BTC to USD", false));
+        assert!(!state.begin("= 1 BTC to USD"));
+        let (entry, msg) = state.result_with_online("= 1 BTC to USD", false);
+        assert!(entry.is_none());
+        assert!(msg.unwrap().contains("Enable Online Calculator"));
+        assert!(state.begin_crypto("= 1 BTC to USD", true));
+        state.finish_crypto(Ok(CryptoRates {
+            fetched_at: now(),
+            usd_prices: crypto_usd,
+        }));
+        let (entry, msg) = state.result_with_online("= 1 BTC to USD", true);
+        assert!(msg.is_none());
+        assert_eq!(entry.unwrap().title, "100000 USD");
     }
 }

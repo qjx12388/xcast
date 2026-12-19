@@ -162,6 +162,77 @@ impl Parser {
 
 pub(crate) fn calculate(expression: &str) -> Option<String> {
     calculate_inner(expression, false)
+        .or_else(|| try_eval_space_separated_currency_sum(expression))
+}
+
+fn parse_standalone_money_token(token: &str) -> Option<(BigRational, &'static str)> {
+    let symbol_for_code = |code: &str| match code {
+        "usd" => Some("$"),
+        "eur" => Some("€"),
+        "gbp" => Some("£"),
+        "jpy" => Some("¥"),
+        _ => None,
+    };
+    let (num_part, symbol) = if let Some(rest) = token.strip_prefix('$') {
+        (rest, "$")
+    } else if let Some(rest) = token.strip_prefix('€') {
+        (rest, "€")
+    } else if let Some(rest) = token.strip_prefix('£') {
+        (rest, "£")
+    } else if let Some(rest) = token.strip_prefix('¥') {
+        (rest, "¥")
+    } else if let Some(rest) = token.strip_suffix('$') {
+        (rest, "$")
+    } else if let Some(rest) = token.strip_suffix('€') {
+        (rest, "€")
+    } else if let Some(rest) = token.strip_suffix('£') {
+        (rest, "£")
+    } else if let Some(rest) = token.strip_suffix('¥') {
+        (rest, "¥")
+    } else if token.len() > 3 && token.is_ascii() {
+        let head = token[..3].to_ascii_lowercase();
+        let tail = token[token.len() - 3..].to_ascii_lowercase();
+        if let Some(sym) = symbol_for_code(&head) {
+            (&token[3..], sym)
+        } else {
+            let sym = symbol_for_code(&tail)?;
+            (&token[..token.len() - 3], sym)
+        }
+    } else {
+        return None;
+    };
+    if num_part.is_empty()
+        || !num_part
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b','))
+    {
+        return None;
+    }
+    Some((checked(number(num_part)?)?, symbol))
+}
+
+pub(crate) fn try_eval_space_separated_currency_sum(expression: &str) -> Option<String> {
+    if expression.len() > 512 {
+        return None;
+    }
+    let tokens: Vec<&str> = expression.split_whitespace().collect();
+    if !(2..=128).contains(&tokens.len()) {
+        return None;
+    }
+    let mut sum = BigRational::zero();
+    let mut currency: Option<&'static str> = None;
+    for token in tokens {
+        let (amount, sym) = parse_standalone_money_token(token)?;
+        if let Some(prev) = currency {
+            if prev != sym {
+                return None;
+            }
+        } else {
+            currency = Some(sym);
+        }
+        sum = checked(sum + amount)?;
+    }
+    format_currency(&sum, currency?)
 }
 
 pub(crate) fn arithmetic(expression: &str) -> Option<String> {
@@ -323,5 +394,20 @@ mod tests {
             assert!(super::arithmetic(query).is_none(), "{query}");
         }
         assert!(super::integer_power(&super::number("9999999999999999999999999999").unwrap(), 1024).is_none());
+    }
+
+    #[test]
+    fn space_separated_currency_sum_handles_same_currency_and_rejects_invalid() {
+        assert_eq!(calculate("$39.42 $2,035.24").as_deref(), Some("$2,074.66"));
+        assert_eq!(calculate("€10 €20.50 €4.50").as_deref(), Some("€35.00"));
+        assert_eq!(calculate("¥1,000 ¥250").as_deref(), Some("¥1,250"));
+        assert_eq!(calculate("USD10.25 4.75USD").as_deref(), Some("$15.00"));
+        assert_eq!(
+            crate::calculator_entry("$39.42 $2,035.24").unwrap().title,
+            "$2,074.66"
+        );
+        for invalid in ["$10 €20", "$10 20", "$10", "$10 -$5", "10 20", "$1,20 $3"] {
+            assert!(super::try_eval_space_separated_currency_sum(invalid).is_none(), "{invalid}");
+        }
     }
 }
