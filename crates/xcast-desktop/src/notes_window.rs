@@ -17,12 +17,14 @@ use std::{
 use xcast_core::{
     notes::{
         fold_markdown_headings, import_note_asset, insert_formatting, note_assets_dir, note_stats,
-        parse_checklists, parse_heading_sections, resolve_note_asset_path, toggle_checklist_item,
-        visible_heading_sections, ChecklistItem, HeadingSection, MarkdownInsert, NoteRecord,
-        NoteSort, NoteStats,
+        parse_checklists, parse_heading_sections, reorder_list_item, resolve_note_asset_path,
+        toggle_and_sort_checklist_item, visible_heading_sections,
+        ChecklistItem, HeadingSection, MarkdownInsert, NoteRecord, NoteSort, NoteStats,
     },
     Store,
 };
+#[cfg(test)]
+use xcast_core::notes::toggle_checklist_item;
 
 use crate::{clipboard, i18n, input::TextInput, markdown, theme};
 
@@ -92,11 +94,22 @@ const NS_WINDOW_SHARING_NONE: usize = 0;
 const NS_WINDOW_SHARING_READ_ONLY: usize = 1;
 const NS_NORMAL_WINDOW_LEVEL: isize = 0;
 const NS_FLOATING_WINDOW_LEVEL: isize = 3;
+const NS_WINDOW_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES: usize = 1 << 0;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotesWindowPreferences {
     #[serde(default)]
     pub hide_while_screen_recording: bool,
+    #[serde(default)]
+    pub auto_sort_checked: bool,
+}
+
+fn window_collection_behavior_raw(current: usize, floating: bool) -> usize {
+    if floating {
+        current | NS_WINDOW_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES
+    } else {
+        current & !NS_WINDOW_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES
+    }
 }
 
 impl NotesWindowPreferences {
@@ -261,6 +274,9 @@ fn apply_window_floating(identity: &NativeNotesWindowIdentity, floating: bool) -
         }
         let level: isize = window_level_raw(floating);
         let _: () = msg_send![window, setLevel: level];
+        let current_behavior: usize = msg_send![window, collectionBehavior];
+        let next_behavior = window_collection_behavior_raw(current_behavior, floating);
+        let _: () = msg_send![window, setCollectionBehavior: next_behavior];
         true
     }
 }
@@ -431,6 +447,7 @@ pub struct NotesWindow {
     view_mode: NotesViewMode,
     float_on_top: bool,
     hide_while_recording: bool,
+    auto_sort_checked: bool,
     native_window: NativeNotesWindowIdentity,
     collapsed_headings: HashMap<String, BTreeSet<usize>>,
     syncing_inputs: bool,
@@ -554,6 +571,7 @@ impl NotesWindow {
             view_mode: NotesViewMode::Split,
             float_on_top: false,
             hide_while_recording: prefs.hide_while_screen_recording,
+            auto_sort_checked: prefs.auto_sort_checked,
             native_window,
             collapsed_headings: HashMap::new(),
             syncing_inputs: false,
@@ -888,13 +906,50 @@ impl NotesWindow {
 
     fn toggle_checklist(&mut self, checklist_index: usize, cx: &mut Context<Self>) {
         let body = self.body_input.read(cx).text().to_owned();
-        if let Some(updated) = toggle_checklist_item(&body, checklist_index) {
+        if let Some(updated) =
+            toggle_and_sort_checklist_item(&body, checklist_index, self.auto_sort_checked)
+        {
             self.syncing_inputs = true;
             self.body_input
                 .update(cx, |input, cx| input.set_text(&updated, cx));
             self.syncing_inputs = false;
             self.autosave_active(cx);
         }
+    }
+
+    fn move_checklist_line(&mut self, checklist_index: usize, move_up: bool, cx: &mut Context<Self>) {
+        let body = self.body_input.read(cx).text().to_owned();
+        let Some(line_idx) = parse_checklists(&body)
+            .get(checklist_index)
+            .map(|item| item.line_index)
+        else {
+            return;
+        };
+        if let Some(updated) = reorder_list_item(&body, line_idx, move_up) {
+            self.syncing_inputs = true;
+            self.body_input
+                .update(cx, |input, cx| input.set_text(&updated, cx));
+            self.syncing_inputs = false;
+            self.autosave_active(cx);
+        }
+    }
+
+    fn toggle_auto_sort_checked(&mut self, cx: &mut Context<Self>) {
+        self.auto_sort_checked = !self.auto_sort_checked;
+        let prefs = NotesWindowPreferences {
+            hide_while_screen_recording: self.hide_while_recording,
+            auto_sort_checked: self.auto_sort_checked,
+        };
+        if let Err(error) = prefs.save_default() {
+            self.status = Some(format!("Failed to save Notes preferences: {error}"));
+        } else {
+            self.status = Some(i18n::text(if self.auto_sort_checked {
+                "Auto-sort checked tasks enabled"
+            } else {
+                "Auto-sort checked tasks disabled"
+            }));
+        }
+        cx.notify();
     }
 
     fn ensure_native_window_bound(&mut self, window: &mut Window) {
@@ -931,6 +986,7 @@ impl NotesWindow {
         }
         let prefs = NotesWindowPreferences {
             hide_while_screen_recording: self.hide_while_recording,
+            auto_sort_checked: self.auto_sort_checked,
         };
         if let Err(error) = prefs.save_default() {
             self.status = Some(error.to_string());
@@ -1007,9 +1063,71 @@ impl NotesWindow {
         let resolved_assets = &cache.resolved_assets;
         let mut checklist_cursor = 0usize;
         let mut heading_cursor = 0usize;
-        let mut out = Vec::with_capacity(blocks.len());
+        let groups = markdown::group_markdown_blocks(blocks);
+        let mut out = Vec::with_capacity(groups.len());
 
-        for (block_idx, block) in blocks.iter().enumerate() {
+        let render_table_row = |block: &markdown::Block, cells: &[String], is_header: bool| {
+            let mut row = div().flex().w_full().border_b_1().border_color(colors.border);
+            for (cell_idx, cell) in cells.iter().enumerate() {
+                let cell_spans = block
+                    .table_spans
+                    .get(cell_idx)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                row = row.child(
+                    div()
+                        .flex_1()
+                        .px_2()
+                        .py_1()
+                        .text_xs()
+                        .when(is_header, |d| d.font_weight(gpui::FontWeight::BOLD).bg(colors.surface))
+                        .text_color(colors.text)
+                        .child(markdown::styled_text(cell.clone(), cell_spans, colors)),
+                );
+            }
+            row
+        };
+
+        for (group_idx, group) in groups.into_iter().enumerate() {
+            if let markdown::MarkdownBlockGroup::Table { header, rows } = group {
+                let sticky = rows.len() > 6;
+                let mut table = div()
+                    .w_full()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(colors.border)
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col();
+                if let Some(h_idx) = header {
+                    if let BlockKind::TableHeader(cells) = &blocks[h_idx].kind {
+                        table = table.child(render_table_row(&blocks[h_idx], cells, true));
+                    }
+                }
+                let mut body = div().flex().flex_col().w_full();
+                for r_idx in rows {
+                    if let BlockKind::TableRow(cells) = &blocks[r_idx].kind {
+                        body = body.child(render_table_row(&blocks[r_idx], cells, false));
+                    }
+                }
+                if sticky {
+                    table = table.child(
+                        div()
+                            .id(("notes-table-scroll", group_idx as u64))
+                            .max_h(px(280.))
+                            .overflow_y_scroll()
+                            .child(body),
+                    );
+                } else {
+                    table = table.child(body);
+                }
+                out.push(table.into_any_element());
+                continue;
+            }
+            let markdown::MarkdownBlockGroup::Single(block_idx) = group else {
+                continue;
+            };
+            let block = &blocks[block_idx];
             match &block.kind {
                 BlockKind::Image { source, .. } => {
                     if let Some(local_path) = resolved_assets.get(source).and_then(|p| p.clone()) {
@@ -1055,37 +1173,86 @@ impl NotesWindow {
                             let checked = item.checked;
                             list_col = list_col.child(
                                 div()
-                                    .id(("note-check", (block_idx as u64) * 1024 + orig_idx as u64))
                                     .flex()
                                     .items_center()
-                                    .gap_2()
-                                    .px_2()
-                                    .py(px(2.))
-                                    .rounded(px(4.))
-                                    .cursor_pointer()
-                                    .hover(|style| style.bg(colors.hover))
-                                    .on_mouse_down(
-                                        gpui::MouseButton::Left,
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.toggle_checklist(orig_idx, cx);
-                                        }),
+                                    .justify_between()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .id(("note-check", (block_idx as u64) * 1024 + orig_idx as u64))
+                                            .flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .items_center()
+                                            .gap_2()
+                                            .px_2()
+                                            .py(px(2.))
+                                            .rounded(px(4.))
+                                            .cursor_pointer()
+                                            .hover(|style| style.bg(colors.hover))
+                                            .on_mouse_down(
+                                                gpui::MouseButton::Left,
+                                                cx.listener(move |this, _, _, cx| {
+                                                    this.toggle_checklist(orig_idx, cx);
+                                                }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(if checked { colors.focus } else { colors.muted })
+                                                    .child(if checked { "☑" } else { "☐" }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(if checked { colors.muted } else { colors.text })
+                                                    .child(markdown::styled_checklist_from_parts(
+                                                        item.plain_text.clone(),
+                                                        &item.spans,
+                                                        checked,
+                                                        colors,
+                                                    )),
+                                            ),
                                     )
                                     .child(
                                         div()
-                                            .text_sm()
-                                            .text_color(if checked { colors.focus } else { colors.muted })
-                                            .child(if checked { "☑" } else { "☐" }),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(if checked { colors.muted } else { colors.text })
-                                            .child(markdown::styled_checklist_from_parts(
-                                                item.plain_text.clone(),
-                                                &item.spans,
-                                                checked,
-                                                colors,
-                                            )),
+                                            .flex()
+                                            .items_center()
+                                            .gap_0p5()
+                                            .child(
+                                                div()
+                                                    .id(("note-check-up", (block_idx as u64) * 1024 + orig_idx as u64))
+                                                    .px_1()
+                                                    .rounded(px(3.))
+                                                    .cursor_pointer()
+                                                    .text_xs()
+                                                    .text_color(colors.muted)
+                                                    .hover(|s| s.bg(colors.hover).text_color(colors.text))
+                                                    .child("↑")
+                                                    .on_mouse_down(
+                                                        gpui::MouseButton::Left,
+                                                        cx.listener(move |this, _, _, cx| {
+                                                            this.move_checklist_line(orig_idx, true, cx);
+                                                        }),
+                                                    ),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id(("note-check-dn", (block_idx as u64) * 1024 + orig_idx as u64))
+                                                    .px_1()
+                                                    .rounded(px(3.))
+                                                    .cursor_pointer()
+                                                    .text_xs()
+                                                    .text_color(colors.muted)
+                                                    .hover(|s| s.bg(colors.hover).text_color(colors.text))
+                                                    .child("↓")
+                                                    .on_mouse_down(
+                                                        gpui::MouseButton::Left,
+                                                        cx.listener(move |this, _, _, cx| {
+                                                            this.move_checklist_line(orig_idx, false, cx);
+                                                        }),
+                                                    ),
+                                            ),
                                     ),
                             );
                         } else {
@@ -1212,28 +1379,7 @@ impl NotesWindow {
                             .into_any_element(),
                     );
                 }
-                BlockKind::TableHeader(cells) | BlockKind::TableRow(cells) => {
-                    let is_header = matches!(block.kind, BlockKind::TableHeader(_));
-                    let mut row = div().flex().w_full().border_b_1().border_color(colors.border);
-                    for (cell_idx, cell) in cells.iter().enumerate() {
-                        let cell_spans = block
-                            .table_spans
-                            .get(cell_idx)
-                            .map(Vec::as_slice)
-                            .unwrap_or(&[]);
-                        row = row.child(
-                            div()
-                                .flex_1()
-                                .px_2()
-                                .py_1()
-                                .text_xs()
-                                .when(is_header, |d| d.font_weight(gpui::FontWeight::BOLD).bg(colors.surface))
-                                .text_color(colors.text)
-                                .child(markdown::styled_text(cell.clone(), cell_spans, colors)),
-                        );
-                    }
-                    out.push(row.into_any_element());
-                }
+                BlockKind::TableHeader(_) | BlockKind::TableRow(_) => {}
                 BlockKind::Paragraph => {
                     out.push(
                         div()
@@ -1586,6 +1732,20 @@ impl Render for NotesWindow {
                                     .child(div().flex_1().min_w_0().child(self.title_input.clone()))
                                     .child(
                                         self.pill_button(
+                                            "note-auto-sort",
+                                            i18n::text("Auto-Sort Tasks"),
+                                            self.auto_sort_checked,
+                                            colors,
+                                        )
+                                        .on_mouse_down(
+                                            gpui::MouseButton::Left,
+                                            cx.listener(|this, _, _, cx| {
+                                                this.toggle_auto_sort_checked(cx);
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        self.pill_button(
                                             "note-active-pin",
                                             i18n::text(if self.active_pinned { "Unpin" } else { "Pin" }),
                                             self.active_pinned,
@@ -1866,6 +2026,7 @@ mod tests {
 
         let prefs = NotesWindowPreferences {
             hide_while_screen_recording: true,
+            ..NotesWindowPreferences::default()
         };
         prefs.save_to(&path).unwrap();
         assert_eq!(NotesWindowPreferences::load_from(&path), prefs);
@@ -1925,5 +2086,15 @@ mod tests {
         assert_eq!(cache.checklists.len(), 1);
         assert_eq!(cache.checklists[0].orig_idx, 2);
         assert_eq!(cache.checklists[0].plain_text, "Task C");
+    }
+
+    #[test]
+    fn pinned_notes_toggle_join_all_spaces_behavior_bit() {
+        let base = 0b100usize;
+        let pinned = window_collection_behavior_raw(base, true);
+        assert_eq!(pinned & NS_WINDOW_COLLECTION_BEHAVIOR_CAN_JOIN_ALL_SPACES, 1);
+        assert_eq!(pinned & base, base);
+        let unpinned = window_collection_behavior_raw(pinned, false);
+        assert_eq!(unpinned, base);
     }
 }

@@ -637,6 +637,41 @@ pub(crate) fn image_key(source: &str, tint: Option<[u8; 4]>) -> String {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MarkdownBlockGroup {
+    Single(usize),
+    Table {
+        header: Option<usize>,
+        rows: Vec<usize>,
+    },
+}
+
+pub(crate) fn group_markdown_blocks(blocks: &[Block]) -> Vec<MarkdownBlockGroup> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < blocks.len() {
+        if matches!(blocks[i].kind, BlockKind::TableHeader(_) | BlockKind::TableRow(_)) {
+            let header = if matches!(blocks[i].kind, BlockKind::TableHeader(_)) {
+                let idx = i;
+                i += 1;
+                Some(idx)
+            } else {
+                None
+            };
+            let mut rows = Vec::new();
+            while i < blocks.len() && matches!(blocks[i].kind, BlockKind::TableRow(_)) {
+                rows.push(i);
+                i += 1;
+            }
+            out.push(MarkdownBlockGroup::Table { header, rows });
+        } else {
+            out.push(MarkdownBlockGroup::Single(i));
+            i += 1;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -924,5 +959,22 @@ mod tests {
             let _ = blocks_cached(&doc);
         }
         assert!(block_cache().lock().unwrap().len() <= BLOCK_CACHE_CAPACITY);
+    }
+
+    #[test]
+    fn group_markdown_blocks_groups_table_header_with_rows() {
+        let md = "Intro\n\n| A | B |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n\nOutro";
+        let parsed = blocks(md);
+        let groups = group_markdown_blocks(&parsed);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0], MarkdownBlockGroup::Single(0));
+        assert_eq!(
+            groups[1],
+            MarkdownBlockGroup::Table {
+                header: Some(1),
+                rows: vec![2, 3],
+            }
+        );
+        assert_eq!(groups[2], MarkdownBlockGroup::Single(4));
     }
 }

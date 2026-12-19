@@ -399,6 +399,100 @@ pub fn parse_checklists(body: &str) -> Vec<ChecklistItem> {
     items
 }
 
+pub fn daily_note_title(date: chrono::NaiveDate) -> String {
+    format!("Daily Note · {}", date.format("%Y-%m-%d"))
+}
+
+impl Store {
+    pub fn open_or_create_daily_note(&self, date: chrono::NaiveDate) -> Result<NoteRecord> {
+        let title = daily_note_title(date);
+        let needle = title.to_lowercase();
+        if let Some(existing) = self
+            .list_notes(NoteSort::UpdatedDesc)?
+            .into_iter()
+            .find(|note| note.entry.title.trim().to_lowercase() == needle)
+        {
+            return Ok(existing);
+        }
+        let body = format!("# {}\n\n## Tasks\n- [ ] \n\n## Notes\n", date.format("%Y-%m-%d"));
+        self.save_note_record(None, &title, &body, Some(false))
+    }
+
+    pub fn open_or_create_today_daily_note(&self) -> Result<NoteRecord> {
+        self.open_or_create_daily_note(chrono::Local::now().date_naive())
+    }
+}
+
+fn is_markdown_list_line(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ ") {
+        return true;
+    }
+    let digits = trimmed.bytes().take_while(|b| b.is_ascii_digit()).count();
+    digits > 0 && trimmed.as_bytes().get(digits..digits + 2) == Some(b". ")
+}
+
+pub fn toggle_and_sort_checklist_item(
+    body: &str,
+    item_index: usize,
+    auto_sort_checked: bool,
+) -> Option<String> {
+    let target_line = parse_checklists(body).get(item_index)?.line_index;
+    let toggled = toggle_checklist_item(body, item_index)?;
+    if !auto_sort_checked {
+        return Some(toggled);
+    }
+    let mut lines: Vec<String> = toggled.split('\n').map(str::to_owned).collect();
+    if target_line >= lines.len() {
+        return Some(toggled);
+    }
+    let mut start = target_line;
+    while start > 0 && parse_checklist_line(&lines[start - 1]).is_some() {
+        start -= 1;
+    }
+    let mut end = target_line + 1;
+    while end < lines.len() && parse_checklist_line(&lines[end]).is_some() {
+        end += 1;
+    }
+    let (mut unchecked, mut checked): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+    for line in lines.drain(start..end) {
+        if let Some((_, is_checked, _)) = parse_checklist_line(&line) {
+            if is_checked {
+                checked.push(line);
+            } else {
+                unchecked.push(line);
+            }
+        } else {
+            unchecked.push(line);
+        }
+    }
+    let mut sorted = unchecked;
+    sorted.extend(checked);
+    lines.splice(start..start, sorted);
+    Some(lines.join("\n"))
+}
+
+pub fn reorder_list_item(body: &str, line_index: usize, move_up: bool) -> Option<String> {
+    let mut lines: Vec<String> = body.split('\n').map(str::to_owned).collect();
+    if line_index >= lines.len() || !is_markdown_list_line(&lines[line_index]) {
+        return None;
+    }
+    let neighbor = if move_up {
+        line_index.checked_sub(1)?
+    } else {
+        let next = line_index + 1;
+        if next >= lines.len() {
+            return None;
+        }
+        next
+    };
+    if !is_markdown_list_line(&lines[neighbor]) {
+        return None;
+    }
+    lines.swap(line_index, neighbor);
+    Some(lines.join("\n"))
+}
+
 pub fn toggle_checklist_item(body: &str, item_index: usize) -> Option<String> {
     let items = parse_checklists(body);
     let target = items.get(item_index)?;
@@ -1198,5 +1292,30 @@ Final line
             fold_markdown_headings(crlf, &[0]),
             "#hashtag\r\n    # Indented\r\n####### Seven\r\n# Real\r\n"
         );
+    }
+
+    #[test]
+    fn daily_note_auto_sort_checklists_and_list_reorder_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("xcast.db")).unwrap();
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let first = store.open_or_create_daily_note(day).unwrap();
+        let second = store.open_or_create_daily_note(day).unwrap();
+        assert_eq!(first.entry.id, second.entry.id);
+        assert_eq!(first.entry.title, "Daily Note · 2026-12-18");
+
+        let body = "Header\n- [ ] Alpha\n- [ ] Beta\n- [ ] Gamma\n\nFooter";
+        let unsorted = toggle_and_sort_checklist_item(body, 0, false).unwrap();
+        assert!(unsorted.starts_with("Header\n- [x] Alpha\n- [ ] Beta"));
+
+        let sorted = toggle_and_sort_checklist_item(body, 0, true).unwrap();
+        assert_eq!(sorted, "Header\n- [ ] Beta\n- [ ] Gamma\n- [x] Alpha\n\nFooter");
+
+        let moved_up = reorder_list_item(body, 2, true).unwrap();
+        assert_eq!(moved_up, "Header\n- [ ] Beta\n- [ ] Alpha\n- [ ] Gamma\n\nFooter");
+        let moved_down = reorder_list_item(body, 1, false).unwrap();
+        assert_eq!(moved_down, "Header\n- [ ] Beta\n- [ ] Alpha\n- [ ] Gamma\n\nFooter");
+        assert!(reorder_list_item(body, 1, true).is_none());
+        assert!(reorder_list_item(body, 3, false).is_none());
     }
 }
