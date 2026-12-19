@@ -118,6 +118,16 @@ pub struct McpServerConfig {
     #[serde(default)]
     pub allow_mutations: bool,
     #[serde(default)]
+    pub share_calendar: bool,
+    #[serde(default)]
+    pub share_browser_tabs: bool,
+    #[serde(default)]
+    pub share_ai_commands: bool,
+    #[serde(default)]
+    pub share_approved_mcp_tools: bool,
+    #[serde(default)]
+    pub allow_client_registration: bool,
+    #[serde(default)]
     pub clients: Vec<McpClientTokenRecord>,
 }
 
@@ -127,6 +137,11 @@ impl Default for McpServerConfig {
             enabled: false,
             port: DEFAULT_MCP_SERVER_PORT,
             allow_mutations: false,
+            share_calendar: false,
+            share_browser_tabs: false,
+            share_ai_commands: false,
+            share_approved_mcp_tools: false,
+            allow_client_registration: false,
             clients: Vec::new(),
         }
     }
@@ -562,6 +577,22 @@ pub trait McpHostProvider: Send + Sync {
         _keyword: Option<&str>,
     ) -> Result<McpSnippetItem> {
         bail!("Snippet creation is not supported by this host provider")
+    }
+
+    fn upcoming_calendar(&self, _days: u32) -> Result<Vec<Value>> {
+        Ok(Vec::new())
+    }
+
+    fn list_browser_tabs(&self, _limit: usize) -> Result<Vec<Value>> {
+        Ok(Vec::new())
+    }
+
+    fn list_ai_commands(&self) -> Result<Vec<Value>> {
+        Ok(Vec::new())
+    }
+
+    fn list_approved_mcp_tools(&self) -> Result<Vec<Value>> {
+        Ok(Vec::new())
     }
 }
 
@@ -1507,6 +1538,140 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) {
         );
         return;
     }
+    if head.target == "/mcp/register" {
+        let cfg = match state.config.read() {
+            Ok(guard) => guard.clone(),
+            Err(_) => {
+                let _ = write_http_json_response(
+                    &mut stream,
+                    500,
+                    "Internal Server Error",
+                    &[],
+                    &json!({"error": "Configuration lock error"}),
+                );
+                return;
+            }
+        };
+        if !cfg.enabled {
+            let _ = write_http_json_response(
+                &mut stream,
+                503,
+                "Service Unavailable",
+                &[],
+                &json!({"error": "Local MCP server is disabled"}),
+            );
+            return;
+        }
+        if !cfg.allow_client_registration {
+            let _ = write_http_json_response(
+                &mut stream,
+                403,
+                "Forbidden",
+                &[],
+                &json!({"error": "MCP client self-registration is disabled"}),
+            );
+            return;
+        }
+        let body = match read_http_body(&mut reader, &head.headers) {
+            Ok(b) => b,
+            Err(_) => {
+                let _ = write_http_json_response(
+                    &mut stream,
+                    400,
+                    "Bad Request",
+                    &[],
+                    &json!({"error": "Invalid registration request body"}),
+                );
+                return;
+            }
+        };
+        let payload: Value = match serde_json::from_slice(&body) {
+            Ok(v) => v,
+            Err(_) => {
+                let _ = write_http_json_response(
+                    &mut stream,
+                    400,
+                    "Bad Request",
+                    &[],
+                    &json!({"error": "Registration body must be valid JSON"}),
+                );
+                return;
+            }
+        };
+        let label = payload
+            .get("label")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if label.is_empty() || label.chars().count() > 64 || label.chars().any(char::is_control) {
+            let _ = write_http_json_response(
+                &mut stream,
+                400,
+                "Bad Request",
+                &[],
+                &json!({"error": "Client label must be 1–64 non-control characters"}),
+            );
+            return;
+        }
+        let req = McpMutationRequest {
+            client_id: "unregistered".to_owned(),
+            client_label: label.to_owned(),
+            tool_name: "mcp_client_register".to_owned(),
+            summary: format!("Register external MCP client '{label}'"),
+            arguments: json!({"label": label}),
+        };
+        let approved = state
+            .confirm_mutation
+            .as_deref()
+            .is_some_and(|cb| cb(&req));
+        if !approved {
+            let _ = write_http_json_response(
+                &mut stream,
+                403,
+                "Forbidden",
+                &[],
+                &json!({"error": "MCP client registration denied by host"}),
+            );
+            return;
+        }
+        let issued = {
+            let Ok(mut guard) = state.config.write() else {
+                let _ = write_http_json_response(
+                    &mut stream,
+                    500,
+                    "Internal Server Error",
+                    &[],
+                    &json!({"error": "Configuration lock error"}),
+                );
+                return;
+            };
+            match guard.create_client_token(label) {
+                Ok(tok) => tok,
+                Err(err) => {
+                    let _ = write_http_json_response(
+                        &mut stream,
+                        400,
+                        "Bad Request",
+                        &[],
+                        &json!({"error": err.to_string()}),
+                    );
+                    return;
+                }
+            }
+        };
+        let _ = write_http_json_response(
+            &mut stream,
+            201,
+            "Created",
+            &[],
+            &json!({
+                "client_id": issued.record.id,
+                "label": issued.record.label,
+                "token": issued.plaintext_token,
+            }),
+        );
+        return;
+    }
     if head.target != MCP_ENDPOINT_PATH {
         let _ = write_http_json_response(
             &mut stream,
@@ -1781,7 +1946,10 @@ fn dispatch_jsonrpc(
         "ping" => jsonrpc_result(id, json!({})),
         "tools/list" => {
             let mutations_available = config.allow_mutations && confirm_mutation.is_some();
-            jsonrpc_result(id, json!({ "tools": tool_definitions(mutations_available) }))
+            jsonrpc_result(
+                id,
+                json!({ "tools": tool_definitions_for_config(config, mutations_available) }),
+            )
         }
         "tools/call" => handle_tools_call(id, &params, config, client, provider, confirm_mutation),
         "resources/list" => jsonrpc_result(id, json!({ "resources": resource_definitions() })),
@@ -1819,6 +1987,13 @@ fn handle_initialize(id: Value, params: &Value) -> Value {
 }
 
 pub fn tool_definitions(include_mutations: bool) -> Vec<Value> {
+    tool_definitions_for_config(&McpServerConfig::default(), include_mutations)
+}
+
+pub fn tool_definitions_for_config(
+    config: &McpServerConfig,
+    include_mutations: bool,
+) -> Vec<Value> {
     let mut tools = vec![
         json!({
             "name": "snippets_search",
@@ -2001,6 +2176,50 @@ pub fn tool_definitions(include_mutations: bool) -> Vec<Value> {
                 }
             }),
         ]);
+    }
+    if config.share_calendar {
+        tools.push(json!({
+            "name": "calendar_upcoming",
+            "description": "List upcoming local calendar events (opt-in read-only).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "days": { "type": "integer", "minimum": 1, "maximum": 14 }
+                },
+                "additionalProperties": false
+            },
+            "annotations": { "title": "Upcoming Calendar", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
+        }));
+    }
+    if config.share_browser_tabs {
+        tools.push(json!({
+            "name": "browser_tabs",
+            "description": "List open browser tabs excluding blocked websites (opt-in read-only).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_SEARCH_LIMIT }
+                },
+                "additionalProperties": false
+            },
+            "annotations": { "title": "Browser Tabs", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
+        }));
+    }
+    if config.share_ai_commands {
+        tools.push(json!({
+            "name": "ai_commands_list",
+            "description": "List saved AI command titles and IDs (opt-in read-only).",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "annotations": { "title": "List AI Commands", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
+        }));
+    }
+    if config.share_approved_mcp_tools {
+        tools.push(json!({
+            "name": "approved_mcp_tools_list",
+            "description": "List names of user-approved MCP server tools (opt-in read-only; no secrets or headers).",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "annotations": { "title": "List Approved MCP Tools", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
+        }));
     }
     tools
 }
@@ -2206,6 +2425,52 @@ fn handle_tools_call(
             };
             match provider.list_apps(&query, limit) {
                 Ok(items) => jsonrpc_result(id, tool_text_result(json!({ "apps": items }), false)),
+                Err(e) => jsonrpc_result(id, tool_text_result(json!({ "error": e.to_string() }), true)),
+            }
+        }
+        "calendar_upcoming" => {
+            if !config.share_calendar {
+                return jsonrpc_error(id, -32002, "Calendar sharing is disabled in XCast MCP settings");
+            }
+            let days = args
+                .get("days")
+                .and_then(Value::as_u64)
+                .unwrap_or(2)
+                .clamp(1, 14) as u32;
+            match provider.upcoming_calendar(days) {
+                Ok(events) => jsonrpc_result(id, tool_text_result(json!({ "events": events }), false)),
+                Err(e) => jsonrpc_result(id, tool_text_result(json!({ "error": e.to_string() }), true)),
+            }
+        }
+        "browser_tabs" => {
+            if !config.share_browser_tabs {
+                return jsonrpc_error(id, -32002, "Browser tabs sharing is disabled in XCast MCP settings");
+            }
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(20)
+                .clamp(1, MAX_SEARCH_LIMIT as u64) as usize;
+            match provider.list_browser_tabs(limit) {
+                Ok(tabs) => jsonrpc_result(id, tool_text_result(json!({ "tabs": tabs }), false)),
+                Err(e) => jsonrpc_result(id, tool_text_result(json!({ "error": e.to_string() }), true)),
+            }
+        }
+        "ai_commands_list" => {
+            if !config.share_ai_commands {
+                return jsonrpc_error(id, -32002, "AI commands sharing is disabled in XCast MCP settings");
+            }
+            match provider.list_ai_commands() {
+                Ok(commands) => jsonrpc_result(id, tool_text_result(json!({ "commands": commands }), false)),
+                Err(e) => jsonrpc_result(id, tool_text_result(json!({ "error": e.to_string() }), true)),
+            }
+        }
+        "approved_mcp_tools_list" => {
+            if !config.share_approved_mcp_tools {
+                return jsonrpc_error(id, -32002, "Approved MCP tools sharing is disabled in XCast MCP settings");
+            }
+            match provider.list_approved_mcp_tools() {
+                Ok(tools) => jsonrpc_result(id, tool_text_result(json!({ "tools": tools }), false)),
                 Err(e) => jsonrpc_result(id, tool_text_result(json!({ "error": e.to_string() }), true)),
             }
         }
@@ -2736,6 +3001,7 @@ mod tests {
             port: 0,
             allow_mutations: false,
             clients: Vec::new(),
+            ..McpServerConfig::default()
         };
         let client_a = cfg.create_client_token("Client A").unwrap();
         let client_b = cfg.create_client_token("Client B").unwrap();
@@ -2881,6 +3147,7 @@ mod tests {
             port: 0,
             allow_mutations: false,
             clients: Vec::new(),
+            ..McpServerConfig::default()
         };
         let issued = cfg.create_client_token("Cursor").unwrap();
         let provider: Arc<dyn McpHostProvider> = Arc::new(MemoryHostProvider::seeded());
@@ -3058,6 +3325,7 @@ mod tests {
                 port: 0,
                 allow_mutations: true,
                 clients: Vec::new(),
+                ..McpServerConfig::default()
             };
             let issued = cfg.create_client_token("NoCallbackClient").unwrap();
             let mut handle = McpServer::start(
@@ -3120,6 +3388,7 @@ mod tests {
             port: 0,
             allow_mutations: true,
             clients: Vec::new(),
+            ..McpServerConfig::default()
         };
         let issued = cfg.create_client_token("Claude Code").unwrap();
         let mut handle = McpServer::start(
@@ -3326,6 +3595,7 @@ mod tests {
             port: 0,
             allow_mutations: false,
             clients: Vec::new(),
+            ..McpServerConfig::default()
         };
         let issued = cfg.create_client_token("ChunkedClient").unwrap();
         let provider: Arc<dyn McpHostProvider> = Arc::new(MemoryHostProvider::seeded());
@@ -3371,6 +3641,7 @@ mod tests {
             port: 0,
             allow_mutations: false,
             clients: Vec::new(),
+            ..McpServerConfig::default()
         };
         let issued = cfg.create_client_token("XCastClient").unwrap();
         let provider: Arc<dyn McpHostProvider> = Arc::new(MemoryHostProvider::seeded());
@@ -3405,5 +3676,93 @@ mod tests {
         assert_eq!(parsed["result"], "42");
 
         handle.stop();
+    }
+
+    #[test]
+    fn opt_in_sharing_flags_default_off_and_register_endpoint_requires_approval() {
+        let mut cfg = McpServerConfig::default();
+        assert!(!cfg.share_calendar);
+        assert!(!cfg.share_browser_tabs);
+        assert!(!cfg.share_ai_commands);
+        assert!(!cfg.share_approved_mcp_tools);
+        assert!(!cfg.allow_client_registration);
+
+        cfg.enabled = true;
+        cfg.port = 0;
+        let issued = cfg.create_client_token("Tester").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let provider = Arc::new(SqliteMcpHostProvider::new(dir.path().join("xcast.db")));
+        let mut handle = McpServer::start(cfg.clone(), provider.clone(), None).unwrap();
+        let host = format!("127.0.0.1:{}", handle.port());
+
+        // Disabled sharing tools must fail closed (-32002).
+        let call_body = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"calendar_upcoming"}}"#;
+        let resp = send_raw_http(
+            handle.addr(),
+            format!(
+                "POST /mcp HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{call_body}",
+                issued.plaintext_token,
+                call_body.len()
+            )
+            .as_bytes(),
+        );
+        assert_eq!(resp.status, 200);
+        assert!(resp.body.contains("-32002"), "{}", resp.body);
+
+        // Registration disabled by default -> 403
+        let reg_body = r#"{"label":"ClaudeCLI"}"#;
+        let reg_resp = send_raw_http(
+            handle.addr(),
+            format!(
+                "POST /mcp/register HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reg_body}",
+                reg_body.len()
+            )
+            .as_bytes(),
+        );
+        assert_eq!(reg_resp.status, 403);
+        handle.stop();
+
+        // Enable registration + sharing with deny callback -> 403
+        cfg.share_calendar = true;
+        cfg.allow_client_registration = true;
+        let mut deny_handle = McpServer::start(
+            cfg.clone(),
+            provider.clone(),
+            Some(Arc::new(|_| false)),
+        )
+        .unwrap();
+        let deny_host = format!("127.0.0.1:{}", deny_handle.port());
+        let deny_resp = send_raw_http(
+            deny_handle.addr(),
+            format!(
+                "POST /mcp/register HTTP/1.1\r\nHost: {deny_host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reg_body}",
+                reg_body.len()
+            )
+            .as_bytes(),
+        );
+        assert_eq!(deny_resp.status, 403);
+        deny_handle.stop();
+
+        // Approve callback -> 201 with usable Bearer token
+        let mut approve_handle = McpServer::start(
+            cfg,
+            provider,
+            Some(Arc::new(|req| req.tool_name == "mcp_client_register")),
+        )
+        .unwrap();
+        let approve_host = format!("127.0.0.1:{}", approve_handle.port());
+        let ok_resp = send_raw_http(
+            approve_handle.addr(),
+            format!(
+                "POST /mcp/register HTTP/1.1\r\nHost: {approve_host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reg_body}",
+                reg_body.len()
+            )
+            .as_bytes(),
+        );
+        assert_eq!(ok_resp.status, 201, "{}", ok_resp.body);
+        let reg: Value = serde_json::from_str(&ok_resp.body).unwrap();
+        let new_token = reg["token"].as_str().unwrap();
+        assert!(approve_handle.config_snapshot().authenticate_bearer(new_token).is_some());
+        approve_handle.stop();
     }
 }

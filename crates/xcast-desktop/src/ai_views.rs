@@ -889,7 +889,7 @@ pub fn mcp_servers_view(servers: &[McpServerConfig], approvals: &McpApprovalStor
                 json!({"id": "export", "title": t("Export Standard Config")}),
             ];
             if srv.transport != "stdio" {
-                actions.push(json!({"id": "oauth-pkce", "title": t("OAuth PKCE Connect…")}));
+                actions.push(json!({"id": "oauth-pkce", "title": t("Sign In (OAuth)…")}));
                 actions.push(json!({"id": "oauth-disconnect", "title": t("Disconnect OAuth")}));
             }
             if approved_count > 0 {

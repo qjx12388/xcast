@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashSet},
+    fs,
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -2202,6 +2203,174 @@ fn post_oauth_token_request(
     })
 }
 
+const MAX_MCP_IMPORT_BYTES: u64 = 256 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpImportSource {
+    pub label: String,
+    pub path: PathBuf,
+    pub servers: Vec<McpServerConfig>,
+    pub skipped: usize,
+}
+
+fn build_imported_server(name: &str, entry: &Value) -> Result<McpServerConfig> {
+    let obj = entry
+        .as_object()
+        .context("MCP server entry must be an object")?;
+    let command = obj
+        .get("command")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let url = obj
+        .get("url")
+        .or_else(|| obj.get("serverUrl"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let transport = match obj
+        .get("transport")
+        .or_else(|| obj.get("type"))
+        .and_then(Value::as_str)
+    {
+        Some(t) => match t.trim().to_ascii_lowercase().as_str() {
+            "stdio" => "stdio".to_owned(),
+            "http" | "streamable-http" | "streamable_http" => "streamable_http".to_owned(),
+            "sse" => "sse".to_owned(),
+            other => other.to_owned(),
+        },
+        None if command.is_some() => "stdio".to_owned(),
+        None if url.is_some() => "streamable_http".to_owned(),
+        None => bail!("MCP server entry missing command or url"),
+    };
+    let args = obj
+        .get("args")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let env = obj
+        .get("env")
+        .and_then(Value::as_object)
+        .map(|map| {
+            map.iter()
+                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let headers = obj
+        .get("headers")
+        .and_then(Value::as_object)
+        .map(|map| {
+            map.iter()
+                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let description = obj
+        .get("description")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let cfg = McpServerConfig {
+        name: name.trim().to_owned(),
+        transport,
+        command,
+        args,
+        env,
+        url,
+        headers,
+        description,
+        source: None,
+    };
+    validate_server(&cfg)?;
+    Ok(cfg)
+}
+
+pub fn parse_mcp_servers_json(raw: &str) -> Result<(Vec<McpServerConfig>, usize)> {
+    ensure!(
+        raw.len() as u64 <= MAX_MCP_IMPORT_BYTES,
+        "MCP config JSON exceeds 256 KiB limit"
+    );
+    let value: Value = serde_json::from_str(raw).context("Invalid MCP config JSON")?;
+    let mut servers = Vec::new();
+    let mut skipped = 0usize;
+    if let Some(obj) = value.as_object() {
+        let mut found_container = false;
+        for key in ["mcpServers", "servers", "mcp_servers"] {
+            if let Some(Value::Object(map)) = obj.get(key) {
+                found_container = true;
+                for (name, entry) in map {
+                    match build_imported_server(name, entry) {
+                        Ok(cfg) => servers.push(cfg),
+                        Err(_) => skipped += 1,
+                    }
+                }
+            }
+        }
+        if !found_container {
+            bail!("No mcpServers, servers, or mcp_servers object found");
+        }
+    } else if let Some(arr) = value.as_array() {
+        for entry in arr {
+            let Some(name) = entry.get("name").and_then(Value::as_str) else {
+                skipped += 1;
+                continue;
+            };
+            match build_imported_server(name, entry) {
+                Ok(cfg) => servers.push(cfg),
+                Err(_) => skipped += 1,
+            }
+        }
+    } else {
+        bail!("MCP config JSON must be an object or array");
+    }
+    Ok((servers, skipped))
+}
+
+pub fn discover_local_mcp_import_sources() -> Vec<McpImportSource> {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return Vec::new();
+    };
+    let candidates = [
+        (
+            "Claude Desktop",
+            home.join("Library/Application Support/Claude/claude_desktop_config.json"),
+        ),
+        ("Cursor", home.join(".cursor/mcp.json")),
+        ("Windsurf", home.join(".codeium/windsurf/mcp_config.json")),
+        ("Codex", home.join(".codex/mcp.json")),
+    ];
+    let mut sources = Vec::new();
+    for (label, path) in candidates {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > MAX_MCP_IMPORT_BYTES {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&path) else {
+            continue;
+        };
+        if let Ok((servers, skipped)) = parse_mcp_servers_json(&raw) {
+            if !servers.is_empty() || skipped > 0 {
+                sources.push(McpImportSource {
+                    label: label.to_owned(),
+                    path,
+                    servers,
+                    skipped,
+                });
+            }
+        }
+    }
+    sources
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3029,5 +3198,30 @@ while True:
         assert!(!is_err);
         assert_eq!(out, "sse-elicit:prod");
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn mcp_importer_supports_client_formats_and_rejects_loader_env() {
+        let claude = r#"{"mcpServers":{"fs":{"command":"npx","args":["-y","server"]},"bad":{"command":"sh","env":{"DYLD_INSERT_LIBRARIES":"/tmp/x.dylib"}}}}"#;
+        let (servers, skipped) = parse_mcp_servers_json(claude).unwrap();
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].name, "fs");
+        assert_eq!(servers[0].transport, "stdio");
+        assert_eq!(skipped, 1);
+
+        let vscode = r#"{"servers":{"remote":{"type":"http","url":"https://example.com/mcp"}}}"#;
+        let (vs, vs_skip) = parse_mcp_servers_json(vscode).unwrap();
+        assert_eq!(vs.len(), 1);
+        assert_eq!(vs[0].transport, "streamable_http");
+        assert_eq!(vs_skip, 0);
+
+        let codex = r#"{"mcp_servers":{"docs":{"url":"https://docs.example.com/mcp"}}}"#;
+        let (cx, _) = parse_mcp_servers_json(codex).unwrap();
+        assert_eq!(cx[0].name, "docs");
+
+        let arr = r#"[{"name":"one","command":"echo"},{"url":"https://missing-name.example.com"}]"#;
+        let (ar, ar_skip) = parse_mcp_servers_json(arr).unwrap();
+        assert_eq!(ar.len(), 1);
+        assert_eq!(ar_skip, 1);
     }
 }
