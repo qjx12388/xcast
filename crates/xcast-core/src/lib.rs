@@ -37,6 +37,8 @@ pub mod cloud_sharing;
 pub mod cloud_sync;
 #[cfg(feature = "ai")]
 pub mod currency;
+#[cfg(feature = "ai")]
+pub mod proxy;
 
 mod arguments;
 pub use arguments::{

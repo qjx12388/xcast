@@ -542,8 +542,20 @@ pub fn check_conversation(settings: &Settings, chat: &crate::ai_history::Convers
     ensure!(settings.protocol == chat.protocol && settings.base_url == chat.server && settings.model == chat.model, "AI provider changed; start a new conversation");
     Ok(())
 }
-fn client() -> Result<Client> {
-    Ok(Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(90)).build()?)
+fn client_for_url(target_url: &str) -> Result<Client> {
+    let mut builder = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(90));
+    match crate::proxy::resolve_proxy_for_url(target_url, &crate::proxy::detect_system_proxy()) {
+        crate::proxy::ProxyRoute::Proxy(proxy_url) => {
+            builder = builder.proxy(reqwest::Proxy::all(&proxy_url)?);
+        }
+        crate::proxy::ProxyRoute::Direct => {
+            builder = builder.no_proxy();
+        }
+    }
+    Ok(builder.build()?)
 }
 pub fn settings_path() -> PathBuf { crate::default_db_path().with_file_name("ai-provider.json") }
 #[cfg(windows)]
@@ -609,7 +621,8 @@ fn request(settings: &Settings, resource: &str) -> Result<reqwest::blocking::Req
         matches!(settings.protocol.as_str(), "openai" | "anthropic"),
         "HTTP requests are not supported for CLI providers"
     );
-    let builder = client()?.request(if resource == "models" {reqwest::Method::GET} else {reqwest::Method::POST}, origin(&settings.base_url)?.join(resource)?);
+    let target_url = origin(&settings.base_url)?.join(resource)?;
+    let builder = client_for_url(target_url.as_str())?.request(if resource == "models" {reqwest::Method::GET} else {reqwest::Method::POST}, target_url);
     let builder = if settings.protocol == "anthropic" {builder.header("anthropic-version", "2023-06-01")} else {builder};
     Ok(if settings.api_key.is_empty() { builder } else if settings.protocol == "anthropic" { builder.header("x-api-key", settings.api_key.as_str()) } else { builder.bearer_auth(&settings.api_key) })
 }
