@@ -63,7 +63,7 @@ pub fn builtin_commands() -> Vec<AiCommand> {
             id: "builtin:fix-spelling".into(),
             title: "Fix Spelling & Grammar".into(),
             subtitle: "Correct grammar, spelling and punctuation while keeping tone".into(),
-            prompt: "Fix spelling, grammar and punctuation mistakes in the following text without changing its meaning or voice:\n\n{selection}".into(),
+            prompt: "Fix spelling, grammar and punctuation mistakes in the following text without changing its meaning or voice. Do not introduce em-dashes (—) that were not in the original text:\n\n{selection}".into(),
             model_override: None,
             reasoning_effort: ReasoningEffort::Off,
             allow_tools: false,

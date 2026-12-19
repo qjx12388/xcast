@@ -75,10 +75,65 @@ impl DictationStyle {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationRewriteLevel {
+    None,
+    #[default]
+    Light,
+    Strong,
+}
+
+impl DictationRewriteLevel {
+    pub const ALL: [Self; 3] = [Self::None, Self::Light, Self::Strong];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Light => "light",
+            Self::Strong => "strong",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Self {
+        match id.trim().to_ascii_lowercase().as_str() {
+            "none" => Self::None,
+            "strong" => Self::Strong,
+            _ => Self::Light,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "None (Raw)",
+            Self::Light => "Light",
+            Self::Strong => "Strong",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::None => Self::Light,
+            Self::Light => Self::Strong,
+            Self::Strong => Self::None,
+        }
+    }
+
+    pub fn prompt_instruction(self) -> &'static str {
+        match self {
+            Self::None => "Return the transcript unchanged except obvious spacing.",
+            Self::Light => "Apply light cleanup only: fix punctuation, capitalization, and obvious filler words while preserving the speaker's exact wording.",
+            Self::Strong => "Rewrite smoothly for clarity, conciseness, and grammar while preserving all factual meaning.",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DictationSettings {
     #[serde(default)]
     pub style: DictationStyle,
+    #[serde(default)]
+    pub rewrite_level: DictationRewriteLevel,
     #[serde(default)]
     pub ai_cleanup: bool,
     #[serde(default = "default_true")]
@@ -99,6 +154,7 @@ impl Default for DictationSettings {
     fn default() -> Self {
         Self {
             style: DictationStyle::Default,
+            rewrite_level: DictationRewriteLevel::Light,
             ai_cleanup: false,
             history_enabled: true,
             audio_input_id: None,
@@ -186,11 +242,61 @@ pub fn format_vocabulary_prompt_hint(vocabulary: &[String]) -> Option<String> {
     ))
 }
 
+pub fn strip_unwanted_em_dashes(raw: &str, formatted: &str) -> String {
+    if raw.contains('\u{2014}') || !formatted.contains('\u{2014}') {
+        return formatted.to_owned();
+    }
+    let replaced = formatted
+        .replace(" \u{2014} ", ", ")
+        .replace('\u{2014}', ", ");
+    let mut out = String::with_capacity(replaced.len());
+    let mut prev_comma = false;
+    let mut prev_space = false;
+    for ch in replaced.chars() {
+        if ch == ',' && prev_comma {
+            continue;
+        }
+        if ch == ' ' && prev_space {
+            continue;
+        }
+        out.push(ch);
+        prev_comma = ch == ',';
+        prev_space = ch == ' ';
+    }
+    out.replace(" ,", ",").trim().to_owned()
+}
+
+pub fn build_dictation_issue_diagnostics(
+    settings: &DictationSettings,
+    history: &DictationHistory,
+    last_error: Option<&str>,
+) -> serde_json::Value {
+    serde_json::json!({
+        "style": settings.style.id(),
+        "rewrite_level": settings.rewrite_level.id(),
+        "ai_cleanup": settings.ai_cleanup,
+        "history_enabled": settings.history_enabled,
+        "vocabulary_count": settings.normalized_vocabulary().len(),
+        "history_count": history.entries.len(),
+        "has_custom_audio_input": settings.audio_input_id.as_deref().is_some_and(|s| !s.trim().is_empty()),
+        "last_error": last_error.map(|e| e.chars().take(240).collect::<String>()),
+    })
+}
+
 /// Builds the AI cleanup prompt for a speech transcript, optionally incorporating
 /// custom vocabulary spelling hints.
 pub fn build_cleanup_prompt(
     raw: &str,
     style: DictationStyle,
+    vocabulary: &[String],
+) -> Result<String> {
+    build_cleanup_prompt_with_level(raw, style, DictationRewriteLevel::Light, vocabulary)
+}
+
+pub fn build_cleanup_prompt_with_level(
+    raw: &str,
+    style: DictationStyle,
+    rewrite_level: DictationRewriteLevel,
     vocabulary: &[String],
 ) -> Result<String> {
     let trimmed = raw.trim();
@@ -201,8 +307,9 @@ pub fn build_cleanup_prompt(
         .collect::<String>()
         .replace("</transcript>", "<\\/transcript>");
     let mut prompt = format!(
-        "Format the text inside <transcript> tags according to the style instruction. Return only the formatted text without commentary.\n\nStyle instruction: {}",
-        style.prompt_instruction()
+        "Format the text inside <transcript> tags according to the style instruction. Return only the formatted text without commentary.\n\nStyle instruction: {}\nRewrite level: {}\nConstraint: Do not insert em-dashes (—) unless already present in the transcript.",
+        style.prompt_instruction(),
+        rewrite_level.prompt_instruction()
     );
     if let Some(vocab_hint) = format_vocabulary_prompt_hint(vocabulary) {
         prompt.push_str("\n\n");
@@ -502,7 +609,29 @@ pub fn post_process_transcript_with_vocabulary(
     vocabulary: &[String],
     active: impl Fn() -> bool,
 ) -> Result<String> {
-    let prompt = build_cleanup_prompt(raw, style, vocabulary)?;
+    post_process_transcript_with_options(
+        settings,
+        raw,
+        style,
+        DictationRewriteLevel::Light,
+        vocabulary,
+        active,
+    )
+}
+
+#[cfg(feature = "ai")]
+pub fn post_process_transcript_with_options(
+    settings: &crate::ai::Settings,
+    raw: &str,
+    style: DictationStyle,
+    rewrite_level: DictationRewriteLevel,
+    vocabulary: &[String],
+    active: impl Fn() -> bool,
+) -> Result<String> {
+    if rewrite_level == DictationRewriteLevel::None {
+        return Ok(raw.trim().to_owned());
+    }
+    let prompt = build_cleanup_prompt_with_level(raw, style, rewrite_level, vocabulary)?;
     let messages = vec![crate::ai_history::Message {
         role: "user".into(),
         content: prompt,
@@ -532,7 +661,7 @@ pub fn post_process_transcript_with_vocabulary(
             Ok(())
         },
     )?;
-    Ok(output.trim().to_owned())
+    Ok(strip_unwanted_em_dashes(raw, output.trim()))
 }
 
 #[cfg(test)]
@@ -658,6 +787,7 @@ mod tests {
 
         let updated = DictationSettings {
             style: DictationStyle::Note,
+            rewrite_level: DictationRewriteLevel::Strong,
             ai_cleanup: true,
             history_enabled: true,
             audio_input_id: None,
@@ -672,10 +802,54 @@ mod tests {
         save_dictation_settings_at(&path, &updated).unwrap();
         let reloaded = load_dictation_settings_at(&path).unwrap();
         assert!(reloaded.always_start_new_chat);
+        assert_eq!(reloaded.rewrite_level, DictationRewriteLevel::Strong);
         assert_eq!(
             reloaded.vocabulary,
             vec!["XCast", "GPUI", "VeryLongIdentifier12"]
         );
         assert_eq!(reloaded.normalized_vocabulary(), reloaded.vocabulary);
+    }
+
+    #[test]
+    fn rewrite_level_em_dash_guard_and_diagnostics_omit_transcripts() {
+        assert_eq!(DictationRewriteLevel::None.next(), DictationRewriteLevel::Light);
+        assert_eq!(DictationRewriteLevel::Light.next(), DictationRewriteLevel::Strong);
+        assert_eq!(DictationRewriteLevel::Strong.next(), DictationRewriteLevel::None);
+
+        assert_eq!(
+            strip_unwanted_em_dashes("hello world", "hello — world"),
+            "hello, world"
+        );
+        assert_eq!(
+            strip_unwanted_em_dashes("hello — world", "hello — world"),
+            "hello — world"
+        );
+
+        let prompt = build_cleanup_prompt_with_level(
+            "test speech",
+            DictationStyle::Clean,
+            DictationRewriteLevel::Strong,
+            &[],
+        )
+        .unwrap();
+        assert!(prompt.contains("em-dashes"));
+        assert!(prompt.contains("Rewrite smoothly"));
+
+        let settings = DictationSettings::default();
+        let history = DictationHistory {
+            entries: vec![DictationEntry {
+                id: "1".into(),
+                raw_text: "TOP_SECRET_RAW".into(),
+                formatted_text: "TOP_SECRET_FMT".into(),
+                style: DictationStyle::Default,
+                used_ai: false,
+                created_at_unix: 1,
+            }],
+        };
+        let diag = build_dictation_issue_diagnostics(&settings, &history, Some("mic busy"));
+        let serialized = serde_json::to_string(&diag).unwrap();
+        assert!(serialized.contains("mic busy"));
+        assert!(!serialized.contains("TOP_SECRET_RAW"));
+        assert!(!serialized.contains("TOP_SECRET_FMT"));
     }
 }
