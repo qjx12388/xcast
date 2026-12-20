@@ -161,9 +161,9 @@ pub fn read_env_proxy_snapshot() -> SystemProxySnapshot {
 }
 
 pub fn detect_system_proxy() -> SystemProxySnapshot {
-    let mut snap = read_env_proxy_snapshot();
     #[cfg(target_os = "macos")]
     {
+        let mut snap = read_env_proxy_snapshot();
         if snap.http_proxy.is_none() && snap.https_proxy.is_none() && snap.all_proxy.is_none() {
             if let Ok(output) = std::process::Command::new("/usr/sbin/scutil")
                 .arg("--proxy")
@@ -188,8 +188,12 @@ pub fn detect_system_proxy() -> SystemProxySnapshot {
                 }
             }
         }
+        snap
     }
-    snap
+    #[cfg(not(target_os = "macos"))]
+    {
+        read_env_proxy_snapshot()
+    }
 }
 
 pub fn is_local_bypass_host(host: &str) -> bool {
