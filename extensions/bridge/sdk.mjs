@@ -38,7 +38,7 @@ export function configureRuntime(value) {
   runtime = { ...value,
     launchType: value?.launchType ?? 'userInitiated', entryPointType: value?.entryPointType ?? 'command',
     inWidgetAction: false,
-    raycastVersion: value?.raycastVersion ?? process.env.XCAST_RAYCAST_VERSION ?? '0.1.3',
+    raycastVersion: value?.raycastVersion ?? process.env.XCAST_RAYCAST_VERSION ?? '0.1.4',
     isDevelopment: value?.isDevelopment ?? process.env.XCAST_DEVELOPMENT !== '0',
     appearance: appearance === 'light' ? 'light' : 'dark',
     textSize: textSize === 'large' ? 'large' : 'medium' };
