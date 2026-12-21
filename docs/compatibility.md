@@ -2,6 +2,23 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-20 — Cross-Display Window Switching Fixes (`xcast-core`, `xcast-desktop`, `xcast-launcher`)
+
+- **macOS Window Helper Filtering, Multi-Space Active Resolution & Cross-Display Settlement (`crates/xcast-desktop/src/{window_management.swift,extension.rs}`):**
+  - Filtered `windows()` / `active` to non-hidden regular apps (`!app.isHidden`) and manageable `AXWindow` elements (`isManageableWindowElement`: rejects minimized windows, non-`AXWindow` roles such as Chrome's `AXHelpTag` hover URL status bubble, and `AXUnknown`/`AXHelpTag`/`AXSystemFloatingWindow`/`AXDesktop` subroles).
+  - Updated Space resolution (`resolveWindowDesktopID`) to match any active Space ID on the window's screen instead of only `spaceIDs(for:).first`, preserving multi-Space (`canJoinAllSpaces`) windows on secondary displays.
+  - Added host-only `preferredActivePid` support on `windows-and-desktops` and `active-and-desktops` (`preferredActiveIndex`: `kAXFocusedWindowAttribute` → `kAXMainWindowAttribute` → first window of PID). Extension-facing `"windows"` and `"active"` operations do not accept `preferredActivePid`, and `"set"` remains strictly separated from host-only `"set-clamped"`.
+  - Fixed `apply()` and `settled()` cross-display resizing to shrink only axes exceeding the target size (`preMoveShrinkSize`), reposition before resizing on retries, re-anchor origin if resize drifted it, and wait until both retries finish before accepting clamped settlement (`shouldAcceptClampedSettled`: `retryCount >= 2 && elapsed >= 0.32 && stableCount >= 4 && onTargetDisplay`). Extended `matching-check` from `18` to `43` assertions.
+- **Host Active PID Forwarding & Pinned-Tile Monitor Race Guard (`crates/xcast-desktop/src/{window_workflows,window_lifecycle}.rs`):**
+  - Forwarded `frontmost_app_pid().or_else(last_external_app_pid)` as `preferredActivePid` on host `windows-and-desktops` / `active-and-desktops` queries.
+  - Hardened `enforce_pinned_tiles_once` with `pinned_entry_matches` (`window_id`, `desktop_id`, and `locked_rect`) so an in-flight poll cannot snap a window back to its previous display or update a stale entry after cross-display re-pinning.
+- **Picker Display-Switching & Scope Auto-Upgrade (`crates/xcast-core/src/window_layouts.rs`, `crates/xcast-desktop/src/main.rs`, `crates/xcast-launcher/src/main.rs`):**
+  - Added `resolve_tile_scope_after_display_switch` so switching Target Display in `Tile App Windows` upgrades `TileScope::ActiveDisplay` to `TileScope::AllDisplays` only when the target display has `0` matching windows and another display has `> 0`.
+  - Added missing `move-tiled-next-display` and `move-tiled-to-display` handlers to `xcastPositionWindow` (generalizing `MoveTiledPickerState.return_target: Option<WindowGapsReturn>` so `Esc` restores either `TileAppPicker` or `PositionWindowPicker`).
+  - Added `close_action_panel` and invoked it on in-place picker actions across `xcastTileAppWindows`, `xcastPositionWindow`, `xcastMoveTiledDisplay`, `xcastSelectTileWindows`, and `xcastWindowSwitcher`.
+- **Local-First & Security Boundaries:** All window management remains 100% local and account-free; untrusted extension processes retain their restricted boundary and cannot pass `preferredActivePid` or `allowAppClamping` (`set-clamped`).
+- **Verification:** `cargo test --locked -p xcast-core window_layouts` (`26 passed`), `NO_PROXY=127.0.0.1,localhost cargo test --locked -p xcast-desktop --features gpui/runtime_shaders window_management_reports_visible_desktops` (`1 passed`, `matching-check` `passed: 43`), `window_workflows` (`17 passed`), `xcast-launcher` (`105 passed` bin), `cargo clippy --locked -p xcast-core -p xcast-desktop -p xcast-launcher --features gpui/runtime_shaders --all-targets -- -D warnings` (`0 warnings`), and live isolated Google Chrome repro on `Color LCD` (`space:5`) ↔ `2778X` (`space:257`) confirming `RAW_AX role=AXHelpTag subrole=AXUnknown size=(313.0, 22.0)` is filtered out and `active-and-desktops` / `set-clamped` move the real `2560×1410` `AXWindow` cleanly both ways. Installed `/Applications/XCast.app` was not overwritten.
+
 ### 2026-12-18 — Phase 6: Cross-Platform `xcast-launcher` Parity, 4-Language Localization & Signed Release Bundle
 
 - **Portable Pure-Rust Parity (`crates/xcast-launcher/src/{main,popout_windows}.rs`):**

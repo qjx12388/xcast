@@ -339,9 +339,104 @@ func settable(_ element: AXUIElement, _ name: String) -> Bool {
     return AXUIElementIsAttributeSettable(element, name as CFString, &allowed) == .success && allowed.boolValue
 }
 
-private func windows(limit: Int? = nil, spaceAPI providedSpaceAPI: SpacesAPI? = nil) -> [[String: Any]] {
+private let rejectedWindowSubroles: Set<String> = [
+    "AXUnknown",
+    "AXHelpTag",
+    "AXSystemFloatingWindow",
+    "AXDesktop",
+]
+
+private func isManageableWindowElement(role: String?, subrole: String?, minimized: Bool) -> Bool {
+    if minimized || role != (kAXWindowRole as String) {
+        return false
+    }
+    if let subrole = subrole, !subrole.isEmpty, rejectedWindowSubroles.contains(subrole) {
+        return false
+    }
+    return true
+}
+
+private func resolveWindowDesktopID(
+    windowSpaceIDs: [UInt64],
+    activeSpacesForScreen: [UInt64],
+    fallbackScreenID: String,
+    hasSpaceAPI: Bool
+) -> String? {
+    if hasSpaceAPI {
+        let validSpaces = windowSpaceIDs.filter { $0 != 0 }
+        if !activeSpacesForScreen.isEmpty {
+            if let activeID = validSpaces.first(where: { activeSpacesForScreen.contains($0) }) {
+                return "space:\(activeID)"
+            }
+            if !validSpaces.isEmpty {
+                return nil
+            }
+        } else if let first = validSpaces.first {
+            return "space:\(first)"
+        }
+    }
+    return "screen:\(fallbackScreenID)"
+}
+
+private func preMoveShrinkSize(current: CGSize, target: CGSize) -> CGSize? {
+    let nextWidth = min(current.width, target.width)
+    let nextHeight = min(current.height, target.height)
+    guard nextWidth < current.width - 1 || nextHeight < current.height - 1 else {
+        return nil
+    }
+    return CGSize(width: nextWidth, height: nextHeight)
+}
+
+private func shouldAcceptClampedSettled(
+    retryCount: Int,
+    elapsed: TimeInterval,
+    stableCount: Int,
+    onTargetDisplay: Bool
+) -> Bool {
+    retryCount >= 2 && elapsed >= 0.32 && stableCount >= 4 && onTargetDisplay
+}
+
+private func preferredActiveIndex(
+    windows: [[String: Any]],
+    preferredPID: Int32,
+    focusedWindowID: CGWindowID?,
+    mainWindowID: CGWindowID?
+) -> Int? {
+    guard preferredPID > 0 else { return nil }
+    let prefix = "\(preferredPID):"
+    let matching = windows.indices.filter { idx in
+        (windows[idx]["id"] as? String)?.hasPrefix(prefix) == true
+    }
+    guard !matching.isEmpty else { return nil }
+    if let focused = focusedWindowID, focused != 0 {
+        let expected = "\(preferredPID):\(focused)"
+        if let idx = matching.first(where: { (windows[$0]["id"] as? String) == expected }) {
+            return idx
+        }
+    }
+    if let main = mainWindowID, main != 0 {
+        let expected = "\(preferredPID):\(main)"
+        if let idx = matching.first(where: { (windows[$0]["id"] as? String) == expected }) {
+            return idx
+        }
+    }
+    return matching[0]
+}
+
+private func windows(
+    limit: Int? = nil,
+    spaceAPI providedSpaceAPI: SpacesAPI? = nil,
+    preferredActivePID: Int32? = nil
+) -> [[String: Any]] {
     var result: [[String: Any]] = []
     let hostPID = Int32(CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "") ?? 0
+    let selfPID = ProcessInfo.processInfo.processIdentifier
+    let effectivePreferredPID: Int32? = {
+        guard let pid = preferredActivePID, pid > 0, pid != hostPID, pid != selfPID else {
+            return nil
+        }
+        return pid
+    }()
     let visible = visibleWindows()
     let spaceAPI = providedSpaceAPI ?? spacesAPI()
     let activeSpacesByDisplay = Dictionary(grouping: spaceAPI?.spaces ?? [], by: { $0["display"] as? String ?? "" })
@@ -350,9 +445,9 @@ private func windows(limit: Int? = nil, spaceAPI providedSpaceAPI: SpacesAPI? = 
     var axCacheByPID: [Int32: ProcessAXWindows] = [:]
     for window in visible {
         guard let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
-              pid != hostPID, pid != ProcessInfo.processInfo.processIdentifier,
+              pid != hostPID, pid != selfPID,
               let number = window[kCGWindowNumber as String] as? NSNumber,
-              let app = applications[pid], app.activationPolicy == .regular else { continue }
+              let app = applications[pid], app.activationPolicy == .regular, !app.isHidden else { continue }
         if axCacheByPID[pid] == nil {
             let process = configureAXTimeout(AXUIElementCreateApplication(app.processIdentifier))
             let elements = attribute(process, kAXWindowsAttribute as String) as? [AXUIElement] ?? []
@@ -362,24 +457,25 @@ private func windows(limit: Int? = nil, spaceAPI providedSpaceAPI: SpacesAPI? = 
               let matchedIndex = processWindows.matchIndex(for: window, targetWindowID: number.uint32Value) else { continue }
         let element = processWindows.elements[matchedIndex]
         axCacheByPID[pid] = processWindows
+        let role = attribute(element, kAXRoleAttribute as String) as? String
+        let subrole = attribute(element, kAXSubroleAttribute as String) as? String
+        let minimized = (attribute(element, kAXMinimizedAttribute as String) as? Bool) == true
+        guard isManageableWindowElement(role: role, subrole: subrole, minimized: minimized) else { continue }
         guard let origin = point(element), let dimensions = size(element), dimensions.width > 0, dimensions.height > 0 else { continue }
         let frame = CGRect(origin: origin, size: dimensions)
         guard let screen = screen(for: frame) else { continue }
         let title = attribute(element, kAXTitleAttribute as String) as? String ?? ""
         let path = app.bundleURL?.path ?? ""
         let fullScreen = attribute(element, "AXFullScreen") as? Bool == true
-        let desktopID = {
-            if let api = spaceAPI, let id = spaceIDs(for: number.uint32Value, api: api).first, id != 0 {
-                return "space:\(id)"
-            }
-            let screenID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? "0"
-            return "screen:\(screenID)"
-        }()
-        if spaceAPI != nil,
-           desktopID.hasPrefix("space:"),
-           let current = activeSpacesByDisplay[displayIdentifier(for: screen) ?? ""],
-           !current.isEmpty,
-           !current.contains(where: { desktopID == "space:\($0)" }) { continue }
+        let screenID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? "0"
+        let activeSpacesForScreen = activeSpacesByDisplay[displayIdentifier(for: screen) ?? ""] ?? []
+        let winSpaces = spaceAPI.map { spaceIDs(for: number.uint32Value, api: $0) } ?? []
+        guard let desktopID = resolveWindowDesktopID(
+            windowSpaceIDs: winSpaces,
+            activeSpacesForScreen: activeSpacesForScreen,
+            fallbackScreenID: screenID,
+            hasSpaceAPI: spaceAPI != nil
+        ) else { continue }
         axCacheByPID[pid]?.claimedIndices.insert(matchedIndex)
         result.append([
             "id": "\(app.processIdentifier):\(number)",
@@ -392,8 +488,36 @@ private func windows(limit: Int? = nil, spaceAPI providedSpaceAPI: SpacesAPI? = 
             "application": ["name": app.localizedName ?? "", "path": path, "bundleId": app.bundleIdentifier ?? ""],
             "title": title,
         ])
-        if let limit = limit, result.count >= limit {
+        if effectivePreferredPID == nil, let limit = limit, result.count >= limit {
             break
+        }
+    }
+    if let preferredPID = effectivePreferredPID, !result.isEmpty {
+        let axApp = configureAXTimeout(AXUIElementCreateApplication(preferredPID))
+        let focusedWinID: CGWindowID? = {
+            guard let raw = attribute(axApp, kAXFocusedWindowAttribute as String),
+                  CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
+            return axWindowID(raw as! AXUIElement)
+        }()
+        let mainWinID: CGWindowID? = {
+            guard let raw = attribute(axApp, kAXMainWindowAttribute as String),
+                  CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
+            return axWindowID(raw as! AXUIElement)
+        }()
+        if let idx = preferredActiveIndex(
+            windows: result,
+            preferredPID: preferredPID,
+            focusedWindowID: focusedWinID,
+            mainWindowID: mainWinID
+        ), idx != 0 {
+            let promoted = result.remove(at: idx)
+            result.insert(promoted, at: 0)
+            for i in result.indices {
+                result[i]["active"] = (i == 0)
+            }
+        }
+        if let limit = limit, result.count > limit {
+            result = Array(result.prefix(limit))
         }
     }
     return result
@@ -679,11 +803,11 @@ func setBounds(_ request: [String: Any], allowHostClamping: Bool = false) throws
         let wantSize = restoring || !sizeFields.isEmpty
         if wantPosition && wantSize {
             // Multi-pass size/position avoids macOS clamping an oversized window when moving
-            // across displays or to a right/bottom tile: shrink first if smaller, move to target
-            // display/position, apply final size, then re-apply position/size if clamped.
-            let currentSize = size(element) ?? originalSize
-            if dimensions.width < currentSize.width || dimensions.height < currentSize.height {
-                try setAXSize(dimensions, restoring: restoring)
+            // across displays or to a right/bottom tile: shrink only axes exceeding target,
+            // move to target display/position, apply final size, then re-apply position/size
+            // and re-anchor position if resizing drifted origin.
+            if let shrink = preMoveShrinkSize(current: size(element) ?? originalSize, target: dimensions) {
+                try setAXSize(shrink, restoring: restoring)
             }
             try setAXPosition(origin, restoring: restoring)
             try setAXSize(dimensions, restoring: restoring)
@@ -694,6 +818,10 @@ func setBounds(_ request: [String: Any], allowHostClamping: Bool = false) throws
             if let actualSize = size(element),
                abs(actualSize.width - dimensions.width) > 1 || abs(actualSize.height - dimensions.height) > 1 {
                 try setAXSize(dimensions, restoring: restoring)
+            }
+            if let actualOrigin = point(element),
+               abs(actualOrigin.x - origin.x) > 1 || abs(actualOrigin.y - origin.y) > 1 {
+                try setAXPosition(origin, restoring: restoring)
             }
         } else if wantPosition {
             try setAXPosition(origin, restoring: restoring)
@@ -731,21 +859,49 @@ func setBounds(_ request: [String: Any], allowHostClamping: Bool = false) throws
             } else {
                 matching = 0
                 let elapsed = Date().timeIntervalSince(start)
-                let nextRetryAt = retryCount == 0 ? 0.12 : 0.30
+                let nextRetryAt = retryCount == 0 ? 0.10 : 0.24
                 if !restoring && retryCount < 2 && elapsed >= nextRetryAt {
                     var retried = false
-                    if !sizeFields.isEmpty && !geometryMatches(actual, frame, fields: sizeFieldKeys) {
+                    let needPosition = !position.isEmpty && !geometryMatches(actual, frame, fields: positionFields)
+                    let needSize = !sizeFields.isEmpty && !geometryMatches(actual, frame, fields: sizeFieldKeys)
+                    if needPosition && needSize {
+                        if var shrink = preMoveShrinkSize(current: actual.size, target: frame.size),
+                           let shrinkValue = AXValueCreate(.cgSize, &shrink) {
+                            _ = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, shrinkValue)
+                            retried = true
+                        }
+                        var p = frame.origin
+                        if let value = AXValueCreate(.cgPoint, &p) {
+                            _ = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
+                            retried = true
+                        }
                         var s = frame.size
                         if let value = AXValueCreate(.cgSize, &s) {
                             _ = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
                             retried = true
                         }
-                    }
-                    if !position.isEmpty && !geometryMatches(actual, frame, fields: positionFields) {
-                        var p = frame.origin
-                        if let value = AXValueCreate(.cgPoint, &p) {
-                            _ = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
-                            retried = true
+                        if let postOrigin = point(element),
+                           abs(postOrigin.x - frame.minX) > 1 || abs(postOrigin.y - frame.minY) > 1 {
+                            var rp = frame.origin
+                            if let value = AXValueCreate(.cgPoint, &rp) {
+                                _ = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
+                                retried = true
+                            }
+                        }
+                    } else {
+                        if needPosition {
+                            var p = frame.origin
+                            if let value = AXValueCreate(.cgPoint, &p) {
+                                _ = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
+                                retried = true
+                            }
+                        }
+                        if needSize {
+                            var s = frame.size
+                            if let value = AXValueCreate(.cgSize, &s) {
+                                _ = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
+                                retried = true
+                            }
                         }
                     }
                     retryCount += 1
@@ -763,7 +919,12 @@ func setBounds(_ request: [String: Any], allowHostClamping: Bool = false) throws
                     stableCount = 0
                 }
                 previousFrame = actual
-                if retryCount >= 1 && Date().timeIntervalSince(start) >= 0.25 && stableCount >= 4 && matchesTargetDisplay(actual) {
+                if shouldAcceptClampedSettled(
+                    retryCount: retryCount,
+                    elapsed: Date().timeIntervalSince(start),
+                    stableCount: stableCount,
+                    onTargetDisplay: matchesTargetDisplay(actual)
+                ) {
                     return actual
                 }
             }
@@ -954,7 +1115,38 @@ do {
         precondition(!resolveAllowAppClamping(operation: "set", request: ["allowAppClamping": true]))
         precondition(resolveAllowAppClamping(operation: "set-clamped", request: ["allowAppClamping": true]))
         precondition(!resolveAllowAppClamping(operation: "set-clamped", request: [:]))
-        result = ["passed": 18, "hasAXWindowIDSymbol": axUIElementGetWindow != nil]
+        // Manageable window element filtering rejects tooltips/overlays/minimized/desktop.
+        precondition(isManageableWindowElement(role: "AXWindow", subrole: "AXStandardWindow", minimized: false))
+        precondition(isManageableWindowElement(role: "AXWindow", subrole: "AXDialog", minimized: false))
+        precondition(isManageableWindowElement(role: "AXWindow", subrole: nil, minimized: false))
+        precondition(!isManageableWindowElement(role: "AXHelpTag", subrole: "AXUnknown", minimized: false))
+        precondition(!isManageableWindowElement(role: "AXWindow", subrole: "AXUnknown", minimized: false))
+        precondition(!isManageableWindowElement(role: "AXWindow", subrole: "AXSystemFloatingWindow", minimized: false))
+        precondition(!isManageableWindowElement(role: "AXScrollArea", subrole: "AXDesktop", minimized: false))
+        precondition(!isManageableWindowElement(role: "AXWindow", subrole: "AXStandardWindow", minimized: true))
+        // Multi-Space desktop resolution matches any active Space ID on the window's screen.
+        precondition(resolveWindowDesktopID(windowSpaceIDs: [9, 257], activeSpacesForScreen: [257], fallbackScreenID: "3", hasSpaceAPI: true) == "space:257")
+        precondition(resolveWindowDesktopID(windowSpaceIDs: [9], activeSpacesForScreen: [257], fallbackScreenID: "3", hasSpaceAPI: true) == nil)
+        precondition(resolveWindowDesktopID(windowSpaceIDs: [], activeSpacesForScreen: [257], fallbackScreenID: "3", hasSpaceAPI: true) == "screen:3")
+        precondition(resolveWindowDesktopID(windowSpaceIDs: [5], activeSpacesForScreen: [], fallbackScreenID: "1", hasSpaceAPI: true) == "space:5")
+        precondition(resolveWindowDesktopID(windowSpaceIDs: [5], activeSpacesForScreen: [5], fallbackScreenID: "1", hasSpaceAPI: false) == "screen:1")
+        // Pre-move shrink clamps only axes larger than target without expanding smaller axes.
+        precondition(preMoveShrinkSize(current: CGSize(width: 2560, height: 1000), target: CGSize(width: 1800, height: 1084)) == CGSize(width: 1800, height: 1000))
+        precondition(preMoveShrinkSize(current: CGSize(width: 1000, height: 1410), target: CGSize(width: 1800, height: 1084)) == CGSize(width: 1000, height: 1084))
+        precondition(preMoveShrinkSize(current: CGSize(width: 900, height: 700), target: CGSize(width: 1800, height: 1084)) == nil)
+        // Clamped settlement waits until both retries have executed and geometry is stable on target display.
+        precondition(!shouldAcceptClampedSettled(retryCount: 1, elapsed: 0.30, stableCount: 5, onTargetDisplay: true))
+        precondition(!shouldAcceptClampedSettled(retryCount: 2, elapsed: 0.30, stableCount: 5, onTargetDisplay: true))
+        precondition(!shouldAcceptClampedSettled(retryCount: 2, elapsed: 0.35, stableCount: 3, onTargetDisplay: true))
+        precondition(!shouldAcceptClampedSettled(retryCount: 2, elapsed: 0.35, stableCount: 4, onTargetDisplay: false))
+        precondition(shouldAcceptClampedSettled(retryCount: 2, elapsed: 0.35, stableCount: 4, onTargetDisplay: true))
+        // Preferred active PID selects focused window, then main window, then first window of PID.
+        let mockWins: [[String: Any]] = [["id": "100:11"], ["id": "200:21"], ["id": "200:22"]]
+        precondition(preferredActiveIndex(windows: mockWins, preferredPID: 200, focusedWindowID: 22, mainWindowID: 21) == 2)
+        precondition(preferredActiveIndex(windows: mockWins, preferredPID: 200, focusedWindowID: 999, mainWindowID: 21) == 1)
+        precondition(preferredActiveIndex(windows: mockWins, preferredPID: 200, focusedWindowID: nil, mainWindowID: nil) == 1)
+        precondition(preferredActiveIndex(windows: mockWins, preferredPID: 300, focusedWindowID: nil, mainWindowID: nil) == nil)
+        result = ["passed": 43, "hasAXWindowIDSymbol": axUIElementGetWindow != nil]
     case "windows":
         try requireAccessibilityPermission()
         result = windows()
@@ -968,14 +1160,28 @@ do {
         result = desktops()
     case "windows-and-desktops":
         try requireAccessibilityPermission()
+        let preferredPID: Int32? = {
+            guard CommandLine.arguments.count >= 4,
+                  let data = CommandLine.arguments[3].data(using: .utf8),
+                  let req = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let num = req["preferredActivePid"] as? NSNumber else { return nil }
+            return num.int32Value
+        }()
         let sharedSpaceAPI = spacesAPI()
-        let wins = windows(spaceAPI: sharedSpaceAPI)
+        let wins = windows(spaceAPI: sharedSpaceAPI, preferredActivePID: preferredPID)
         let desks = desktops(precomputedWindows: wins, spaceAPI: sharedSpaceAPI)
         result = ["windows": wins, "desktops": desks]
     case "active-and-desktops":
         try requireAccessibilityPermission()
+        let preferredPID: Int32? = {
+            guard CommandLine.arguments.count >= 4,
+                  let data = CommandLine.arguments[3].data(using: .utf8),
+                  let req = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let num = req["preferredActivePid"] as? NSNumber else { return nil }
+            return num.int32Value
+        }()
         let sharedSpaceAPI = spacesAPI()
-        guard let active = windows(limit: 1, spaceAPI: sharedSpaceAPI).first else {
+        guard let active = windows(limit: 1, spaceAPI: sharedSpaceAPI, preferredActivePID: preferredPID).first else {
             throw NSError(domain: "XCast", code: 9, userInfo: [NSLocalizedDescriptionKey: "no active window"])
         }
         let desks = desktops(precomputedWindows: nil, spaceAPI: sharedSpaceAPI)

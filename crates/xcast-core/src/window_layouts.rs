@@ -3176,6 +3176,68 @@ fn sort_windows_for_tiling(windows: &mut [&WindowInfo]) {
     });
 }
 
+pub fn resolve_tile_scope_after_display_switch(
+    windows: &[WindowInfo],
+    desktops: &[DesktopInfo],
+    target_app: Option<&AppMatch>,
+    new_target_desktop_id: &str,
+    current_scope: TileScope,
+) -> TileScope {
+    if current_scope == TileScope::AllDisplays {
+        return TileScope::AllDisplays;
+    }
+    let active = usable_active_desktops(desktops);
+    let Some(target_desktop) = active.iter().find(|d| d.id == new_target_desktop_id) else {
+        return current_scope;
+    };
+    let effective_match = match target_app {
+        Some(app) if !matches!(app, AppMatch::ActiveApp) => app.clone(),
+        _ => {
+            let Some(source) = windows
+                .iter()
+                .find(|w| {
+                    w.active
+                        && !is_xcast_self_window(w)
+                        && !window_is_on_inactive_space(w, desktops, &active)
+                })
+                .or_else(|| {
+                    windows.iter().find(|w| {
+                        !is_xcast_self_window(w)
+                            && !w.fullscreen
+                            && w.positionable
+                            && !window_is_on_inactive_space(w, desktops, &active)
+                    })
+                })
+            else {
+                return current_scope;
+            };
+            AppMatch::from_window(source)
+        }
+    };
+    let mut on_target = 0usize;
+    let mut on_other = 0usize;
+    for window in windows {
+        if is_xcast_self_window(window)
+            || !effective_match.matches(window)
+            || window.fullscreen
+            || !window.positionable
+            || window_is_on_inactive_space(window, desktops, &active)
+        {
+            continue;
+        }
+        if window_on_target_desktop(window, target_desktop, desktops, &active) {
+            on_target += 1;
+        } else {
+            on_other += 1;
+        }
+    }
+    if on_target == 0 && on_other > 0 {
+        TileScope::AllDisplays
+    } else {
+        current_scope
+    }
+}
+
 pub fn plan_app_window_tiling(
     windows: &[WindowInfo],
     desktops: &[DesktopInfo],
@@ -7753,5 +7815,103 @@ mod tests {
 
         let single = vec![desktop("space:mid", "disp-builtin", true, "user", f_mid)];
         assert_eq!(parse_display_move_query("next", &single, "space:mid"), None);
+    }
+
+    #[test]
+    fn resolve_tile_scope_after_display_switch_upgrades_only_when_target_empty() {
+        let d1 = desktop(
+            "space:1",
+            "disp-1",
+            true,
+            "user",
+            WindowRect {
+                x: 0.0,
+                y: 39.0,
+                width: 1800.0,
+                height: 1084.0,
+            },
+        );
+        let d2 = desktop(
+            "space:2",
+            "disp-2",
+            true,
+            "user",
+            WindowRect {
+                x: -2560.0,
+                y: 30.0,
+                width: 2560.0,
+                height: 1410.0,
+            },
+        );
+        let desktops = vec![d1, d2];
+        let mut w1 = test_window(
+            "10:1",
+            "space:1",
+            WindowRect {
+                x: 0.0,
+                y: 39.0,
+                width: 900.0,
+                height: 1084.0,
+            },
+        );
+        w1.bundle_id = "com.example.app".into();
+        let mut w2 = test_window(
+            "10:2",
+            "space:1",
+            WindowRect {
+                x: 900.0,
+                y: 39.0,
+                width: 900.0,
+                height: 1084.0,
+            },
+        );
+        w2.active = false;
+        w2.bundle_id = "com.example.app".into();
+        let app = AppMatch::BundleOrName {
+            bundle_id: "com.example.app".into(),
+            app_name: "TestApp".into(),
+        };
+
+        // 2 windows on Display 1, 0 on Display 2 -> switching target to Display 2 upgrades scope.
+        assert_eq!(
+            resolve_tile_scope_after_display_switch(
+                &[w1.clone(), w2.clone()],
+                &desktops,
+                Some(&app),
+                "space:2",
+                TileScope::ActiveDisplay
+            ),
+            TileScope::AllDisplays
+        );
+        // App has windows on both displays -> keeps ActiveDisplay.
+        let mut w2_on_d2 = w2.clone();
+        w2_on_d2.desktop_id = "space:2".into();
+        w2_on_d2.bounds = Some(WindowRect {
+            x: -2560.0,
+            y: 30.0,
+            width: 1200.0,
+            height: 1000.0,
+        });
+        assert_eq!(
+            resolve_tile_scope_after_display_switch(
+                &[w1.clone(), w2_on_d2],
+                &desktops,
+                Some(&app),
+                "space:2",
+                TileScope::ActiveDisplay
+            ),
+            TileScope::ActiveDisplay
+        );
+        // Already AllDisplays -> stays AllDisplays.
+        assert_eq!(
+            resolve_tile_scope_after_display_switch(
+                &[w1, w2],
+                &desktops,
+                Some(&app),
+                "space:1",
+                TileScope::AllDisplays
+            ),
+            TileScope::AllDisplays
+        );
     }
 }

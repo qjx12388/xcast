@@ -9534,7 +9534,7 @@ mod tests {
         );
         assert_eq!(
             window_management_request("matching-check", &json!({}))?["passed"],
-            18
+            43
         );
         Ok(())
     }

@@ -6943,7 +6943,7 @@ struct MoveTiledPickerState {
     windows: Vec<window_workflows::WindowInfo>,
     desktops: Vec<window_workflows::DesktopInfo>,
     source_desktop_id: Option<String>,
-    return_to_tile_picker: bool,
+    return_target: Option<WindowGapsReturn>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -8071,6 +8071,14 @@ impl Launcher {
         self.scroll_selected_emoji_into_view();
         cx.notify();
         Ok(())
+    }
+
+    fn close_action_panel(&mut self, cx: &mut Context<Self>) {
+        self.action_panel_open = false;
+        self.action_selection = 0;
+        self.action_query.clear();
+        self.action_input
+            .update(cx, |input, cx| input.set_text("", cx));
     }
 
     fn toggle_action_panel(&mut self, cx: &mut Context<Self>) {
@@ -14431,10 +14439,21 @@ impl Launcher {
             && self
                 .move_tiled_picker
                 .as_ref()
-                .is_some_and(|p| p.return_to_tile_picker)
+                .is_some_and(|p| p.return_target.is_some())
         {
-            self.move_tiled_picker = None;
-            self.restore_tile_app_picker_mode("", cx);
+            let target = self
+                .move_tiled_picker
+                .take()
+                .and_then(|p| p.return_target);
+            match target {
+                Some(WindowGapsReturn::TileAppPicker) => {
+                    self.restore_tile_app_picker_mode("", cx);
+                }
+                Some(WindowGapsReturn::PositionWindowPicker) => {
+                    self.restore_position_window_picker_mode("", cx);
+                }
+                None => {}
+            }
         } else if matches!(self.host_form, Some(HostForm::FocusStart(true))) {
             self.open_focus_status_view(cx);
         } else if matches!(self.host_form, Some(HostForm::AiCommandEditor(_))) {
@@ -16185,7 +16204,7 @@ impl Launcher {
         &mut self,
         source_desktop_id: Option<String>,
         initial_query: &str,
-        return_to_tile_picker: bool,
+        return_target: Option<WindowGapsReturn>,
         cx: &mut Context<Self>,
     ) {
         let expected = self.script_generation.fetch_add(1, Ordering::Relaxed) + 1;
@@ -16230,7 +16249,7 @@ impl Launcher {
                             windows,
                             desktops,
                             source_desktop_id,
-                            return_to_tile_picker,
+                            return_target,
                         });
                         let current_query = launcher.input.read(cx).text().to_owned();
                         launcher.rebuild_move_tiled_display_view(&current_query, true);
@@ -16413,7 +16432,7 @@ impl Launcher {
     fn run_move_tiled_command_with_arg(&mut self, arg: &str, cx: &mut Context<Self>) {
         match resolve_move_tiled_command_arg(arg) {
             MoveTiledCommandDispatch::OpenPicker { initial_query } => {
-                self.open_move_tiled_display_view(None, &initial_query, false, cx);
+                self.open_move_tiled_display_view(None, &initial_query, None, cx);
             }
             MoveTiledCommandDispatch::ExecuteDirection(direction) => {
                 self.run_move_tiled_windows(None, Some(direction), None, cx);
@@ -16455,7 +16474,7 @@ impl Launcher {
                                 );
                             }
                             Ok(None) => {
-                                launcher.open_move_tiled_display_view(None, &query, false, cx);
+                                launcher.open_move_tiled_display_view(None, &query, None, cx);
                             }
                             Err(error) => {
                                 launcher.handle_window_error(error, cx);
@@ -23521,6 +23540,7 @@ impl Launcher {
                         } else {
                             self.window_switcher_selected_ids.push(window_id);
                         }
+                        self.close_action_panel(cx);
                         let query = self.input.read(cx).text().to_owned();
                         self.rebuild_window_switcher_view(&query);
                         return Ok(());
@@ -23636,6 +23656,7 @@ impl Launcher {
                                 }
                             }
                         }
+                        self.close_action_panel(cx);
                         let query = self.input.read(cx).text().to_owned();
                         self.rebuild_select_tile_windows_view(&query, false);
                         return Ok(());
@@ -23644,6 +23665,7 @@ impl Launcher {
                         if let Some(state) = self.tile_app_picker.as_mut() {
                             state.selected_window_ids = Some(Vec::new());
                         }
+                        self.close_action_panel(cx);
                         let query = self.input.read(cx).text().to_owned();
                         self.rebuild_select_tile_windows_view(&query, false);
                         return Ok(());
@@ -23652,6 +23674,7 @@ impl Launcher {
                         if let Some(state) = self.tile_app_picker.as_mut() {
                             state.select_all_apps = !state.select_all_apps;
                         }
+                        self.close_action_panel(cx);
                         let query = self.input.read(cx).text().to_owned();
                         self.rebuild_select_tile_windows_view(&query, false);
                         return Ok(());
@@ -23703,6 +23726,7 @@ impl Launcher {
                             }
                         }
                     }
+                    self.close_action_panel(cx);
                     let query = self.input.read(cx).text().to_owned();
                     self.rebuild_select_tile_windows_view(&query, false);
                     if let Some(target_wid) = follow_window_id {
@@ -23741,15 +23765,18 @@ impl Launcher {
                         if let Some(state) = self.tile_app_picker.as_mut() {
                             state.selected_window_ids = None;
                         }
+                        self.close_action_panel(cx);
                         let query = self.input.read(cx).text().to_owned();
                         self.rebuild_tile_app_windows_view(&query, false);
                         return Ok(());
                     }
                     if action_id == "unlock-tiles" {
+                        self.close_action_panel(cx);
                         self.run_window_unlock_tiles(cx);
                         return Ok(());
                     }
                     if action_id == "move-tiled-next-display" {
+                        self.close_action_panel(cx);
                         self.run_move_tiled_windows(
                             None,
                             Some(window_workflows::DisplayMoveDirection::Next),
@@ -23759,7 +23786,12 @@ impl Launcher {
                         return Ok(());
                     }
                     if action_id == "move-tiled-to-display" {
-                        self.open_move_tiled_display_view(None, "", true, cx);
+                        self.open_move_tiled_display_view(
+                            None,
+                            "",
+                            Some(WindowGapsReturn::TileAppPicker),
+                            cx,
+                        );
                         return Ok(());
                     }
                     if action_id == "refresh" {
@@ -23811,11 +23843,13 @@ impl Launcher {
                                 }
                             };
                         }
+                        self.close_action_panel(cx);
                         let query = self.input.read(cx).text().to_owned();
                         self.rebuild_tile_app_windows_view(&query, false);
                         return Ok(());
                     }
                     if action_id == "restore-batch" {
+                        self.close_action_panel(cx);
                         self.run_window_restore_batch(cx);
                         return Ok(());
                     }
@@ -23839,6 +23873,7 @@ impl Launcher {
                                 });
                                 state.selected_window_ids = None;
                             }
+                            self.close_action_panel(cx);
                             let query = self.input.read(cx).text().to_owned();
                             self.rebuild_tile_app_windows_view(&query, false);
                         }
@@ -23848,7 +23883,17 @@ impl Launcher {
                         if let Some(state) = self.tile_app_picker.as_mut() {
                             state.target_desktop_id =
                                 sanitize_picker_target_desktop_id(Some(desktop_id), &state.desktops);
+                            if let Some(new_id) = state.target_desktop_id.as_deref() {
+                                state.scope = window_workflows::resolve_tile_scope_after_display_switch(
+                                    &state.windows,
+                                    &state.desktops,
+                                    state.selected_app.as_ref(),
+                                    new_id,
+                                    state.scope,
+                                );
+                            }
                         }
+                        self.close_action_panel(cx);
                         let query = self.input.read(cx).text().to_owned();
                         self.rebuild_tile_app_windows_view(&query, false);
                         return Ok(());
@@ -23926,6 +23971,25 @@ impl Launcher {
                         );
                         return Ok(());
                     }
+                    if action_id == "move-tiled-next-display" {
+                        self.close_action_panel(cx);
+                        self.run_move_tiled_windows(
+                            None,
+                            Some(window_workflows::DisplayMoveDirection::Next),
+                            None,
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if action_id == "move-tiled-to-display" {
+                        self.open_move_tiled_display_view(
+                            None,
+                            "",
+                            Some(WindowGapsReturn::PositionWindowPicker),
+                            cx,
+                        );
+                        return Ok(());
+                    }
                     if action_id == "configure-gaps" {
                         self.window_gaps_return_mode = Some(WindowGapsReturn::PositionWindowPicker);
                         self.open_window_gaps_form(cx);
@@ -23936,6 +24000,7 @@ impl Launcher {
                             state.target_desktop_id =
                                 sanitize_picker_target_desktop_id(Some(desktop_id), &state.desktops);
                         }
+                        self.close_action_panel(cx);
                         let query = self.input.read(cx).text().to_owned();
                         self.rebuild_position_window_view(&query, false);
                         return Ok(());
@@ -23945,6 +24010,7 @@ impl Launcher {
                             state.selected_window_id = Some(window_id.to_owned());
                             state.target_desktop_id = None;
                         }
+                        self.close_action_panel(cx);
                         let query = self.input.read(cx).text().to_owned();
                         self.rebuild_position_window_view(&query, false);
                         return Ok(());
@@ -23982,27 +24048,27 @@ impl Launcher {
                         .unwrap_or("move-to-target")
                         .to_owned();
                     if action_id == "refresh" {
-                        let (source_desktop_id, return_to_tile_picker) = self
+                        let (source_desktop_id, return_target) = self
                             .move_tiled_picker
                             .as_ref()
-                            .map(|state| {
-                                (state.source_desktop_id.clone(), state.return_to_tile_picker)
-                            })
-                            .unwrap_or((None, false));
+                            .map(|state| (state.source_desktop_id.clone(), state.return_target))
+                            .unwrap_or((None, None));
                         let query = self.input.read(cx).text().to_owned();
                         self.open_move_tiled_display_view(
                             source_desktop_id,
                             &query,
-                            return_to_tile_picker,
+                            return_target,
                             cx,
                         );
                         return Ok(());
                     }
                     if action_id == "unlock-tiles" {
+                        self.close_action_panel(cx);
                         self.run_window_unlock_tiles(cx);
                         return Ok(());
                     }
                     if action_id == "restore-batch" {
+                        self.close_action_panel(cx);
                         self.run_window_restore_batch(cx);
                         return Ok(());
                     }
@@ -24011,6 +24077,7 @@ impl Launcher {
                             state.source_desktop_id =
                                 sanitize_picker_target_desktop_id(Some(desktop_id), &state.desktops);
                         }
+                        self.close_action_panel(cx);
                         let query = self.input.read(cx).text().to_owned();
                         self.rebuild_move_tiled_display_view(&query, false);
                         return Ok(());
@@ -31120,7 +31187,7 @@ impl Launcher {
             return Ok(());
         }
         if entry.id == "xcast:move-tiled-to-display" {
-            self.open_move_tiled_display_view(None, "", false, cx);
+            self.open_move_tiled_display_view(None, "", None, cx);
             return Ok(());
         }
         if entry.id == "xcast:win-gaps" {

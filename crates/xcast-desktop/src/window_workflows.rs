@@ -58,15 +58,28 @@ fn parse_active_and_desktops(
     Ok((active, desktops))
 }
 
+fn host_query_payload() -> serde_json::Value {
+    match crate::window_lifecycle::frontmost_app_pid()
+        .or_else(crate::window_lifecycle::last_external_app_pid)
+    {
+        Some(pid) => json!({ "preferredActivePid": pid }),
+        None => json!({}),
+    }
+}
+
 pub fn list_windows_and_desktops() -> Result<(Vec<WindowInfo>, Vec<DesktopInfo>)> {
-    let combined =
-        crate::extension::window_management_request("windows-and-desktops", &json!({}))?;
+    let combined = crate::extension::window_management_request(
+        "windows-and-desktops",
+        &host_query_payload(),
+    )?;
     parse_windows_and_desktops(&combined)
 }
 
 fn active_window_and_desktops() -> Result<(WindowInfo, Vec<DesktopInfo>)> {
-    let combined =
-        crate::extension::window_management_request("active-and-desktops", &json!({}))?;
+    let combined = crate::extension::window_management_request(
+        "active-and-desktops",
+        &host_query_payload(),
+    )?;
     parse_active_and_desktops(&combined)
 }
 
@@ -1130,6 +1143,12 @@ fn can_poll_pinned_tiles() -> bool {
     true
 }
 
+fn pinned_entry_matches(current: &PinnedTileWindow, snapshot: &PinnedTileWindow) -> bool {
+    current.window_id == snapshot.window_id
+        && current.desktop_id == snapshot.desktop_id
+        && current.locked_rect == snapshot.locked_rect
+}
+
 pub fn enforce_pinned_tiles_once(pinned: &std::sync::Mutex<PinnedTileState>) -> usize {
     if pinned.lock().map(|g| g.is_empty()).unwrap_or(true) {
         return 0;
@@ -1154,7 +1173,7 @@ pub fn enforce_pinned_tiles_once(pinned: &std::sync::Mutex<PinnedTileState>) -> 
     for entry in drifted {
         let still_pinned = pinned
             .lock()
-            .map(|g| g.entries.iter().any(|e| e.window_id == entry.window_id))
+            .map(|g| g.entries.iter().any(|e| pinned_entry_matches(e, &entry)))
             .unwrap_or(false);
         if !still_pinned {
             continue;
@@ -1187,7 +1206,7 @@ pub fn enforce_pinned_tiles_once(pinned: &std::sync::Mutex<PinnedTileState>) -> 
                         if let Some(pinned_entry) = guard
                             .entries
                             .iter_mut()
-                            .find(|e| e.window_id == entry.window_id)
+                            .find(|e| pinned_entry_matches(e, &entry))
                         {
                             pinned_entry.locked_rect = adjusted;
                         }
@@ -2457,5 +2476,29 @@ mod tests {
         assert_eq!(active.id, "100:1");
         assert_eq!(active_desktops.len(), 1);
         assert_eq!(active_desktops[0].id, "space:1");
+    }
+
+    #[test]
+    fn pinned_entry_matches_rejects_stale_snapshot_after_cross_display_repin() {
+        let orig = PinnedTileWindow {
+            window_id: "100:1".into(),
+            locked_rect: WindowRect {
+                x: 0.0,
+                y: 39.0,
+                width: 900.0,
+                height: 1084.0,
+            },
+            desktop_id: "space:5".into(),
+            app_name: "Chrome".into(),
+        };
+        assert!(pinned_entry_matches(&orig, &orig));
+
+        let mut moved_desktop = orig.clone();
+        moved_desktop.desktop_id = "space:257".into();
+        assert!(!pinned_entry_matches(&moved_desktop, &orig));
+
+        let mut moved_rect = orig.clone();
+        moved_rect.locked_rect.x = -2560.0;
+        assert!(!pinned_entry_matches(&moved_rect, &orig));
     }
 }

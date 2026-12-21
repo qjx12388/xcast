@@ -326,7 +326,6 @@ pub fn frontmost_app_pid() -> Option<u32> {
 
 /// Returns the most recently observed non-XCast frontmost application PID without IPC.
 /// Remains available even while XCast itself is active, until that app terminates.
-#[allow(dead_code)]
 pub fn last_external_app_pid() -> Option<u32> {
     #[cfg(target_os = "macos")]
     {

@@ -8092,6 +8092,14 @@ impl Launcher {
                         let next_idx = (current_idx + 1) % active_desktops.len();
                         let next = &active_desktops[next_idx];
                         self.tile_picker.target_desktop_id = Some(next.id.clone());
+                        self.tile_picker.scope =
+                            xcast_core::window_layouts::resolve_tile_scope_after_display_switch(
+                                &self.window_all_cache,
+                                &self.desktop_cache,
+                                self.tile_picker.target_app.as_ref(),
+                                &next.id,
+                                self.tile_picker.scope,
+                            );
                         self.sync_tile_app_groups();
                         self.status = format!(
                             "{}: {}",
