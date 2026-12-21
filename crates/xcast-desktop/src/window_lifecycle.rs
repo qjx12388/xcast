@@ -17,7 +17,10 @@ use cocoa::{
 use gpui::{actions, App, Focusable, KeyBinding, Menu, MenuItem, SystemMenuType, WindowHandle};
 #[cfg(target_os = "macos")]
 use objc::{class, msg_send, sel, sel_impl};
-use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+use std::sync::{
+    atomic::{AtomicI32, AtomicUsize, Ordering},
+    Mutex,
+};
 
 static FRONTMOST_APP_PID: AtomicI32 = AtomicI32::new(0);
 static LAST_EXTERNAL_APP_PID: AtomicI32 = AtomicI32::new(0);
@@ -108,12 +111,25 @@ pub fn menus(cx: &mut App) {
 }
 
 #[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CompactYRestore {
+    clamped_x: f64,
+    clamped_y: f64,
+    restore_y: f64,
+}
+
+#[cfg(target_os = "macos")]
+static COMPACT_Y_RESTORE: Mutex<Option<CompactYRestore>> = Mutex::new(None);
+
+#[allow(dead_code)]
 fn compute_top_anchored_frame(
     x: f64,
     y: f64,
     width: f64,
     height: f64,
     target_height: f64,
+    visible_y_bounds: Option<(f64, f64)>,
+    restore: &mut Option<CompactYRestore>,
 ) -> Option<(f64, f64, f64, f64)> {
     if !target_height.is_finite() || target_height <= 0.0 {
         return None;
@@ -121,7 +137,45 @@ fn compute_top_anchored_frame(
     if (height - target_height).abs() < 0.5 {
         return None;
     }
-    let new_y = y + height - target_height;
+
+    let prev_restore = restore.take();
+    let restoring = target_height < height
+        && prev_restore.is_some_and(|r| {
+            (x - r.clamped_x).abs() < 1.0 && (y - r.clamped_y).abs() < 1.0
+        });
+    let ideal_y = if restoring {
+        prev_restore.unwrap().restore_y
+    } else {
+        y + height - target_height
+    };
+
+    let new_y = match visible_y_bounds {
+        Some((vis_min_y, vis_max_y))
+            if vis_min_y.is_finite() && vis_max_y.is_finite() && vis_max_y > vis_min_y =>
+        {
+            let max_y = vis_max_y - target_height;
+            if max_y < vis_min_y {
+                // Keep the search bar below the menu bar on ultra-short displays.
+                max_y
+            } else {
+                let preferred_min_y = y
+                    .min(vis_min_y + crate::window_guides::ZONE_EDGE_MARGIN_PX)
+                    .max(vis_min_y);
+                let min_y = preferred_min_y.min(max_y);
+                ideal_y.clamp(min_y, max_y)
+            }
+        }
+        _ => ideal_y,
+    };
+
+    if target_height > height && (new_y - ideal_y).abs() >= 0.5 {
+        *restore = Some(CompactYRestore {
+            clamped_x: x,
+            clamped_y: new_y,
+            restore_y: y,
+        });
+    }
+
     Some((x, new_y, width, target_height))
 }
 
@@ -137,13 +191,31 @@ pub fn set_launcher_height(height_px: f64) {
             return;
         }
         let old_frame: NSRect = msg_send![native, frame];
-        let Some((x, new_y, width, new_height)) = compute_top_anchored_frame(
-            old_frame.origin.x,
-            old_frame.origin.y,
-            old_frame.size.width,
-            old_frame.size.height,
-            height_px,
-        ) else {
+        let mut screen: id = msg_send![native, screen];
+        if screen == nil {
+            screen = msg_send![class!(NSScreen), mainScreen];
+        }
+        let visible_y_bounds = if screen != nil {
+            let vis: NSRect = msg_send![screen, visibleFrame];
+            Some((vis.origin.y, vis.origin.y + vis.size.height))
+        } else {
+            None
+        };
+        let frame_update = {
+            let mut restore = COMPACT_Y_RESTORE
+                .lock()
+                .unwrap_or_else(|err| err.into_inner());
+            compute_top_anchored_frame(
+                old_frame.origin.x,
+                old_frame.origin.y,
+                old_frame.size.width,
+                old_frame.size.height,
+                height_px,
+                visible_y_bounds,
+                &mut restore,
+            )
+        };
+        let Some((x, new_y, width, new_height)) = frame_update else {
             return;
         };
         let new_frame = NSRect::new(NSPoint::new(x, new_y), NSSize::new(width, new_height));
@@ -755,34 +827,121 @@ mod tests {
 
     #[test]
     fn launcher_height_keeps_top_edge_anchored_and_skips_subpixel_noops() {
+        let visible = Some((46.0, 1410.0));
+        let mut restore = None;
+
         // Shrink from 520 to 68 -> top edge remains at y + h = 300 + 520 = 820.
-        let compact = super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 68.0).unwrap();
+        let compact =
+            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 68.0, visible, &mut restore)
+                .unwrap();
         assert_eq!(compact, (400.0, 752.0, 750.0, 68.0));
         assert_eq!(compact.1 + compact.3, 300.0 + 520.0);
+        assert_eq!(restore, None);
 
         // Expand back from 68 to 520 -> restores exact original origin.
-        let expanded =
-            super::compute_top_anchored_frame(compact.0, compact.1, compact.2, compact.3, 520.0)
-                .unwrap();
+        let expanded = super::compute_top_anchored_frame(
+            compact.0,
+            compact.1,
+            compact.2,
+            compact.3,
+            520.0,
+            visible,
+            &mut restore,
+        )
+        .unwrap();
         assert_eq!(expanded, (400.0, 300.0, 750.0, 520.0));
+        assert_eq!(restore, None);
 
         // Differences under 0.5 px are skipped as no-ops; invalid values are ignored.
         assert_eq!(
-            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 520.49),
+            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 520.49, visible, &mut restore),
             None
         );
         assert_eq!(
-            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 519.6),
+            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 519.6, visible, &mut restore),
             None
         );
         assert_eq!(
-            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 0.0),
+            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 0.0, visible, &mut restore),
             None
         );
         assert_eq!(
-            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, f64::NAN),
+            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, f64::NAN, visible, &mut restore),
             None
         );
+    }
+
+    #[test]
+    fn launcher_height_clamps_compact_expand_and_restores_bottom_anchor() {
+        let visible = Some((46.0, 1410.0));
+
+        // Bottom-snapped (y=70, 24 px above Dock) expands upward and keeps 24 px bottom margin.
+        let mut restore = None;
+        let expanded =
+            super::compute_top_anchored_frame(905.0, 70.0, 750.0, 68.0, 520.0, visible, &mut restore)
+                .unwrap();
+        assert_eq!(expanded, (905.0, 70.0, 750.0, 520.0));
+        assert!(restore.is_some());
+
+        // Repeated no-op render call at target height must preserve restore anchor.
+        assert_eq!(
+            super::compute_top_anchored_frame(905.0, 70.0, 750.0, 520.0, 520.0, visible, &mut restore),
+            None
+        );
+        assert!(restore.is_some());
+
+        let collapsed =
+            super::compute_top_anchored_frame(905.0, 70.0, 750.0, 520.0, 68.0, visible, &mut restore)
+                .unwrap();
+        assert_eq!(collapsed, (905.0, 70.0, 750.0, 68.0));
+        assert_eq!(restore, None);
+
+        // Lower-Middle snapped (y=382) clamps expansion to y=70 and restores y=382 on collapse.
+        let expanded =
+            super::compute_top_anchored_frame(905.0, 382.0, 750.0, 68.0, 520.0, visible, &mut restore)
+                .unwrap();
+        assert_eq!(expanded, (905.0, 70.0, 750.0, 520.0));
+        let collapsed =
+            super::compute_top_anchored_frame(905.0, 70.0, 750.0, 520.0, 68.0, visible, &mut restore)
+                .unwrap();
+        assert_eq!(collapsed, (905.0, 382.0, 750.0, 68.0));
+        assert_eq!(restore, None);
+
+        // Dragging the expanded window (>= 1 px) invalidates restore and anchors to new top edge.
+        let expanded =
+            super::compute_top_anchored_frame(905.0, 70.0, 750.0, 68.0, 520.0, visible, &mut restore)
+                .unwrap();
+        assert_eq!(expanded, (905.0, 70.0, 750.0, 520.0));
+        let collapsed =
+            super::compute_top_anchored_frame(24.0, 836.0, 750.0, 520.0, 68.0, visible, &mut restore)
+                .unwrap();
+        assert_eq!(collapsed, (24.0, 1288.0, 750.0, 68.0));
+        assert_eq!(restore, None);
+
+        // Free-placed near Dock (y=50, 4 px above Dock) keeps 4 px gap on expand and collapse.
+        let expanded =
+            super::compute_top_anchored_frame(905.0, 50.0, 750.0, 68.0, 520.0, visible, &mut restore)
+                .unwrap();
+        assert_eq!(expanded, (905.0, 50.0, 750.0, 520.0));
+        let collapsed =
+            super::compute_top_anchored_frame(905.0, 50.0, 750.0, 520.0, 68.0, visible, &mut restore)
+                .unwrap();
+        assert_eq!(collapsed, (905.0, 50.0, 750.0, 68.0));
+
+        // Ultra-short display pins top edge to vis_max_y (446.0).
+        let short_visible = Some((46.0, 446.0));
+        let expanded = super::compute_top_anchored_frame(
+            905.0,
+            70.0,
+            750.0,
+            68.0,
+            520.0,
+            short_visible,
+            &mut restore,
+        )
+        .unwrap();
+        assert_eq!(expanded, (905.0, -74.0, 750.0, 520.0));
+        assert_eq!(expanded.1 + expanded.3, 446.0);
     }
 
     #[test]
