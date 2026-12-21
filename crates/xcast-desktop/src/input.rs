@@ -876,7 +876,7 @@ impl TextInput {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.is_selecting = true;
+        self.is_selecting = !self.content.is_empty();
 
         if event.modifiers.shift {
             self.select_to(self.index_for_mouse_position(event.position), cx);

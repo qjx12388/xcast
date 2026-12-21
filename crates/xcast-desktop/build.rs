@@ -77,6 +77,30 @@ fn main() {
         .expect("archiver")
         .success());
     println!("cargo:rustc-link-lib=static=xcast_clipboard");
+    println!("cargo:rerun-if-changed=src/window_guides_native.m");
+    let window_guides_object = target.join("window_guides_native.o");
+    assert!(Command::new("/usr/bin/clang")
+        .args([
+            "-c",
+            "-fobjc-arc",
+            "-Wall",
+            "-Wextra",
+            "-Werror=overriding-method-mismatch",
+            "src/window_guides_native.m",
+            "-o",
+        ])
+        .arg(&window_guides_object)
+        .status()
+        .expect("Objective-C compiler")
+        .success());
+    assert!(Command::new("/usr/bin/ar")
+        .arg("rcs")
+        .arg(target.join("libxcast_window_guides.a"))
+        .arg(&window_guides_object)
+        .status()
+        .expect("archiver")
+        .success());
+    println!("cargo:rustc-link-lib=static=xcast_window_guides");
     println!("cargo:rustc-link-lib=framework=AppKit");
     println!("cargo:rustc-link-lib=framework=ApplicationServices");
     println!("cargo:rustc-link-lib=framework=CoreGraphics");

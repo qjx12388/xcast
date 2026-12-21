@@ -112,6 +112,7 @@ use translator_ui::{
     TranslatorReplyState,
 };
 mod updater;
+mod window_guides;
 mod window_lifecycle;
 mod window_workflows;
 mod widgets_host;
@@ -31976,6 +31977,7 @@ impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(layout) = self.pending_layout.take() {
             let (width, height) = layout.dimensions();
+            let _suppress = window_lifecycle::suppress_window_guides();
             window.resize(size(px(width), px(height)));
         }
         let colors = theme::palette(cx);
@@ -34701,13 +34703,25 @@ impl Render for Launcher {
             ))
             .when(!matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ExtensionView { .. }), |root| root.child(
                 div()
+                    .id("launcher-mode-heading-drag")
                     .px_4()
                     .pt_3()
                     .text_color(if action_is_destructive { colors.danger } else { colors.muted })
                     .text_sm()
-                    .relative().child(accessibility::frame("heading")).child(mode_label.clone()),
+                    .relative()
+                    .on_mouse_down(gpui::MouseButton::Left, |event, _, _| {
+                        if event.click_count == 1 && !event.modifiers.control {
+                            window_lifecycle::start_main_window_drag();
+                        }
+                    })
+                    .child(accessibility::frame("heading")).child(mode_label.clone()),
             ))
-            .child(div().relative().flex_shrink_0().flex().items_center().px_4()
+            .child(div().id("launcher-header-drag").relative().flex_shrink_0().flex().items_center().px_4()
+                .on_mouse_down(gpui::MouseButton::Left, |event, _, _| {
+                    if event.click_count == 1 && !event.modifiers.control {
+                        window_lifecycle::start_main_window_drag();
+                    }
+                })
                 .when(!compact_collapsed, |header| header.border_b_1().border_color(colors.subtle_divider))
                 .when(matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch), |header| header.child(accessibility::frame("heading")))
                 .when(matches!(self.mode, Mode::Search), |header| {
@@ -34722,6 +34736,7 @@ impl Render for Launcher {
                         .child(themed_icon(extension::bridge_root().join("icons/chevron-left-16.svg"), colors)
                             .size(px(18.)).ml(px(-2.)).opacity(0.75))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
                             this.navigate_back(cx);
                         }))
                 ))
@@ -34740,6 +34755,9 @@ impl Render for Launcher {
                             .on_mouse_down(
                                 gpui::MouseButton::Left,
                                 cx.listener(|this, _, _, cx| {
+                                    if !this.input.read(cx).text().is_empty() {
+                                        cx.stop_propagation();
+                                    }
                                     if let Some(session) = this.inline_args.as_mut() {
                                         session.focused_index = None;
                                     }
@@ -34782,6 +34800,7 @@ impl Render for Launcher {
                                         .on_mouse_down(
                                             gpui::MouseButton::Left,
                                             cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
                                                 if let Some(s) = this.inline_args.as_mut() {
                                                     s.focused_index = Some(idx);
                                                     s.pending_focus = Some(Some(idx));
@@ -34820,6 +34839,7 @@ impl Render for Launcher {
                         .text_size(px(11.)).font_weight(gpui::FontWeight::MEDIUM).text_color(colors.secondary)
                         .child(i18n::text("↓ Expand"))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
                             this.compact_expanded = true;
                             window_lifecycle::set_launcher_height(520.0);
                             cx.notify();
@@ -34837,6 +34857,7 @@ impl Render for Launcher {
                         .child(i18n::text("Ask AI"))
                         .child(shortcut_badges("⇥", colors))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
                             let query = this.query.clone();
                             this.open_quick_ai_with_query(&query, cx);
                             cx.notify();
@@ -34844,7 +34865,10 @@ impl Render for Launcher {
                 ))
                 .when(self.remote_permission.is_some(), |header| header.child(
                     div().relative().child(accessibility::frame("end-extension")).px_2().text_sm().cursor_pointer().child(crate::i18n::text("End Extension"))
-                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.end_remote_extension(cx)))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.end_remote_extension(cx);
+                        }))
                 )))
             .when(!compact_collapsed, |view| view
             .when_some(self.remote_permission.clone(), |view, state| view.child(
@@ -35114,19 +35138,25 @@ impl Render for Launcher {
             })
             .child(
                 div()
+                    .id("launcher-footer-drag")
                     .mt_auto().flex_shrink_0().h(px(44.))
                     .border_t_1().border_color(colors.divider)
                     .bg(colors.wash)
                     .px_3()
                     .text_color(colors.muted)
                     .text_sm()
+                    .on_mouse_down(gpui::MouseButton::Left, |event, _, _| {
+                        if event.click_count == 1 && !event.modifiers.control {
+                            window_lifecycle::start_main_window_drag();
+                        }
+                    })
                     .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.px_2().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM))
                     .flex()
                     .items_center()
                     .gap_2()
                     .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(
-                        div().flex_1().min_w_0().flex().child(
-                            div().max_w(px(300.)).h(px(28.)).flex().items_center().gap_2().px_2().rounded(px(6.))
+                        div().flex_1().min_w_0().h_full().flex().items_center().child(
+                            div().flex_shrink_0().max_w(px(300.)).h(px(28.)).flex().items_center().gap_2().px_2().rounded(px(6.))
                                 .bg(colors.badge).text_color(colors.secondary)
                                 .when_some(self.extension_icon.clone(), |pill, path| pill.child(themed_icon(path, colors).size(px(18.)).flex_shrink_0()))
                                 .child(div().min_w_0().overflow_hidden().whitespace_nowrap().child(match &self.mode {
@@ -35136,18 +35166,23 @@ impl Render for Launcher {
                         )
                     ))
                     .when(!matches!(&self.mode, Mode::ExtensionView { .. }), |row| row
-                        .child(div().id("launcher-shortcuts").flex_1().min_w_0().text_size(px(12.))
+                        .child(div().id("launcher-shortcuts").flex().items_center().gap_2().flex_1().min_w_0().h_full().text_size(px(12.))
                             .tooltip({let hint = action_hint.clone(); move |_, cx| cx.new(|_| ExtensionTooltip(hint.clone())).into()})
                             .when(matches!(self.mode, Mode::Search), |label| label.child(
-                                div().id("settings-button").relative().child(accessibility::frame("settings"))
+                                div().id("settings-button").flex_shrink_0().relative().child(accessibility::frame("settings"))
                                     .flex().items_center().gap_2().h(px(28.)).px_2().rounded(px(6.)).cursor_pointer()
                                     .hover(|button| button.bg(colors.surface))
                                     .child(div().size(px(8.)).rounded_full().bg(colors.focus))
                                     .child(div().font_weight(gpui::FontWeight::MEDIUM).text_color(colors.secondary).child("XCast"))
                                     .child(shortcut_badges("⌘,", colors))
-                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.open_settings_window(None, cx)))
+                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.open_settings_window(None, cx);
+                                    }))
                             ))
-                            .when(!matches!(self.mode, Mode::Search), |label| label.child(mode_label.clone())))
+                            .when(!matches!(self.mode, Mode::Search), |label| label.child(
+                                div().min_w_0().overflow_hidden().whitespace_nowrap().child(mode_label.clone())
+                            )))
                         .when((!matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory) || (matches!(self.mode, Mode::ClipboardHistory) && !self.clipboard_items.is_empty()) || !self.entries.is_empty()) && !(matches!(self.mode, Mode::EmojiSearch) && self.emoji_loading_selected()), |row| row.child(div().id("launcher-submit").relative().child(accessibility::frame("submit"))
                             .flex().items_center().gap_2().h(px(28.)).px_2().rounded(px(6.)).cursor_pointer()
                             .hover(|button| button.bg(colors.surface))
@@ -35180,6 +35215,7 @@ impl Render for Launcher {
                             }))
                             .child(shortcut_badges(if matches!(self.mode, Mode::Note { .. }) { "⌘↵" } else { "↵" }, colors))
                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
                                 let result = if matches!(this.mode, Mode::Note { .. }) { this.save_note(cx) } else { this.submit(cx) };
                                 if let Err(error) = result { this.status = Some(crate::i18n::text(&format!("Action failed: {error}"))); }
                                 cx.notify();
@@ -35188,7 +35224,10 @@ impl Render for Launcher {
                         div().id("launcher-actions").relative().child(accessibility::frame("actions"))
                             .border_l_1().border_color(colors.divider).pl_2p5().pr_2().flex().items_center().gap_2()
                             .h(px(28.)).rounded(px(6.)).hover(|button| button.bg(colors.surface)).cursor_pointer().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).text_color(colors.secondary).child(crate::i18n::text("Actions")).child(shortcut_badges("⌘K", colors))
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.toggle_action_panel(cx)))
+                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_action_panel(cx);
+                            }))
                     ))
                     .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(
                         div().flex().items_center().gap(px(6.)).h(px(28.)).px_2().rounded(px(6.))
@@ -35206,6 +35245,7 @@ impl Render for Launcher {
                         .child(div().min_w_0().max_w(px(240.)).overflow_hidden().whitespace_nowrap().font_weight(gpui::FontWeight::SEMIBOLD).text_color(colors.text).child(action_hint.rsplit_once(" · ").map(|(title, _)| title).unwrap_or(&action_hint).to_owned()))
                         .child(shortcut_badges(action_hint.rsplit_once(" · ").map(|(_, keys)| keys).unwrap_or(""), colors))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
                             this.status = None;
                             if let Err(error) = this.submit(cx) {
                                 this.status = Some(i18n::text(&format!("Action failed: {error}")));
@@ -35217,6 +35257,7 @@ impl Render for Launcher {
                             if extension_actions(view, self.selected).as_array().is_some_and(|actions| !actions.is_empty())), |row| row.child(div().id("footer-actions").relative().child(accessibility::frame("actions")).flex().items_center().gap_2().py_1().rounded_md().cursor_pointer().text_color(colors.muted)
                             .hover(|button| button.bg(colors.surface)).child(crate::i18n::text("Actions")).child(shortcut_badges("⌘K", colors))
                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
                                 this.toggle_action_panel(cx);
                             })))))),
             ))

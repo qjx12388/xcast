@@ -2,6 +2,16 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-20 — Main Window 3×5 (15-Zone) Drag Guide Lines (`xcast-desktop`, macOS)
+
+- **Click-Through Native 3×5 Guide Overlay (`crates/xcast-desktop/src/{window_guides.rs,window_guides_native.m,window_lifecycle.rs,build.rs,input.rs,main.rs}`):**
+  - Displays a non-activating, click-through (`ignoresMouseEvents = YES`), borderless overlay (`"XCast Window Guides"`) directly behind the summoned `"XCast"` main window covering the active display's `visibleFrame` while dragging.
+  - Divides the uniform `24 px`-inset safe area (`safe_frame`) into 3 columns (`Left`, `Center`, `Right`) × 5 rows (`Top`, `Upper-Middle`, `Center`, `Lower-Middle`, `Bottom`) — 15 equal zones — with minimal Raycast-style dual-pass dashed boundary/divider lines, `8 pt` intersection cross-marks, a subtle active-cell hairline, and solid accent edge/row/center alignment lines (no active zone fill or dashed landing preview box).
+  - Snaps `"XCast"` smoothly on mouse release into the active 1-of-15 position (outer columns/rows flush to the `24 px` `visibleFrame` margin; middle column and center row centered; Upper-Middle/Lower-Middle midway between Top/Bottom and Center), with live `⇧ Shift` (or `⌥ Option` when macOS Option-drag tiling is disabled) bypass for pixel-free placement.
+  - Tracks multi-display drags across screens, uses a `30 ms` `NSRunLoopCommonModes` timer alongside local `LeftMouseUp`/`FlagsChanged` monitors to reliably end tracking inside AppKit's window-drag loop, cancels/hides immediately on hide/resign-key/resign-active/miniaturize/close, and suppresses false triggers during programmatic `set_launcher_height`, `window.resize`, and snap animations.
+  - Exposes safe deferred `performWindowDragWithEvent:` drag handles across the full header (including the mode heading bar and empty search bar) and full footer (`launcher-mode-heading-drag`, `launcher-header-drag`, `launcher-footer-drag`) while keeping non-empty `TextInput` selection and all header/footer buttons responsive.
+  - **Local-First, Dependencies & Platform Boundaries:** 100% local and account-free; `Cargo.toml` and `Cargo.lock` remain untouched; untrusted extension processes retain their existing permission boundary and cannot control the overlay; `restore_main_window_if_no_normal_window_visible` ignores `"XCast Window Guides"`. Cross-platform `xcast-launcher` (Windows/Linux) does not implement this native macOS overlay.
+
 ### 2026-12-20 — Cross-Display Window Switching Fixes (`xcast-core`, `xcast-desktop`, `xcast-launcher`)
 
 - **macOS Window Helper Filtering, Multi-Space Active Resolution & Cross-Display Settlement (`crates/xcast-desktop/src/{window_management.swift,extension.rs}`):**

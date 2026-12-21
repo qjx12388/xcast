@@ -22,6 +22,22 @@ use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 static FRONTMOST_APP_PID: AtomicI32 = AtomicI32::new(0);
 static LAST_EXTERNAL_APP_PID: AtomicI32 = AtomicI32::new(0);
 static INACTIVE_HIDE_SUPPRESSIONS: AtomicUsize = AtomicUsize::new(0);
+#[cfg(target_os = "macos")]
+const WINDOW_GUIDES_TITLE: &[u8] = b"XCast Window Guides";
+
+pub fn suppress_window_guides() -> crate::window_guides::WindowGuidesSuppressGuard {
+    crate::window_guides::suppress()
+}
+
+pub fn start_main_window_drag() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        let native = main_window();
+        if native != nil {
+            crate::window_guides::start_drag(native);
+        }
+    }
+}
 
 /// RAII scope preventing auto-hide on transient main-window deactivation.
 pub struct InactiveHideScope<'a>(&'a AtomicUsize);
@@ -131,6 +147,7 @@ pub fn set_launcher_height(height_px: f64) {
             return;
         };
         let new_frame = NSRect::new(NSPoint::new(x, new_y), NSSize::new(width, new_height));
+        let _suppress = crate::window_guides::suppress();
         let _: () = msg_send![native, setFrame: new_frame display: YES animate: NO];
     }
     #[cfg(not(target_os = "macos"))]
@@ -346,6 +363,7 @@ pub fn hide_main_window(cx: &mut App) {
     unsafe {
         // Order the main launcher NSWindow out before NSApp.hide so AppKit does
         // not record it for restoration if a non-activating HUD popup calls orderFront:.
+        crate::window_guides::hide();
         let native = main_window();
         if native != nil {
             let _: () = msg_send![native, orderOut: nil];
@@ -407,6 +425,7 @@ pub fn hide_main_window_if_inactive() {
         let minimized: BOOL = msg_send![native, isMiniaturized];
         // Re-check live AppKit state because GPUI dispatches deactivation async.
         if is_key != YES && visible == YES && minimized != YES {
+            crate::window_guides::hide();
             let _: () = msg_send![native, orderOut: nil];
         }
     }
@@ -467,6 +486,7 @@ pub fn install(view: WindowHandle<Launcher>, cx: &mut App) {
                     let _: () = msg_send![button, setHidden: true];
                 }
             }
+            crate::window_guides::install(native);
         }
         ensure_frontmost_observer();
         install_activation_observer();
@@ -585,9 +605,12 @@ unsafe fn restore_main_window_if_no_normal_window_visible() {
             continue;
         }
         let level: isize = msg_send![window, level];
-        // NSNormalWindowLevel is 0; ignore floating HUD popups so direct app
-        // activation (Cmd+Tab / AppleScript activate) restores the ordered-out launcher.
-        if level == 0 && !is_window_titled(window, b"XCast Notification") {
+        // NSNormalWindowLevel is 0; ignore floating HUD popups and guide overlay so direct
+        // app activation (Cmd+Tab / AppleScript activate) restores the ordered-out launcher.
+        if level == 0
+            && !is_window_titled(window, b"XCast Notification")
+            && !is_window_titled(window, WINDOW_GUIDES_TITLE)
+        {
             return;
         }
     }
