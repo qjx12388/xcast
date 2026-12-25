@@ -2,6 +2,14 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-25 — macOS `/System/Library/CoreServices` App Indexing (`xcast-core`, `xcast-desktop`, `xcast-launcher`)
+
+- **Top-Level CoreServices Application Discovery & Agent Filter (`crates/xcast-core/src/paths.rs`, `crates/xcast-desktop/src/app_catalog.rs`, `crates/xcast-launcher/src/catalog.rs`):**
+  - Added `/System/Library/CoreServices` as a **non-recursive** root alongside recursive `/Applications`, `/System/Applications`, `/System/Library/CoreServices/Applications`, and `~/Applications` so user-launchable `.app` bundles such as `Finder.app` appear in Root Search without recursing into internal `.bundle`/`RemoteManagement`/`TimeMachine` helper subdirectories or double-scanning `/System/Library/CoreServices/Applications`.
+  - Added shared `xcast_core::is_launchable_macos_core_service_bundle` (bounded `512 KiB` `Info.plist` reader, XML parser with nested-dict/array/self-closing tag isolation, and macOS `/usr/bin/plutil` conversion for binary `bplist` files) to exclude `LSUIElement`/`LSBackgroundOnly` UI agents and bundles missing `CFBundleExecutable` or `CFBundleIconFile`/`CFBundleIconName`.
+  - Scoped stale-entry cleanup in `app_catalog::refresh_roots` by root mode (`parent() == Some(root)` for non-recursive roots) and automatically pruned previously indexed CoreServices agents that no longer pass the filter.
+  - **Local-First & Security Boundaries:** 100% local and account-free; `Cargo.toml` and `Cargo.lock` remain untouched; `app_uninstall.rs` continues restricting uninstallation to `/Applications` and `~/Applications`.
+
 ### 2026-12-20 — Main Window 3×5 (15-Zone) Drag Guide Lines (`xcast-desktop`, macOS)
 
 - **Click-Through Native 3×5 Guide Overlay (`crates/xcast-desktop/src/{window_guides.rs,window_guides_native.m,window_lifecycle.rs,build.rs,input.rs,main.rs}`):**

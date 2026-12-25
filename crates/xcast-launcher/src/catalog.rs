@@ -30,18 +30,37 @@ pub fn scan_applications(language: &str) -> Catalog {
     #[cfg(target_os = "macos")]
     {
         let _ = language;
-        let mut catalog = Catalog::default();
         let mut roots = vec![
-            PathBuf::from("/Applications"),
-            PathBuf::from("/System/Applications"),
-            PathBuf::from("/System/Library/CoreServices/Applications"),
+            (PathBuf::from("/Applications"), true, false),
+            (PathBuf::from("/System/Applications"), true, false),
+            (PathBuf::from("/System/Library/CoreServices/Applications"), true, false),
+            // Non-recursive and Info.plist-filtered so internal agents/helpers stay out of search.
+            (PathBuf::from("/System/Library/CoreServices"), false, true),
         ];
         if let Some(home) = std::env::var_os("HOME") {
-            roots.push(PathBuf::from(home).join("Applications"));
+            roots.push((PathBuf::from(home).join("Applications"), true, false));
         }
-        for root in roots {
-            collect_files(&root, &root, 0, &mut catalog, &mut |path, _, output| {
+        scan_macos_roots(&roots)
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn scan_macos_roots(roots: &[(PathBuf, bool, bool)]) -> Catalog {
+    let mut catalog = Catalog::default();
+    for (root, recursive, filter_core_services) in roots {
+        collect_files_with_limit(
+            root,
+            root,
+            0,
+            (!recursive).then_some(0),
+            &mut catalog,
+            &mut |path, _, output| {
                 if path.extension().is_some_and(|v| v == "app") {
+                    if *filter_core_services
+                        && !xcast_core::is_launchable_macos_core_service_bundle(path)
+                    {
+                        return true;
+                    }
                     output.entries.push(app(
                         format!("mac:{}", path.display()),
                         path.file_stem()
@@ -54,10 +73,10 @@ pub fn scan_applications(language: &str) -> Catalog {
                 } else {
                     false
                 }
-            });
-        }
-        catalog
+            },
+        );
     }
+    catalog
 }
 
 fn app(id: String, title: String, target: String) -> Entry {
@@ -70,10 +89,22 @@ fn app(id: String, title: String, target: String) -> Entry {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 fn collect_files(
     root: &Path,
     dir: &Path,
     depth: usize,
+    output: &mut Catalog,
+    visit: &mut impl FnMut(&Path, &Path, &mut Catalog) -> bool,
+) {
+    collect_files_with_limit(root, dir, depth, None, output, visit);
+}
+
+fn collect_files_with_limit(
+    root: &Path,
+    dir: &Path,
+    depth: usize,
+    max_depth: Option<usize>,
     output: &mut Catalog,
     visit: &mut impl FnMut(&Path, &Path, &mut Catalog) -> bool,
 ) {
@@ -113,8 +144,10 @@ fn collect_files(
         if visit(&path, root, output) {
             continue;
         }
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            collect_files(root, &path, depth + 1, output, visit);
+        if max_depth.is_none_or(|limit| depth < limit)
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            collect_files_with_limit(root, &path, depth + 1, max_depth, output, visit);
         }
     }
 }
@@ -555,6 +588,44 @@ mod tests {
         std::os::unix::fs::symlink(root.path(), root.path().join("loop")).unwrap();
         let catalog = linux_catalog(&[root.path().to_path_buf()], "en", "GNOME");
         assert!(catalog.entries.is_empty());
+        assert!(catalog.warnings.is_empty());
+    }
+    #[test]
+    fn macos_non_recursive_core_services_skips_nested_helpers_without_warnings() {
+        let temp = tempfile::tempdir().unwrap();
+        let core_services = temp.path().join("CoreServices");
+        let apps = core_services.join("Applications");
+        let write_plist = |app_dir: PathBuf, body: &str| {
+            let contents = app_dir.join("Contents");
+            std::fs::create_dir_all(&contents).unwrap();
+            std::fs::write(
+                contents.join("Info.plist"),
+                format!(
+                    r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>{body}</dict></plist>"#
+                ),
+            )
+            .unwrap();
+        };
+        write_plist(
+            core_services.join("Finder.app"),
+            "<key>CFBundleExecutable</key><string>Finder</string><key>CFBundleIconFile</key><string>Finder</string>",
+        );
+        write_plist(
+            core_services.join("ControlCenter.app"),
+            "<key>CFBundleExecutable</key><string>ControlCenter</string><key>CFBundleIconName</key><string>AppIcon</string><key>LSUIElement</key><true/>",
+        );
+        write_plist(
+            core_services.join("rcd.app"),
+            "<key>CFBundleExecutable</key><string>rcd</string>",
+        );
+        std::fs::create_dir_all(core_services.join("Subdir/Helper.app")).unwrap();
+        std::fs::create_dir_all(core_services.join("Foo.bundle/Contents/Support/Agent.app"))
+            .unwrap();
+        std::fs::create_dir_all(apps.join("Utility.app")).unwrap();
+
+        let catalog = scan_macos_roots(&[(apps, true, false), (core_services, false, true)]);
+        let titles: Vec<_> = catalog.entries.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(titles, vec!["Utility", "Finder"]);
         assert!(catalog.warnings.is_empty());
     }
 }

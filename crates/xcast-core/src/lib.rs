@@ -1365,7 +1365,7 @@ pub fn note_preview(body: &str) -> String {
 }
 
 mod paths;
-pub use paths::default_db_path;
+pub use paths::{default_db_path, is_launchable_macos_core_service_bundle};
 
 #[cfg(test)]
 mod tests {
