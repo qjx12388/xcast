@@ -54,6 +54,34 @@ static BOOL xcast_free_placement_modifier_down(NSEventModifierFlags flags) {
     return (flags & (NSEventModifierFlagShift | NSEventModifierFlagOption)) != 0;
 }
 
+static BOOL xcast_overlay_needs_display(
+    BOOL had_layout,
+    BOOL was_visible,
+    XCastNineZoneLayout prev_layout,
+    XCastNineZoneLayout next_layout,
+    BOOL prev_free_placement,
+    BOOL next_free_placement
+) {
+    if (!had_layout || !was_visible) {
+        return YES;
+    }
+    if (prev_layout.col != next_layout.col || prev_layout.row != next_layout.row) {
+        return YES;
+    }
+    if (prev_free_placement != next_free_placement) {
+        return YES;
+    }
+    if (!NSEqualRects(xcast_nsrect_from_guide(prev_layout.safe_frame),
+                      xcast_nsrect_from_guide(next_layout.safe_frame))) {
+        return YES;
+    }
+    if (!NSEqualRects(xcast_nsrect_from_guide(prev_layout.active_zone),
+                      xcast_nsrect_from_guide(next_layout.active_zone))) {
+        return YES;
+    }
+    return NO;
+}
+
 @interface XCastNineZoneOverlayWindow : NSWindow
 @end
 
@@ -484,24 +512,41 @@ static XCastWindowGuidesController *gController = nil;
     }
 
     [self ensureOverlay];
+    BOOL wasVisible = self.overlayWindow.isVisible;
+    BOOL frameChanged = !NSEqualRects(self.overlayWindow.frame, screen.visibleFrame);
+    BOOL levelChanged = self.overlayWindow.level != window.level;
+    BOOL freePlacement = xcast_free_placement_modifier_down([NSEvent modifierFlags]);
+    BOOL needsDisplay = xcast_overlay_needs_display(
+        self.hasCurrentLayout,
+        wasVisible,
+        self.currentLayout,
+        layout,
+        self.overlayView.freePlacement,
+        freePlacement
+    );
     self.currentLayout = layout;
     self.hasCurrentLayout = YES;
 
-    if (!NSEqualRects(self.overlayWindow.frame, screen.visibleFrame)) {
+    if (frameChanged) {
         [self.overlayWindow setFrame:screen.visibleFrame display:NO];
     }
-    self.overlayWindow.level = window.level;
-    self.overlayView.guideLayout = layout;
-    self.overlayView.hasGuideLayout = YES;
-    self.overlayView.freePlacement = xcast_free_placement_modifier_down([NSEvent modifierFlags]);
-    [self.overlayView setNeedsDisplay:YES];
+    if (levelChanged) {
+        self.overlayWindow.level = window.level;
+    }
+    if (needsDisplay || frameChanged) {
+        self.overlayView.guideLayout = layout;
+        self.overlayView.hasGuideLayout = YES;
+        self.overlayView.freePlacement = freePlacement;
+        [self.overlayView setNeedsDisplay:YES];
+    }
 
-    BOOL wasVisible = self.overlayWindow.isVisible;
     BOOL needsFadeIn = !wasVisible || !self.overlayVisible;
     if (!wasVisible) {
         self.overlayWindow.alphaValue = 0.0;
     }
-    [self.overlayWindow orderWindow:NSWindowBelow relativeTo:window.windowNumber];
+    if (needsFadeIn || frameChanged || levelChanged) {
+        [self.overlayWindow orderWindow:NSWindowBelow relativeTo:window.windowNumber];
+    }
     if (needsFadeIn) {
         self.overlayVisible = YES;
         self.fadeGeneration += 1;

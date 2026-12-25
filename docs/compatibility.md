@@ -2,6 +2,19 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-25 — Desktop Icon Resolution, Input Observer, File Search & Drag-Guide Responsiveness (`xcast-desktop`)
+
+- **Batched macOS Icon Resolution & Scoped Freshness Sweeps (`crates/xcast-desktop/src/{file_icon.rs,main.rs}`):**
+  - Batched cache-miss icon extraction into chunks of 8 paths per `/usr/bin/osascript -l JavaScript` invocation (`file_icon::resolve_batch`), hoisting `NSFileManager`, `NSWorkspace`, and generic `.app` TIFF data once per batch and switching `hasVisiblePixels` to CoreImage `CIAreaMaximumAlpha` (with `colorAtXY` fallback). Cache hits return immediately without spawning `osascript`, and `v3` `Contents/Resources` invalidation semantics remain unchanged.
+  - Scoped periodic `IconsCheckOnly` sweeps to visible `Mode::Search` / `Mode::FileSearch` entries while keeping full sweeps on `CatalogChanged`.
+- **Input Observer Early-Returns & File Search Loading State (`crates/xcast-desktop/src/main.rs`):**
+  - Added unchanged-query early-returns per mode in the main `input_entity` observer (tracking IME composition changes in `EmojiSearch` and dropping its duplicate `cx.notify()`) so cursor moves, clicks, and selection updates no longer re-run `filter_search()`, rebuild host-filtered `ExtensionView` JSON trees, or wipe active currency status messages.
+  - Added `file_search_loading` in `Mode::FileSearch` so `request_files()` renders `"Loading folder…"`, `"Loading recent files…"`, or `"Searching files…"` instead of flashing `"No results"` during debounce and background Spotlight scans.
+- **Drag-Guide Overlay & Compact Height Throttling (`crates/xcast-desktop/src/{window_guides_native.m,main.rs}`):**
+  - Dirty-checked `(hasCurrentLayout, wasVisible, col, row, safe_frame, active_zone, freePlacement)` before calling `setNeedsDisplay:YES`, and gated `orderWindow:NSWindowBelow` on visibility, screen frame, or window level changes during window drags.
+  - Tracked `compact_height_applied` so `Launcher::render` only invokes `window_lifecycle::set_launcher_height` when `compact_mode` or collapsed state changes instead of scanning `NSApp.windows` on every frame.
+- **Local-First & Security Boundaries:** All changes stay 100% local and account-free with `Cargo.toml`/`Cargo.lock` untouched and extension isolation unchanged.
+
 ### 2026-12-25 — macOS `/System/Library/CoreServices` App Indexing (`xcast-core`, `xcast-desktop`, `xcast-launcher`)
 
 - **Top-Level CoreServices Application Discovery & Agent Filter (`crates/xcast-core/src/paths.rs`, `crates/xcast-desktop/src/app_catalog.rs`, `crates/xcast-launcher/src/catalog.rs`):**

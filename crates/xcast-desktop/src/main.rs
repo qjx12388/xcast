@@ -589,6 +589,45 @@ fn emoji_primary_action(primary: xcast_core::emoji_symbols::EmojiPrimaryAction, 
     }
 }
 
+fn should_refresh_emoji_observer(
+    current_query: &str,
+    incoming_query: &str,
+    last_composing: bool,
+    composing: bool,
+) -> bool {
+    current_query != incoming_query || last_composing != composing
+}
+
+fn file_search_empty_state(
+    loading: bool,
+    browse_dir: bool,
+    recent_mode: bool,
+) -> (&'static str, &'static str) {
+    if loading {
+        if browse_dir {
+            ("Loading folder…", "Reading items in the selected folder.")
+        } else if recent_mode {
+            ("Loading recent files…", "Checking files modified in the last 7 days.")
+        } else {
+            (
+                "Searching files…",
+                "Querying Spotlight for matching filenames and content.",
+            )
+        }
+    } else {
+        ("No results", "Try a different name or keyword.")
+    }
+}
+
+fn should_apply_compact_height(
+    compact_mode: bool,
+    compact_height_active: bool,
+    applied: Option<f64>,
+    target: f64,
+) -> bool {
+    (compact_mode && applied != Some(target)) || (!compact_mode && compact_height_active)
+}
+
 fn emoji_ai_should_request(enabled: bool, query: &str, composing: bool, local_empty: bool, alternatives: bool) -> bool {
     enabled && !query.trim().is_empty() && !composing && (local_empty || alternatives)
 }
@@ -4708,6 +4747,36 @@ mod action_tests {
     }
 
     #[test]
+    fn observer_loading_and_compact_height_guards_behave_cleanly() {
+        assert!(!super::should_refresh_emoji_observer("cat", "cat", false, false));
+        assert!(super::should_refresh_emoji_observer("cat", "cats", false, false));
+        assert!(super::should_refresh_emoji_observer("cat", "cat", true, false));
+
+        assert_eq!(
+            super::file_search_empty_state(true, false, false).0,
+            "Searching files…"
+        );
+        assert_eq!(
+            super::file_search_empty_state(true, false, true).0,
+            "Loading recent files…"
+        );
+        assert_eq!(
+            super::file_search_empty_state(true, true, false).0,
+            "Loading folder…"
+        );
+        assert_eq!(
+            super::file_search_empty_state(false, false, false),
+            ("No results", "Try a different name or keyword.")
+        );
+
+        assert!(super::should_apply_compact_height(true, true, None, 68.0));
+        assert!(!super::should_apply_compact_height(true, true, Some(68.0), 68.0));
+        assert!(super::should_apply_compact_height(true, true, Some(68.0), 520.0));
+        assert!(super::should_apply_compact_height(false, true, Some(68.0), 520.0));
+        assert!(!super::should_apply_compact_height(false, false, None, 520.0));
+    }
+
+    #[test]
     fn date_text_edits_require_user_input_and_a_complete_valid_date() {
         let text = serde_json::json!({"id": "name", "kind": "text"});
         let date = serde_json::json!({"id": "when", "kind": "date"});
@@ -7353,6 +7422,7 @@ struct Launcher {
     emoji_ai: xcast_core::emoji_ai::Suggestions,
     emoji_ai_mode: bool,
     emoji_ai_displayed: bool,
+    emoji_last_composing: bool,
     emoji_local_count: usize,
     emoji_snippet_return: Option<EmojiSnippetReturn>,
     tag_option_selection: usize,
@@ -7375,6 +7445,7 @@ struct Launcher {
     file_buffer: Vec<PathBuf>,
     file_sort: file_search::SortOrder,
     file_query: String,
+    file_search_loading: bool,
     file_pending_select: Option<String>,
     file_info_return: Option<(String, Option<PathBuf>, Option<String>)>,
     file_inspector: Option<(PathBuf, file_actions::FileInfo, Option<String>)>,
@@ -7437,6 +7508,7 @@ struct Launcher {
     compact_mode: bool,
     compact_expanded: bool,
     compact_height_active: bool,
+    compact_height_applied: Option<f64>,
     favorites_modifier_held: bool,
     inline_args: Option<InlineArgsSession>,
     pending_main_input_focus: bool,
@@ -11780,6 +11852,7 @@ impl Launcher {
         use std::sync::atomic::Ordering;
         let generation = self.file_generation.fetch_add(1, Ordering::Relaxed) + 1;
         self.file_query = query.clone();
+        self.file_search_loading = true;
         self.entries.clear();
         self.selected = 0;
         let browse_dir = self.file_browse_dir.clone();
@@ -11825,6 +11898,7 @@ impl Launcher {
             let _ = this.update(cx, |launcher, cx| {
                 if launcher.file_generation.load(Ordering::Relaxed) != generation
                     || !matches!(launcher.mode, Mode::FileSearch) { return; }
+                launcher.file_search_loading = false;
                 let pending_select = launcher.file_pending_select.take();
                 match result {
                     Ok(entries) => {
@@ -12313,10 +12387,11 @@ impl Launcher {
         // NSWorkspace can be slow on first use; never resolve icons on the render thread.
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         std::thread::spawn(move || {
-            for path in queue {
-                let icon = resolve_file_icon(&path);
-                if tx.unbounded_send((path, icon)).is_err() {
-                    break;
+            for chunk in queue.chunks(file_icon::chunk_size()) {
+                for (path, icon) in file_icon::resolve_batch(chunk) {
+                    if tx.unbounded_send((path, icon)).is_err() {
+                        return;
+                    }
                 }
             }
         });
@@ -13872,6 +13947,8 @@ impl Launcher {
             self.inline_args.is_some(),
         );
         window_lifecycle::set_launcher_height(target_height);
+        self.compact_height_active = compact_mode;
+        self.compact_height_applied = compact_mode.then_some(target_height);
         self.refresh();
         cx.notify();
         Ok(())
@@ -14806,6 +14883,7 @@ impl Launcher {
         }
         if matches!(self.mode, Mode::FileSearch) {
             self.file_preview.close();
+            self.file_search_loading = false;
             self.file_generation
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
@@ -19332,9 +19410,12 @@ impl Launcher {
         self.window_gaps = window_workflows::WindowGaps::load_from(&window_workflows::WindowGaps::path())
             .unwrap_or(self.window_gaps);
         let win_settings = load_window_settings(&pop_to_root_settings_path());
-        self.compact_mode = win_settings.compact_mode;
-        self.compact_expanded = false;
-        self.compact_height_active = win_settings.compact_mode;
+        if self.compact_mode != win_settings.compact_mode {
+            self.compact_mode = win_settings.compact_mode;
+            self.compact_expanded = false;
+            self.compact_height_active = true;
+            self.compact_height_applied = None;
+        }
         let sched = load_schedule_menubar_enabled_from(&schedule_menubar_settings_path());
         if self.schedule_menubar_enabled != sched {
             self.schedule_menubar_enabled = sched;
@@ -21556,6 +21637,7 @@ impl Launcher {
                         self.compact_mode = compact_mode;
                         self.compact_expanded = false;
                         self.compact_height_active = true;
+                        self.compact_height_applied = None;
                     }
                     cx.global_mut::<theme::Theme>().appearance = appearance;
                     self.reload_catalog();
@@ -32011,7 +32093,15 @@ impl Render for Launcher {
         let compact_collapsed = self.is_compact_collapsed();
         if self.compact_mode || self.compact_height_active {
             let target_height = if compact_collapsed { 68.0 } else { 520.0 };
-            window_lifecycle::set_launcher_height(target_height);
+            if should_apply_compact_height(
+                self.compact_mode,
+                self.compact_height_active,
+                self.compact_height_applied,
+                target_height,
+            ) {
+                window_lifecycle::set_launcher_height(target_height);
+                self.compact_height_applied = self.compact_mode.then_some(target_height);
+            }
             self.compact_height_active = self.compact_mode;
         }
         self.input.update(cx, |input, _| input.refresh_inline_emoji(window));
@@ -34842,6 +34932,7 @@ impl Render for Launcher {
                             cx.stop_propagation();
                             this.compact_expanded = true;
                             window_lifecycle::set_launcher_height(520.0);
+                            this.compact_height_applied = Some(520.0);
                             cx.notify();
                         }))
                 ))
@@ -35025,10 +35116,23 @@ impl Render for Launcher {
                             .flex_col()
                             .children(rows)
                             .children(emoji_rows)
-                            .when(self.entries.is_empty() && matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) && !(matches!(self.mode, Mode::EmojiSearch) && self.emoji_ai.loading()), |list| list.child(
-                                div().flex().flex_1().flex_col().items_center().justify_center().gap_2().text_size(px(13.))
-                                    .child(div().font_weight(gpui::FontWeight::MEDIUM).child(crate::i18n::text(if matches!(self.mode, Mode::EmojiSearch) && self.emoji_ai.loading() { "Loading AI suggestions…" } else { "No results" })))
-                                    .when(!matches!(self.mode, Mode::EmojiSearch) || !self.emoji_ai.loading(), |empty| empty.child(div().text_color(colors.muted).child(crate::i18n::text("Try a different name or keyword."))))))
+                            .when(self.entries.is_empty() && matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) && !(matches!(self.mode, Mode::EmojiSearch) && self.emoji_ai.loading()), |list| {
+                                let (title, detail) = if matches!(self.mode, Mode::EmojiSearch) && self.emoji_ai.loading() {
+                                    ("Loading AI suggestions…", "")
+                                } else if matches!(self.mode, Mode::FileSearch) {
+                                    file_search_empty_state(
+                                        self.file_search_loading,
+                                        self.file_browse_dir.is_some(),
+                                        self.file_browse_dir.is_none() && self.file_query.trim().is_empty(),
+                                    )
+                                } else {
+                                    ("No results", "Try a different name or keyword.")
+                                };
+                                list.child(
+                                    div().flex().flex_1().flex_col().items_center().justify_center().gap_2().text_size(px(13.))
+                                        .child(div().font_weight(gpui::FontWeight::MEDIUM).child(crate::i18n::text(title)))
+                                        .when(!detail.is_empty(), |empty| empty.child(div().text_color(colors.muted).child(crate::i18n::text(detail)))))
+                            })
                             .children(clipboard_rows)
                             .when(matches!(self.mode, Mode::ClipboardHistory) && self.clipboard_items.is_empty(), |list| {
                                 list.child(
@@ -36115,6 +36219,7 @@ fn main() -> Result<()> {
                             emoji_ai: Default::default(),
                             emoji_ai_mode: false,
                             emoji_ai_displayed: false,
+                            emoji_last_composing: false,
                             emoji_local_count: 0,
                             emoji_snippet_return: None,
                             tag_option_selection: 0,
@@ -36143,6 +36248,7 @@ fn main() -> Result<()> {
                             file_buffer: Vec::new(),
                             file_sort: file_search::SortOrder::Relevance,
                             file_query: String::new(),
+                            file_search_loading: false,
                             file_pending_select: None,
                             file_info_return: None,
                             file_inspector: None,
@@ -36207,6 +36313,7 @@ fn main() -> Result<()> {
                             compact_mode: initial_window_settings.compact_mode,
                             compact_expanded: false,
                             compact_height_active: initial_window_settings.compact_mode,
+                            compact_height_applied: None,
                             favorites_modifier_held: false,
                             inline_args: None,
                             pending_main_input_focus: false,
@@ -36509,29 +36616,40 @@ fn main() -> Result<()> {
             let composing = input.read(cx).is_composing();
             let _ = observer_view.update(cx, |launcher, _, cx| {
                 if matches!(launcher.mode, Mode::Search) {
-                    if currency::is_query(&launcher.query) { launcher.status = None; }
-                    if launcher.query != query {
-                        launcher.selected = 0;
-                        launcher.results_scroll.scroll_to_item(0);
+                    if launcher.query == query {
+                        return;
                     }
+                    if currency::is_query(&launcher.query) { launcher.status = None; }
+                    launcher.selected = 0;
+                    launcher.results_scroll.scroll_to_item(0);
                     launcher.query = query;
                     launcher.filter_search();
                     launcher.sync_inline_args(cx);
                     launcher.request_currency(cx);
                     launcher.request_online_calculator(cx);
                 } else if matches!(launcher.mode, Mode::ClipboardHistory) {
-                    if launcher.clipboard_query != query {
-                        if let Err(error) = launcher.refresh_clipboard(&query, cx) {
-                            launcher.status = Some(error.to_string());
-                        }
+                    if launcher.clipboard_query == query {
+                        return;
+                    }
+                    if let Err(error) = launcher.refresh_clipboard(&query, cx) {
+                        launcher.status = Some(error.to_string());
                     }
                 } else if matches!(launcher.mode, Mode::FileSearch) {
-                    if launcher.file_query != query {
-                        launcher.request_files(query, cx);
+                    if launcher.file_query == query {
+                        return;
                     }
+                    launcher.request_files(query, cx);
                 } else if matches!(launcher.mode, Mode::EmojiSearch) {
+                    if !should_refresh_emoji_observer(
+                        &launcher.query,
+                        &query,
+                        launcher.emoji_last_composing,
+                        composing,
+                    ) {
+                        return;
+                    }
+                    launcher.emoji_last_composing = composing;
                     launcher.refresh_emoji(&query, cx);
-                    cx.notify();
                 } else if matches!(launcher.mode, Mode::ExtensionView { .. }) {
                     if launcher.dropdown_popup.is_some() && !query.trim().is_empty() {
                         launcher.dropdown_popup = launcher.dropdown_popup.map(|popup| match popup {
@@ -36543,8 +36661,9 @@ fn main() -> Result<()> {
                     }
                     if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
                         if view["xcastAiHistory"] == true && view["kind"] == "list" {
-                            if composing { return; }
+                            if composing || view["xcastFilterQuery"].as_str() == Some(query.as_str()) { return; }
                             *view = ai_views::list_filtered(&launcher.ai_history, launcher.ai_history_filter, &query);
+                            view["xcastFilterQuery"] = serde_json::json!(&query);
                             let count = view["items"].as_array().map_or(0, Vec::len);
                             launcher.selected = if user_edited { 0 } else {
                                 launcher.selected.min(count.saturating_sub(1))
@@ -36552,7 +36671,7 @@ fn main() -> Result<()> {
                             launcher.action_selection = 0;
                             scroll_windowed_list(&launcher.results_scroll, count, launcher.selected, VISIBLE_EXTENSION_LIST_WINDOW);
                         } else if view["xcastTileAppWindows"] == true && view["kind"] == "list" {
-                            if composing { return; }
+                            if composing || view["xcastFilterQuery"].as_str() == Some(query.as_str()) { return; }
                             if let Some(state) = launcher.tile_app_picker.as_ref() {
                                 let undo_batches = launcher
                                     .window_undo
@@ -36576,6 +36695,7 @@ fn main() -> Result<()> {
                                     state.selected_window_ids.as_deref(),
                                     &query,
                                 );
+                                view["xcastFilterQuery"] = serde_json::json!(&query);
                                 let count = view["items"].as_array().map_or(0, Vec::len);
                                 launcher.selected = if user_edited {
                                     0
@@ -36586,7 +36706,7 @@ fn main() -> Result<()> {
                                 scroll_windowed_list(&launcher.results_scroll, count, launcher.selected, VISIBLE_EXTENSION_LIST_WINDOW);
                             }
                         } else if view["xcastSelectTileWindows"] == true && view["kind"] == "list" {
-                            if composing { return; }
+                            if composing || view["xcastFilterQuery"].as_str() == Some(query.as_str()) { return; }
                             if let Some(state) = launcher.tile_app_picker.as_ref() {
                                 let selected_ids =
                                     state.selected_window_ids.as_deref().unwrap_or(&[]);
@@ -36599,6 +36719,7 @@ fn main() -> Result<()> {
                                     state.select_all_apps,
                                     &query,
                                 );
+                                view["xcastFilterQuery"] = serde_json::json!(&query);
                                 let count = view["items"].as_array().map_or(0, Vec::len);
                                 launcher.selected = if user_edited {
                                     0
@@ -36609,7 +36730,7 @@ fn main() -> Result<()> {
                                 scroll_windowed_list(&launcher.results_scroll, count, launcher.selected, VISIBLE_EXTENSION_LIST_WINDOW);
                             }
                         } else if view["xcastPositionWindow"] == true && view["kind"] == "list" {
-                            if composing { return; }
+                            if composing || view["xcastFilterQuery"].as_str() == Some(query.as_str()) { return; }
                             if let Some(state) = launcher.position_window_picker.as_ref() {
                                 *view = p1_views::position_window_view(
                                     &state.windows,
@@ -36619,6 +36740,7 @@ fn main() -> Result<()> {
                                     launcher.window_gaps,
                                     &query,
                                 );
+                                view["xcastFilterQuery"] = serde_json::json!(&query);
                                 let count = view["items"].as_array().map_or(0, Vec::len);
                                 launcher.selected = if user_edited {
                                     0
@@ -36629,7 +36751,7 @@ fn main() -> Result<()> {
                                 scroll_windowed_list(&launcher.results_scroll, count, launcher.selected, VISIBLE_EXTENSION_LIST_WINDOW);
                             }
                         } else if view["xcastMoveTiledDisplay"] == true && view["kind"] == "list" {
-                            if composing { return; }
+                            if composing || view["xcastFilterQuery"].as_str() == Some(query.as_str()) { return; }
                             if let Some(state) = launcher.move_tiled_picker.as_ref() {
                                 let undo_batches = launcher
                                     .window_undo
@@ -36652,6 +36774,7 @@ fn main() -> Result<()> {
                                     undo_batches,
                                     &query,
                                 );
+                                view["xcastFilterQuery"] = serde_json::json!(&query);
                                 let count = view["items"].as_array().map_or(0, Vec::len);
                                 launcher.selected = if user_edited {
                                     0
@@ -36664,10 +36787,11 @@ fn main() -> Result<()> {
                         } else if view["xcastStore"] == true || view["xcastCommunityStore"] == true {
                             if composing { return; }
                             let query_changed = view["xcastFilterQuery"].as_str() != Some(query.as_str());
+                            if !query_changed { return; }
                             view["xcastFilterQuery"] = serde_json::json!(&query);
                             extension_store_ui::filter(view, &query);
                             let count = view["items"].as_array().map_or(0, Vec::len);
-                            launcher.selected = if user_edited && query_changed {
+                            launcher.selected = if user_edited {
                                 0
                             } else {
                                 launcher.selected.min(count.saturating_sub(1))
@@ -36716,8 +36840,9 @@ fn main() -> Result<()> {
                             || view["xcastQuicklinkLibrary"] == true)
                             && view["kind"] == "list"
                         {
-                            if composing { return; }
+                            if composing || view["xcastFilterQuery"].as_str() == Some(query.as_str()) { return; }
                             crate::saas_ui::filter(view, &query);
+                            view["xcastFilterQuery"] = serde_json::json!(&query);
                             let count = view["items"].as_array().map_or(0, Vec::len);
                             launcher.selected = if user_edited { 0 } else {
                                 launcher.selected.min(count.saturating_sub(1))
@@ -36751,6 +36876,8 @@ fn main() -> Result<()> {
                                 let revision = launcher.extension_search_revision;
                                 let _ = control.send(serde_json::json!({"type":"search", "text":query, "search_revision":revision}));
                             }
+                        } else {
+                            return;
                         }
                     }
                 }
@@ -36791,13 +36918,32 @@ fn main() -> Result<()> {
                                 launcher.refresh_search_catalog();
                                 cx.notify();
                             }
-                            launcher
-                                .entry_icons
-                                .iter()
-                                .filter_map(|(source, icon)| {
-                                    icon.as_ref().map(|path| (source.clone(), path.clone()))
-                                })
-                                .collect::<Vec<_>>()
+                            if refresh_catalog {
+                                launcher
+                                    .entry_icons
+                                    .iter()
+                                    .filter_map(|(source, icon)| {
+                                        icon.as_ref().map(|path| (source.clone(), path.clone()))
+                                    })
+                                    .collect::<Vec<_>>()
+                            } else if matches!(launcher.mode, Mode::Search | Mode::FileSearch) {
+                                let mut seen = HashSet::new();
+                                launcher.entries[launcher.visible_entry_range()]
+                                    .iter()
+                                    .filter_map(|entry| {
+                                        if !seen.insert(entry.target.as_str()) {
+                                            return None;
+                                        }
+                                        launcher
+                                            .entry_icons
+                                            .get(&entry.target)
+                                            .and_then(|icon| icon.as_ref())
+                                            .map(|path| (entry.target.clone(), path.clone()))
+                                    })
+                                    .collect::<Vec<_>>()
+                            } else {
+                                Vec::new()
+                            }
                         });
                         let Ok(cached_icons) = snapshot else {
                             break;
