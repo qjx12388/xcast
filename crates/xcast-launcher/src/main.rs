@@ -975,6 +975,11 @@ struct Launcher {
     focus_session: Option<xcast_core::focus::FocusSession>,
     root_tags_cache: HashMap<String, Vec<String>>,
     root_notes_cache: HashMap<String, xcast_core::notes::NoteRecord>,
+    root_note_checklists: HashMap<String, (usize, usize)>,
+    root_preferences_cache: HashMap<String, xcast_core::LauncherPreference>,
+    root_snapshot_dirty: bool,
+    last_observed_query: String,
+    last_observed_composing: bool,
     popout_notes: Option<gpui::WindowHandle<popout_windows::PopoutNotesWindow>>,
     popout_ai: Option<gpui::WindowHandle<popout_windows::PopoutAiChatWindow>>,
     currency: xcast_core::currency::Currency,
@@ -1071,6 +1076,8 @@ struct Launcher {
     pending_delete: Option<Entry>,
     status: String,
     scanning: bool,
+    last_scan: Instant,
+    last_scan_warning: Option<String>,
     launching: bool,
     hotkey_status: String,
     hotkeys: Option<hotkeys::Registry>,
@@ -1685,6 +1692,8 @@ impl Launcher {
         cx.subscribe(input, |this, _, event: &input::InlineEmojiAccepted, cx| {
             if let Err(error) = this.store.record_launcher_use(&format!("emoji:{}", event.0)) {
                 this.status = error.to_string();
+            } else {
+                this.root_snapshot_dirty = true;
             }
             this.refresh_inline_emoji(cx);
         }).detach();
@@ -1723,6 +1732,22 @@ impl Launcher {
         });
         window.focus(&input.focus_handle(cx));
         let observer = cx.observe(&input, |this, _, cx| {
+            let query = this.input.read(cx).text().to_owned();
+            let composing = this.input.read(cx).is_composing();
+            let restore_pending = this.emoji_variant_restore.is_some();
+            if !restore_pending
+                && !input_observation_changed(
+                    &this.last_observed_query,
+                    this.last_observed_composing,
+                    &query,
+                    composing,
+                    this.emoji_picker,
+                )
+            {
+                return;
+            }
+            this.last_observed_query = query;
+            this.last_observed_composing = composing;
             this.selected = 0;
             this.scroll.scroll_to_item(0, ScrollStrategy::Top);
             this.refresh(cx);
@@ -1863,6 +1888,11 @@ impl Launcher {
             focus_session: initial_focus,
             root_tags_cache: HashMap::new(),
             root_notes_cache: HashMap::new(),
+            root_note_checklists: HashMap::new(),
+            root_preferences_cache: HashMap::new(),
+            root_snapshot_dirty: true,
+            last_observed_query: String::new(),
+            last_observed_composing: false,
             popout_notes: None,
             popout_ai: None,
             currency: xcast_core::currency::Currency::new(
@@ -1972,6 +2002,8 @@ impl Launcher {
             pending_delete: None,
             status: String::new(),
             scanning: false,
+            last_scan: Instant::now(),
+            last_scan_warning: None,
             launching: false,
             hotkey_status,
             hotkeys,
@@ -2261,6 +2293,7 @@ impl Launcher {
                 input.set_placeholder(&i18n::text("Search apps and commands"), cx);
                 input.set_text("", cx);
             });
+            self.root_snapshot_dirty = true;
             self.refresh(cx);
         }
         self.selected = 0;
@@ -4541,8 +4574,9 @@ impl Launcher {
             return;
         }
         let result = (|| -> Result<()> {
-            let mut entries = self.applications.clone();
-            for (id, title, subtitle) in [
+            if self.root_snapshot_dirty {
+                let mut entries = self.applications.clone();
+                for (id, title, subtitle) in [
                 ("xcast:import-snippets", "Import Snippets", "Review snippets from XCast/Raycast JSON, Alfred, or macOS Text Replacements plist"),
                 ("xcast:import-alfred-snippets", "Import Alfred Snippets", "Review snippets from an Alfred snippet JSON file or folder (local-first)"),
                 ("xcast:import-macos-text-replacements", "Import macOS Text Replacements", "Review snippets from a macOS Text Replacements .plist file (local-first)"),
@@ -4664,15 +4698,21 @@ impl Launcher {
                 .into_iter()
                 .map(|r| (r.entry.id.clone(), r))
                 .collect();
-            self.index.update(entries);
-            self.usage = self.store.launcher_usage()?;
-            let query = self.input.read(cx).text().to_owned();
+            self.root_note_checklists = compute_note_checklist_counts(&self.root_notes_cache);
+            let usage = self.store.launcher_usage()?;
             let preferences = self.store.launcher_preferences()?;
+            self.index.update(entries);
+            self.usage = usage;
+            self.root_preferences_cache = preferences;
+            self.root_snapshot_dirty = false;
+            }
+            let query = self.input.read(cx).text().to_owned();
+            let preferences = &self.root_preferences_cache;
             self.results = self.index.search(
                 &query,
                 usize::MAX,
                 &self.usage,
-                &preferences,
+                preferences,
             );
             for entry in i18n::search_entries(self.index.entries(), &query) {
                 if !preferences.get(&entry.id).is_some_and(|p| p.disabled)
@@ -4732,7 +4772,7 @@ impl Launcher {
                         .detach();
                 }
             }
-            apply_inline_window_root_entry(&query, &mut self.results, &preferences);
+            apply_inline_window_root_entry(&query, &mut self.results, preferences);
             apply_root_fallbacks(&query, &mut self.results, &self.fallback_config);
             self.selected = self.selected.min(self.results.len().saturating_sub(1));
             Ok(())
@@ -4748,6 +4788,7 @@ impl Launcher {
             return;
         }
         self.scanning = true;
+        self.last_scan = Instant::now();
         let locale = i18n::preference();
         let locale = if locale == "system" {
             sys_locale::get_locale().unwrap_or_else(|| "en".into())
@@ -4761,9 +4802,24 @@ impl Launcher {
             let catalog = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.scanning = false;
-                this.status = catalog.warnings.join(" · ");
-                // Keep the previous catalog when a scan fails completely.
-                if !catalog.entries.is_empty() || catalog.warnings.is_empty() {
+                let (next_status, next_warning) = resolve_scan_status(
+                    &this.status,
+                    this.last_scan_warning.as_deref(),
+                    &catalog.warnings,
+                );
+                this.status = next_status;
+                this.last_scan_warning = next_warning;
+                // Keep the previous catalog when a scan fails completely, and avoid
+                // churn/scroll jumps when an unchanged scan completes.
+                let should_replace = !catalog.entries.is_empty() || catalog.warnings.is_empty();
+                let catalog_changed = should_replace
+                    && should_apply_catalog_update(
+                        &this.applications,
+                        &this.icon_sources,
+                        &catalog.entries,
+                        &catalog.icons,
+                    );
+                if catalog_changed {
                     this.applications = catalog.entries;
                     this.icon_sources = catalog.icons;
                     this.icon_generation += 1;
@@ -4775,14 +4831,16 @@ impl Launcher {
                     prune_catalog_icons(&mut this.entry_icons, &current_ids);
                     this.icon_pending.clear();
                     this.request_icons(cx);
+                    this.root_snapshot_dirty = true;
+                    let selected_id = this.results.get(this.selected).map(|entry| entry.id.clone());
+                    let selected_loading = this.emoji_loading_tile() && this.selected == this.results.len();
+                    this.refresh(cx);
+                    this.selected = if selected_loading && this.emoji_loading_tile() { this.results.len() }
+                        else { selection_after_refresh(&this.results, selected_id.as_deref(), this.selected) };
+                    this.scroll.scroll_to_item(this.selected_scroll_index(), ScrollStrategy::Top);
+                } else {
+                    cx.notify();
                 }
-                let selected_id = this.results.get(this.selected).map(|entry| entry.id.clone());
-                let selected_loading = this.emoji_loading_tile() && this.selected == this.results.len();
-                this.refresh(cx);
-                this.selected = if selected_loading && this.emoji_loading_tile() { this.results.len() }
-                    else { selection_after_refresh(&this.results, selected_id.as_deref(), this.selected) };
-                this.scroll.scroll_to_item(this.selected_scroll_index(), ScrollStrategy::Top);
-                cx.notify();
             });
         })
         .detach();
@@ -5052,6 +5110,8 @@ impl Launcher {
             }
             if let Err(error) = self.store.record_launcher_use(&entry.id) {
                 self.status = error.to_string();
+            } else {
+                self.root_snapshot_dirty = true;
             }
             if self.emoji_variant_source.is_some() {
                 self.leave_emoji_variants(cx);
@@ -5583,6 +5643,7 @@ impl Launcher {
         if entry.id == "xcast:create-daily-note" {
             match self.store.open_or_create_today_daily_note() {
                 Ok(note) => {
+                    self.root_snapshot_dirty = true;
                     self.open_popout_notes_window(Some(note.entry.id), cx);
                     self.status = i18n::text("Opened daily note");
                 }
@@ -5692,6 +5753,7 @@ impl Launcher {
         if let Some(cmd_id) = entry.id.strip_prefix("xcast:ai-cmd:") {
             self.ai_commands_cache = xcast_core::ai_commands::load_all_commands()
                 .unwrap_or_else(|_| xcast_core::ai_commands::builtin_commands());
+            self.root_snapshot_dirty = true;
             if let Some(cmd) = self
                 .ai_commands_cache
                 .iter()
@@ -6268,6 +6330,8 @@ impl Launcher {
             if !self.in_calculator_history() {
                 if let Err(error) = self.store.record_launcher_use(&entry.id) {
                     self.status = error.to_string();
+                } else {
+                    self.root_snapshot_dirty = true;
                 }
             }
         }
@@ -6300,6 +6364,9 @@ impl Launcher {
                 match result {
                     Ok(()) => {
                         let record_error = this.store.record_launcher_use(&entry.id).err();
+                        if record_error.is_none() {
+                            this.root_snapshot_dirty = true;
+                        }
                         if should_reset_and_dismiss_on_external_launch(entry.kind, &entry.id) {
                             this.reset_to_root_search(window, cx);
                             if let Some(error) = record_error {
@@ -6472,7 +6539,7 @@ impl Launcher {
             let _ = this.update_in(cx, |this, window, cx| {
                 if !matches!(this.snippet_transfer, Some(SnippetTransfer::Importing(g)) if g == generation) { return; }
                 match result {
-                    Ok(result) => { this.snippet_transfer = None; this.status = result; this.refresh(cx); window.focus(&this.input.focus_handle(cx)); }
+                    Ok(result) => { this.snippet_transfer = None; this.status = result; this.root_snapshot_dirty = true; this.refresh(cx); window.focus(&this.input.focus_handle(cx)); }
                     Err(error) => { this.snippet_transfer = Some(SnippetTransfer::Review(items)); this.status = format!("Import failed: {error:#}"); }
                 }
                 cx.notify();
@@ -6503,7 +6570,7 @@ impl Launcher {
         };
         cx.write_to_clipboard(ClipboardItem::new_string(copy_payload));
         self.status = i18n::text("Copied");
-        if let Err(error) = self.store.record_launcher_use(&entry.id) { self.status = error.to_string(); }
+        if let Err(error) = self.store.record_launcher_use(&entry.id) { self.status = error.to_string(); } else { self.root_snapshot_dirty = true; }
     }
 
     fn leave_emoji_variants(&mut self, cx: &mut Context<Self>) {
@@ -6826,6 +6893,7 @@ impl Launcher {
             input.set_placeholder(&i18n::text("Search apps and commands"), cx);
             input.set_text(&query, cx);
         });
+        self.root_snapshot_dirty = true;
         self.refresh(cx);
         self.selected = selection_after_refresh(&self.results, self.root_selected_id.take().as_deref(), 0);
         self.scroll.scroll_to_item(self.selected, ScrollStrategy::Top);
@@ -6997,6 +7065,7 @@ impl Launcher {
             let _ = this.update_in(cx, |this, window, cx| {
                 match res {
                     Ok(report) => {
+                        this.root_snapshot_dirty = true;
                         this.refresh(cx);
                         this.status = format!(
                             "{}: {}",
@@ -7025,6 +7094,7 @@ impl Launcher {
             input.set_placeholder(&i18n::text("Search apps and commands"), cx);
             input.set_text(&query, cx);
         });
+        self.root_snapshot_dirty = true;
         self.refresh(cx);
         self.selected = selection_after_refresh(&self.results, self.root_selected_id.take().as_deref(), 0);
         self.scroll.scroll_to_item(self.selected, ScrollStrategy::Top);
@@ -10254,8 +10324,10 @@ impl Launcher {
                     });
                     self.clipboard_rows_dirty = true;
                     self.refresh_inline_emoji(cx);
-                    self.refresh(cx);
-                    self.scan(cx);
+                    self.root_snapshot_dirty = true;
+                    if !cfg!(target_os = "macos") {
+                        self.scan(cx);
+                    }
                 }
                 Action::Theme => {
                     let appearance = match cx.global::<theme::Theme>().appearance {
@@ -10308,6 +10380,9 @@ impl Launcher {
         })();
         if let Err(error) = result {
             self.status = error.to_string();
+        }
+        if !matches!(action, Action::Theme) {
+            self.root_snapshot_dirty = true;
         }
         self.refresh(cx);
         if let Some(id) = snippet_selection {
@@ -13416,10 +13491,11 @@ impl Render for Launcher {
                                 let subtitle_text = if this.emoji_picker || this.subview.is_some() {
                                     entry.subtitle.clone()
                                 } else {
-                                    format_root_subtitle(
+                                    format_root_subtitle_with_checklist(
                                         entry,
                                         this.root_tags_cache.get(&entry.id).map(Vec::as_slice).unwrap_or(&[]),
                                         note_record,
+                                        this.root_note_checklists.get(&entry.id).copied(),
                                     )
                                 };
                                 if this.subview.is_none()
@@ -14694,6 +14770,70 @@ fn emoji_tone_name(tone: Option<xcast_core::emoji_symbols::SkinTone>) -> &'stati
     }
 }
 
+const BACKGROUND_SCAN_INTERVAL: Duration = Duration::from_secs(60);
+
+fn input_observation_changed(
+    last_query: &str,
+    last_composing: bool,
+    query: &str,
+    composing: bool,
+    emoji_picker: bool,
+) -> bool {
+    query != last_query || (emoji_picker && composing != last_composing)
+}
+
+fn should_apply_catalog_update(
+    prev_entries: &[Entry],
+    prev_icons: &HashMap<String, String>,
+    next_entries: &[Entry],
+    next_icons: &HashMap<String, String>,
+) -> bool {
+    prev_entries != next_entries || prev_icons != next_icons
+}
+
+fn resolve_scan_status(
+    current: &str,
+    last_warning: Option<&str>,
+    warnings: &[String],
+) -> (String, Option<String>) {
+    if !warnings.is_empty() {
+        let joined = warnings.join(" · ");
+        (joined.clone(), Some(joined))
+    } else if last_warning.is_some_and(|prev| current == prev) {
+        (String::new(), None)
+    } else {
+        (current.to_owned(), None)
+    }
+}
+
+fn should_run_background_scan(
+    elapsed: Duration,
+    interval: Duration,
+    window_active: bool,
+    has_applications: bool,
+) -> bool {
+    elapsed >= interval && (window_active || !has_applications)
+}
+
+fn note_checklist_counts(body: &str) -> Option<(usize, usize)> {
+    let checks = xcast_core::notes::parse_checklists(body);
+    if checks.is_empty() {
+        None
+    } else {
+        let done = checks.iter().filter(|c| c.checked).count();
+        Some((done, checks.len()))
+    }
+}
+
+fn compute_note_checklist_counts(
+    notes: &HashMap<String, xcast_core::notes::NoteRecord>,
+) -> HashMap<String, (usize, usize)> {
+    notes
+        .iter()
+        .filter_map(|(id, rec)| note_checklist_counts(&rec.entry.target).map(|c| (id.clone(), c)))
+        .collect()
+}
+
 fn selection_after_refresh(results: &[Entry], selected_id: Option<&str>, fallback: usize) -> usize {
     selected_id.and_then(|id| results.iter().position(|entry| entry.id == id))
         .unwrap_or_else(|| fallback.min(results.len().saturating_sub(1)))
@@ -14902,6 +15042,22 @@ fn shortcut_badges(label: &str, colors: theme::Palette) -> gpui::Div {
 fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<Launcher>) {
     cx.activate(true);
     window.activate_window();
+    this.root_snapshot_dirty = true;
+    if this.subview.is_none()
+        && !this.emoji_picker
+        && this.ai.is_none()
+        && this.editor.is_none()
+        && this.alias_editor.is_none()
+        && this.snippet_arguments.is_none()
+    {
+        let selected_id = this.results.get(this.selected).map(|entry| entry.id.clone());
+        this.refresh(cx);
+        this.selected =
+            selection_after_refresh(&this.results, selected_id.as_deref(), this.selected);
+    }
+    if !this.scanning && this.last_scan.elapsed() >= BACKGROUND_SCAN_INTERVAL {
+        this.scan(cx);
+    }
     // An open editor keeps its current title/body focus; only the root search
     // field (or open Action Panel search) is refocused explicitly. Applies to
     // the hotkey, tray, and single-instance activation alike.
@@ -15843,7 +15999,6 @@ fn main() -> Result<()> {
             if handled { cx.stop_propagation(); }
         }).detach();
         cx.spawn(async move |cx| {
-            let mut last_scan = Instant::now();
             loop {
                 Timer::after(Duration::from_millis(100)).await;
                 if handle
@@ -16519,6 +16674,7 @@ fn main() -> Result<()> {
                                     this.sync_last_run = Instant::now();
                                     if report.downloaded > 0 {
                                         this.clipboard_cache_dirty = true;
+                                        this.root_snapshot_dirty = true;
                                         this.refresh(cx);
                                     }
                                     let note = format!(
@@ -16618,9 +16774,13 @@ fn main() -> Result<()> {
                                 cx.notify();
                             }
                         }
-                        if last_scan.elapsed() >= Duration::from_secs(60) {
+                        if should_run_background_scan(
+                            this.last_scan.elapsed(),
+                            BACKGROUND_SCAN_INTERVAL,
+                            this.window_was_active,
+                            !this.applications.is_empty(),
+                        ) {
                             this.scan(cx);
-                            last_scan = Instant::now();
                         }
                     })
                     .is_err()
@@ -17456,10 +17616,21 @@ fn game_entry_row(game: &xcast_core::games::GameEntry) -> Entry {
     }
 }
 
+#[cfg(test)]
 fn format_root_subtitle(
     entry: &Entry,
     tags: &[String],
     note: Option<&xcast_core::notes::NoteRecord>,
+) -> String {
+    let checklist = note.and_then(|rec| note_checklist_counts(&rec.entry.target));
+    format_root_subtitle_with_checklist(entry, tags, note, checklist)
+}
+
+fn format_root_subtitle_with_checklist(
+    entry: &Entry,
+    tags: &[String],
+    note: Option<&xcast_core::notes::NoteRecord>,
+    checklist: Option<(usize, usize)>,
 ) -> String {
     match entry.kind {
         EntryKind::Note => {
@@ -17468,10 +17639,8 @@ fn format_root_subtitle(
                 if rec.pinned {
                     parts.push("★".into());
                 }
-                let checks = xcast_core::notes::parse_checklists(&rec.entry.target);
-                if !checks.is_empty() {
-                    let done = checks.iter().filter(|c| c.checked).count();
-                    parts.push(format!("[{done}/{}]", checks.len()));
+                if let Some((done, total)) = checklist {
+                    parts.push(format!("[{done}/{total}]"));
                 }
             }
             parts.join(" · ")
@@ -19294,5 +19463,130 @@ mod ai_cli_tests {
                 interactive.kind
             );
         }
+    }
+
+    #[test]
+    fn input_observation_ignores_unchanged_query_outside_emoji_composing() {
+        assert!(!input_observation_changed("fi", false, "fi", false, false));
+        assert!(!input_observation_changed("fi", false, "fi", true, false));
+        assert!(input_observation_changed("fi", false, "fin", false, false));
+        assert!(!input_observation_changed("fi", true, "fi", true, true));
+        assert!(input_observation_changed("fi", true, "fi", false, true));
+        assert!(input_observation_changed("", false, "a", false, true));
+    }
+
+    #[test]
+    fn catalog_update_and_scan_status_avoid_churn_and_preserve_errors() {
+        let app = Entry {
+            id: "mac:/Applications/Finder.app".into(),
+            kind: EntryKind::Application,
+            title: "Finder".into(),
+            subtitle: "/Applications/Finder.app".into(),
+            target: "/Applications/Finder.app".into(),
+        };
+        let mut icons = HashMap::new();
+        assert!(!should_apply_catalog_update(
+            std::slice::from_ref(&app),
+            &icons,
+            std::slice::from_ref(&app),
+            &icons
+        ));
+        let mut renamed = app.clone();
+        renamed.title = "Finder 2".into();
+        assert!(should_apply_catalog_update(
+            std::slice::from_ref(&app),
+            &icons,
+            &[renamed],
+            &icons
+        ));
+        icons.insert(app.id.clone(), "/tmp/icon.png".into());
+        assert!(should_apply_catalog_update(
+            std::slice::from_ref(&app),
+            &HashMap::new(),
+            std::slice::from_ref(&app),
+            &icons
+        ));
+
+        // Unrelated status survives a clean scan.
+        assert_eq!(
+            resolve_scan_status("Launch failed", None, &[]),
+            ("Launch failed".into(), None)
+        );
+        // Warnings surface and record last_scan_warning.
+        let warn = resolve_scan_status(
+            "Launch failed",
+            None,
+            &["/bad: denied".into(), "/other: timeout".into()],
+        );
+        assert_eq!(
+            warn,
+            (
+                "/bad: denied · /other: timeout".into(),
+                Some("/bad: denied · /other: timeout".into())
+            )
+        );
+        // A later clean scan clears only its own previous warning.
+        assert_eq!(
+            resolve_scan_status(warn.0.as_str(), warn.1.as_deref(), &[]),
+            (String::new(), None)
+        );
+        assert_eq!(
+            resolve_scan_status("New user error", warn.1.as_deref(), &[]),
+            ("New user error".into(), None)
+        );
+    }
+
+    #[test]
+    fn background_scan_defers_while_hidden_once_catalog_is_loaded() {
+        let interval = Duration::from_secs(60);
+        assert!(!should_run_background_scan(
+            Duration::from_secs(59),
+            interval,
+            true,
+            false
+        ));
+        assert!(should_run_background_scan(
+            Duration::from_secs(60),
+            interval,
+            true,
+            true
+        ));
+        assert!(!should_run_background_scan(
+            Duration::from_secs(60),
+            interval,
+            false,
+            true
+        ));
+        assert!(should_run_background_scan(
+            Duration::from_secs(60),
+            interval,
+            false,
+            false
+        ));
+    }
+
+    #[test]
+    fn root_subtitle_uses_precomputed_note_checklist_counts() {
+        let note = Entry {
+            id: "note:1".into(),
+            kind: EntryKind::Note,
+            title: "Checklist".into(),
+            subtitle: String::new(),
+            target: "- [x] one\n- [ ] two".into(),
+        };
+        let rec = xcast_core::notes::NoteRecord {
+            entry: note.clone(),
+            pinned: true,
+            sort_order: 0,
+            updated_at: 0,
+            created_at: 0,
+        };
+        let notes = HashMap::from([(note.id.clone(), rec.clone())]);
+        let counts = compute_note_checklist_counts(&notes);
+        assert_eq!(counts.get(&note.id).copied(), Some((1, 2)));
+        assert_eq!(
+            format_root_subtitle_with_checklist(&note, &[], Some(&rec), counts.get(&note.id).copied()),
+            format_root_subtitle(&note, &[], Some(&rec))
+        );
     }
 }

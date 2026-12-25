@@ -243,7 +243,9 @@ pub fn prune_catalog_icons(
     icons: &mut std::collections::HashMap<String, Option<PathBuf>>,
     current_ids: &[String],
 ) {
-    icons.retain(|id, path| path.is_some() && current_ids.contains(id));
+    let current: std::collections::HashSet<&str> =
+        current_ids.iter().map(String::as_str).collect();
+    icons.retain(|id, path| path.is_some() && current.contains(id.as_str()));
 }
 
 pub fn apply_icon_results(
