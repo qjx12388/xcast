@@ -331,10 +331,21 @@ fn decimal(value: &BigRational, places: u32) -> String {
 
 fn grouped(text: &str) -> Option<String> {
     use writeable::Writeable;
+    thread_local! {
+        static FORMATTER: Option<icu_decimal::DecimalFormatter> =
+            icu_decimal::DecimalFormatter::try_new(
+                icu_locale::locale!("en-US").into(),
+                Default::default(),
+            )
+            .ok();
+    }
     let decimal: icu_decimal::input::Decimal = text.parse().ok()?;
     // shortcut: en-US grouping until calculator locale behavior is verified.
-    let formatter = icu_decimal::DecimalFormatter::try_new(icu_locale::locale!("en-US").into(), Default::default()).ok()?;
-    Some(formatter.format(&decimal).write_to_string().into_owned())
+    FORMATTER.with(|formatter| {
+        formatter
+            .as_ref()
+            .map(|f| f.format(&decimal).write_to_string().into_owned())
+    })
 }
 
 fn format_currency(value: &BigRational, symbol: &str) -> Option<String> {

@@ -126,6 +126,37 @@ fn osa_le_2_stripped<T: Eq>(a: &[T], b: &[T]) -> bool {
     prev1[bl] <= 2
 }
 
+#[inline]
+fn ascii_freq_dist_gt_2(a: &[u8], b: &[u8]) -> bool {
+    let mut counts = [0i16; 26];
+    for &byte in a {
+        if byte.is_ascii_lowercase() {
+            counts[(byte - b'a') as usize] += 1;
+        }
+    }
+    for &byte in b {
+        if byte.is_ascii_lowercase() {
+            counts[(byte - b'a') as usize] -= 1;
+        }
+    }
+    let mut pos = 0i16;
+    let mut neg = 0i16;
+    for c in counts {
+        if c > 0 {
+            pos += c;
+            if pos > 2 {
+                return true;
+            }
+        } else if c < 0 {
+            neg -= c;
+            if neg > 2 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn damerau_levenshtein_le(a: &str, b: &str, max_dist: usize) -> bool {
     if a.is_ascii() && b.is_ascii() {
         let ab = a.as_bytes();
@@ -149,6 +180,12 @@ fn damerau_levenshtein_le(a: &str, b: &str, max_dist: usize) -> bool {
         }
         let sa = &ab[start..a_end];
         let sb = &bb[start..b_end];
+        if sa.len().abs_diff(sb.len()) > 2 {
+            return false;
+        }
+        if sa.len() <= 256 && sb.len() <= 256 && ascii_freq_dist_gt_2(sa, sb) {
+            return false;
+        }
         if osa_le_2_stripped(sa, sb) {
             return true;
         }
@@ -882,10 +919,66 @@ fn ratio_percentage(expression: &str) -> Option<String> {
     Some(format!("{}%", crate::calculator_money::format_percentage(&value)?))
 }
 
+#[inline]
+fn may_be_calculator_expression(expression: &str) -> bool {
+    let bytes = expression.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    let mut has_ws = false;
+    for &b in bytes {
+        if !b.is_ascii()
+            || b.is_ascii_digit()
+            || matches!(
+                b,
+                b'+' | b'-'
+                    | b'*'
+                    | b'/'
+                    | b'%'
+                    | b'^'
+                    | b'!'
+                    | b'('
+                    | b')'
+                    | b','
+                    | b'.'
+                    | b'#'
+                    | b'$'
+                    | b'@'
+                    | b'"'
+                    | b'\''
+                    | b'_'
+                    | b':'
+            )
+        {
+            return true;
+        }
+        if b.is_ascii_whitespace() {
+            has_ws = true;
+        }
+    }
+    if !has_ws {
+        return expression.eq_ignore_ascii_case("epoch")
+            || expression.eq_ignore_ascii_case("quarter");
+    }
+    crate::calculator_dates::could_be_date_expression(expression)
+        || crate::calculator_colors::may_be_color_expression(expression)
+        || matches!(
+            expression.split_ascii_whitespace().next(),
+            Some("pi" | "tau" | "phi")
+        )
+        || expression
+            .as_bytes()
+            .get(.."molar mass ".len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(b"molar mass "))
+}
+
 pub fn calculator_entry(query: &str) -> Option<Entry> {
     let query = query.trim();
     let explicit = query.starts_with('=');
     let expression = query.strip_prefix('=').unwrap_or(query).trim();
+    if !explicit && !may_be_calculator_expression(expression) {
+        return None;
+    }
     let original = expression;
     if let Some(result) = crate::calculator_colors::calculate(original) {
         return Some(Entry {
@@ -897,7 +990,7 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         });
     }
     let normalized = crate::calculator_grammar::normalize_commas(expression)?;
-    let expression = normalized.as_str();
+    let expression = normalized.as_ref();
     if let Some(result) = crate::calculator_dates::calculate(expression) {
         return Some(Entry {
             id: format!("calculator:{original}"),
@@ -1390,6 +1483,10 @@ mod tests {
             "safari",
             "satelite",
             "satellite",
+            "v2satelite",
+            "v2material",
+            "aabbccdd",
+            "eeffgghh",
             "material",
             "orchard",
             "project",
@@ -1466,5 +1563,41 @@ mod tests {
             .filter(|e| e.target == "/Applications/Shared.app")
             .count();
         assert_eq!(shared_count, 1);
+    }
+
+    #[test]
+    fn calculator_fast_reject_preserves_keywords_colors_and_plain_queries() {
+        for query in [
+            "epoch",
+            "quarter",
+            "unix timestamp",
+            "red to hex",
+            "contrast red blue",
+            "mix red and blue",
+            "invert red",
+            "complement red",
+            "red vs blue",
+            "molar mass H2O",
+            "3周后",
+            "=sin(1)",
+            "pi+1",
+            "pi pi",
+            "€50 split 2",
+            "USD100",
+        ] {
+            assert!(calculator_entry(query).is_some(), "expected match for {query}");
+        }
+        for query in [
+            "",
+            "safari",
+            "weixin",
+            "Harbor draft",
+            "definitely unmatched query",
+            "Visual Studio Code",
+            "today",
+            "red",
+        ] {
+            assert!(calculator_entry(query).is_none(), "expected None for {query}");
+        }
     }
 }

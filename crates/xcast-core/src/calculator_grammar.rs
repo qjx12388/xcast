@@ -1,7 +1,15 @@
+use std::borrow::Cow;
+
 /// Normalize numeric commas in expressions already identified as calculator input.
 /// Returns `None` for malformed numeric grouping or excessive input/nesting.
-pub(crate) fn normalize_commas(input: &str) -> Option<String> {
+pub(crate) fn normalize_commas(input: &str) -> Option<Cow<'_, str>> {
     if input.len() > 512 { return None; }
+    if !input
+        .bytes()
+        .any(|b| matches!(b, b',' | b'(' | b')' | b'"'))
+    {
+        return Some(Cow::Borrowed(input));
+    }
     #[derive(Clone, Copy)]
     enum Context { Number, List, Opaque }
     let mut stack = vec![Context::Number];
@@ -93,7 +101,7 @@ pub(crate) fn normalize_commas(input: &str) -> Option<String> {
         if ch.is_whitespace() { word_spaced = !word.is_empty(); } else { word.clear(); word_spaced = false; }
     }
     if quoted || stack.len() != 1 { return None; }
-    Some(output)
+    Some(Cow::Owned(output))
 }
 
 #[cfg(test)]

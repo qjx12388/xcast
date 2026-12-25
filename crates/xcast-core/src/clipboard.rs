@@ -250,33 +250,49 @@ impl ClipboardItem {
 
 impl ClipboardItem {
     pub fn content_hash(&self) -> String {
+        struct HashWriter(Sha256);
+        impl std::io::Write for HashWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.update(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
         // Length-delimited JSON distinguishes text, HTML, file, and image representations.
-        let payload = if self.file_paths.is_empty()
+        let mut hasher = HashWriter(Sha256::new());
+        let res = if self.file_paths.is_empty()
             && self.png_base64.is_none()
             && self.image_path.is_none()
         {
-            serde_json::to_vec(&(&self.text, &self.html, &self.file_path)).unwrap()
+            serde_json::to_writer(&mut hasher, &(&self.text, &self.html, &self.file_path))
         } else if self.image_path.is_none() {
-            serde_json::to_vec(&(
-                &self.text,
-                &self.html,
-                &self.file_path,
-                &self.file_paths,
-                &self.png_base64,
-            ))
-            .unwrap()
+            serde_json::to_writer(
+                &mut hasher,
+                &(
+                    &self.text,
+                    &self.html,
+                    &self.file_path,
+                    &self.file_paths,
+                    &self.png_base64,
+                ),
+            )
         } else {
-            serde_json::to_vec(&(
-                &self.text,
-                &self.html,
-                &self.file_path,
-                &self.file_paths,
-                &self.png_base64,
-                &self.image_path,
-            ))
-            .unwrap()
+            serde_json::to_writer(
+                &mut hasher,
+                &(
+                    &self.text,
+                    &self.html,
+                    &self.file_path,
+                    &self.file_paths,
+                    &self.png_base64,
+                    &self.image_path,
+                ),
+            )
         };
-        format!("{:x}", Sha256::digest(payload))
+        res.unwrap();
+        format!("{:x}", hasher.0.finalize())
     }
 
     pub fn content(&self) -> serde_json::Value {
@@ -557,7 +573,7 @@ impl Store {
             filter,
             has_query,
         );
-        let mut stmt = self.db.prepare(&sql)?;
+        let mut stmt = self.db.prepare_cached(&sql)?;
         let rows = if has_query {
             let query_lower = query.to_lowercase();
             stmt.query_map(params![query_lower, limit as i64], clipboard_row)?
@@ -588,7 +604,7 @@ impl Store {
         }
         let has_query = !query.trim().is_empty();
         let sql = build_clipboard_select_sql(CLIPBOARD_SUMMARY_SELECT_PREFIX, filter, has_query);
-        let mut stmt = self.db.prepare(&sql)?;
+        let mut stmt = self.db.prepare_cached(&sql)?;
         let rows = if has_query {
             let query_lower = query.to_lowercase();
             stmt.query_map(params![query_lower, limit as i64], clipboard_summary_row)?
@@ -1597,6 +1613,56 @@ mod tests {
         assert_eq!(store.clipboard_item_ids()?.len(), 1);
         assert_ne!(observer.data_version()?, dv_before);
         Ok(())
+    }
+
+    #[test]
+    fn streaming_content_hash_matches_json_vec_across_item_shapes() {
+        let cases = [
+            ClipboardItem {
+                text: Some("hello".into()),
+                html: Some("<b>hello</b>".into()),
+                file_path: Some("/tmp/a".into()),
+                ..Default::default()
+            },
+            ClipboardItem {
+                text: Some("multi".into()),
+                file_paths: vec!["/tmp/a".into(), "/tmp/b".into()],
+                png_base64: Some("iVBORw0KGgo=".into()),
+                ..Default::default()
+            },
+            ClipboardItem {
+                image_path: Some("/tmp/xcast/clipboard-images/aaa.png".into()),
+                ..Default::default()
+            },
+        ];
+        for item in cases {
+            let expected = if item.file_paths.is_empty()
+                && item.png_base64.is_none()
+                && item.image_path.is_none()
+            {
+                serde_json::to_vec(&(&item.text, &item.html, &item.file_path)).unwrap()
+            } else if item.image_path.is_none() {
+                serde_json::to_vec(&(
+                    &item.text,
+                    &item.html,
+                    &item.file_path,
+                    &item.file_paths,
+                    &item.png_base64,
+                ))
+                .unwrap()
+            } else {
+                serde_json::to_vec(&(
+                    &item.text,
+                    &item.html,
+                    &item.file_path,
+                    &item.file_paths,
+                    &item.png_base64,
+                    &item.image_path,
+                ))
+                .unwrap()
+            };
+            assert_eq!(item.content_hash(), format!("{:x}", Sha256::digest(expected)));
+        }
     }
 
     #[test]

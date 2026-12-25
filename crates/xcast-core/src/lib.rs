@@ -169,9 +169,17 @@ impl EntryKind {
     }
 }
 
+struct SearchCache {
+    data_version: i64,
+    total_changes: i64,
+    usage: HashMap<String, LauncherUsage>,
+    preferences: HashMap<String, LauncherPreference>,
+}
+
 pub struct Store {
     db: Connection,
     search_index: std::cell::RefCell<SearchIndex>,
+    search_cache: std::cell::RefCell<Option<SearchCache>>,
 }
 
 #[derive(Debug, Clone)]
@@ -226,6 +234,7 @@ impl Store {
         let store = Self {
             db,
             search_index: Default::default(),
+            search_cache: Default::default(),
         };
         if needs_migration {
             store.migrate_schema()?;
@@ -245,6 +254,15 @@ impl Store {
         Ok(self
             .db
             .query_row("PRAGMA data_version", [], |row| row.get(0))?)
+    }
+
+    fn search_cache_stamp(&self) -> Result<(i64, i64)> {
+        Ok(self
+            .db
+            .prepare_cached(
+                "SELECT (SELECT data_version FROM pragma_data_version), total_changes()",
+            )?
+            .query_row([], |row| Ok((row.get(0)?, row.get(1)?)))?)
     }
 
     fn ensure_table_column(&self, table: &str, column: &str, alter_sql: &str) -> Result<()> {
@@ -476,34 +494,46 @@ impl Store {
         }
         let tx = self.db.unchecked_transaction()?;
         {
-            let mut stmt =
-                tx.prepare("SELECT id FROM entries WHERE substr(id, 1, length(?1))=?1")?;
-            let old = stmt
-                .query_map([prefix], |row| row.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let incoming: std::collections::HashSet<&str> =
+                entries.iter().map(|entry| entry.id.as_str()).collect();
+            let old = {
+                let mut stmt =
+                    tx.prepare_cached("SELECT id FROM entries WHERE substr(id, 1, length(?1))=?1")?;
+                let rows = stmt
+                    .query_map([prefix], |row| row.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                rows
+            };
+            let mut del_entry = tx.prepare_cached("DELETE FROM entries WHERE id=?1")?;
+            let mut del_sub = tx.prepare_cached("DELETE FROM extension_subtitles WHERE id=?1")?;
             for id in old {
-                if !entries.iter().any(|entry| entry.id == id) {
-                    tx.execute("DELETE FROM entries WHERE id=?1", [&id])?;
-                    tx.execute("DELETE FROM extension_subtitles WHERE id=?1", [&id])?;
+                if !incoming.contains(id.as_str()) {
+                    del_entry.execute([&id])?;
+                    del_sub.execute([&id])?;
                 }
             }
-        }
-        for entry in entries {
-            let subtitle = tx
-                .query_row(
-                    "SELECT subtitle FROM extension_subtitles WHERE id=?1",
-                    [&entry.id],
-                    |row| row.get::<_, String>(0),
-                )
-                .optional()?
-                .unwrap_or_else(|| entry.subtitle.clone());
-            tx.execute(
+            let subtitles: HashMap<String, String> = {
+                let mut stmt = tx.prepare_cached(
+                    "SELECT id, subtitle FROM extension_subtitles WHERE substr(id, 1, length(?1))=?1",
+                )?;
+                let rows = stmt
+                    .query_map([prefix], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+                rows
+            };
+            let mut upsert = tx.prepare_cached(
                 "INSERT INTO entries (id, kind, title, subtitle, target, updated_at)
                  VALUES (?1, 'extension', ?2, ?3, ?4, unixepoch())
                  ON CONFLICT(id) DO UPDATE SET kind='extension', title=excluded.title,
                    subtitle=excluded.subtitle, target=excluded.target, updated_at=unixepoch()",
-                params![entry.id, entry.title, subtitle, entry.target],
             )?;
+            for entry in entries {
+                let subtitle = subtitles
+                    .get(&entry.id)
+                    .map(String::as_str)
+                    .unwrap_or(&entry.subtitle);
+                upsert.execute(params![entry.id, entry.title, subtitle, entry.target])?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -518,31 +548,41 @@ impl Store {
             bail!("script entry identity mismatch");
         }
         let tx = self.db.unchecked_transaction()?;
-        tx.execute(
-            "INSERT OR IGNORE INTO script_folders(path) VALUES (?1)",
-            [folder],
-        )?;
-        let old = {
-            let mut stmt = tx.prepare("SELECT id FROM script_entries WHERE folder=?1")?;
-            let ids = stmt
-                .query_map([folder], |r| r.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            ids
-        };
-        for id in old {
-            if !entries.iter().any(|e| e.id == id) {
-                tx.execute(
-                    "DELETE FROM entries WHERE id=?1 AND kind='script_command'",
-                    [&id],
-                )?;
-                tx.execute("DELETE FROM script_entries WHERE id=?1", [&id])?;
+        {
+            tx.execute(
+                "INSERT OR IGNORE INTO script_folders(path) VALUES (?1)",
+                [folder],
+            )?;
+            let incoming: std::collections::HashSet<&str> =
+                entries.iter().map(|e| e.id.as_str()).collect();
+            let old = {
+                let mut stmt =
+                    tx.prepare_cached("SELECT id FROM script_entries WHERE folder=?1")?;
+                let ids = stmt
+                    .query_map([folder], |r| r.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                ids
+            };
+            let mut del_entry =
+                tx.prepare_cached("DELETE FROM entries WHERE id=?1 AND kind='script_command'")?;
+            let mut del_script = tx.prepare_cached("DELETE FROM script_entries WHERE id=?1")?;
+            for id in old {
+                if !incoming.contains(id.as_str()) {
+                    del_entry.execute([&id])?;
+                    del_script.execute([&id])?;
+                }
             }
-        }
-        for e in entries {
-            tx.execute("INSERT INTO entries(id,kind,title,subtitle,target) VALUES (?1,'script_command',?2,?3,?4)
+            let mut upsert_entry = tx.prepare_cached(
+                "INSERT INTO entries(id,kind,title,subtitle,target) VALUES (?1,'script_command',?2,?3,?4)
                 ON CONFLICT(id) DO UPDATE SET kind='script_command',title=excluded.title,subtitle=excluded.subtitle,target=excluded.target",
-                params![e.id,e.title,e.subtitle,e.target])?;
-            tx.execute("INSERT INTO script_entries(id,folder) VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET folder=excluded.folder", params![e.id,folder])?;
+            )?;
+            let mut upsert_script = tx.prepare_cached(
+                "INSERT INTO script_entries(id,folder) VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET folder=excluded.folder",
+            )?;
+            for e in entries {
+                upsert_entry.execute(params![e.id, e.title, e.subtitle, e.target])?;
+                upsert_script.execute(params![e.id, folder])?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -946,7 +986,7 @@ impl Store {
     pub fn list(&self) -> Result<Vec<Entry>> {
         let mut stmt = self
             .db
-            .prepare("SELECT id, kind, title, subtitle, target FROM entries")?;
+            .prepare_cached("SELECT id, kind, title, subtitle, target FROM entries")?;
         let rows = stmt.query_map([], |row| {
             let kind: String = row.get(1)?;
             Ok((row.get(0)?, kind, row.get(2)?, row.get(3)?, row.get(4)?))
@@ -968,10 +1008,29 @@ impl Store {
         if let Some(entry) = calculator_entry(query) {
             return Ok(vec![entry].into_iter().take(limit).collect());
         }
-        if query.trim().starts_with('=') { return Ok(Vec::new()); }
+        if query.trim().starts_with('=') {
+            return Ok(Vec::new());
+        }
+        let stamp = self.search_cache_stamp()?;
+        let mut cache = self.search_cache.borrow_mut();
+        let needs_refresh = cache
+            .as_ref()
+            .is_none_or(|c| c.data_version != stamp.0 || c.total_changes != stamp.1);
         let mut index = self.search_index.borrow_mut();
-        index.update(self.list()?);
-        Ok(index.search(query, limit, &self.launcher_usage()?, &self.launcher_preferences()?))
+        if needs_refresh {
+            let entries = self.list()?;
+            let usage = self.launcher_usage()?;
+            let preferences = self.launcher_preferences()?;
+            index.update(entries);
+            *cache = Some(SearchCache {
+                data_version: stamp.0,
+                total_changes: stamp.1,
+                usage,
+                preferences,
+            });
+        }
+        let cached = cache.as_ref().expect("search cache populated");
+        Ok(index.search(query, limit, &cached.usage, &cached.preferences))
     }
 
     pub fn record_menu_bar_usage(&self, bundle_id: &str, menu_path: &str) -> Result<()> {
@@ -2162,5 +2221,143 @@ mod tests {
         store2.upsert(&entry).unwrap();
         assert_ne!(store1.data_version().unwrap(), dv_before);
         assert_eq!(store1.get(&entry.id).unwrap(), Some(entry));
+    }
+
+    #[test]
+    fn store_search_cache_tracks_same_conn_cross_conn_usage_and_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("search-cache.sqlite");
+        let store1 = Store::open(&path).unwrap();
+        let store2 = Store::open(&path).unwrap();
+
+        let alpha = Entry {
+            id: "app:alpha".into(),
+            kind: EntryKind::Application,
+            title: "Alpha Tool".into(),
+            subtitle: String::new(),
+            target: "/Applications/Alpha.app".into(),
+        };
+        let beta = Entry {
+            id: "app:beta".into(),
+            kind: EntryKind::Application,
+            title: "Beta Tool".into(),
+            subtitle: String::new(),
+            target: "/Applications/Beta.app".into(),
+        };
+        store1.upsert(&alpha).unwrap();
+        store1.upsert(&beta).unwrap();
+
+        let first = store1.search("tool", 10).unwrap();
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].id, "app:alpha");
+
+        // Same-connection preference/usage updates invalidate cache immediately.
+        store1
+            .set_launcher_preference(
+                "app:beta",
+                &LauncherPreference {
+                    alias: "zshortcut".into(),
+                    hotkey: String::new(),
+                    disabled: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(store1.search("zshortcut", 5).unwrap()[0].id, "app:beta");
+
+        store1.set_launcher_favorite("app:beta", true).unwrap();
+        assert_eq!(store1.search("tool", 10).unwrap()[0].id, "app:beta");
+
+        store1
+            .set_launcher_preference(
+                "app:beta",
+                &LauncherPreference {
+                    alias: "zshortcut".into(),
+                    hotkey: String::new(),
+                    disabled: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            store1
+                .search("tool", 10)
+                .unwrap()
+                .iter()
+                .map(|e| e.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["app:alpha"]
+        );
+
+        // Cross-connection write invalidates via PRAGMA data_version.
+        let gamma = Entry {
+            id: "app:gamma".into(),
+            kind: EntryKind::Application,
+            title: "Gamma Tool".into(),
+            subtitle: String::new(),
+            target: "/Applications/Gamma.app".into(),
+        };
+        store2.upsert(&gamma).unwrap();
+        let after_cross = store1.search("gamma", 5).unwrap();
+        assert_eq!(after_cross.len(), 1);
+        assert_eq!(after_cross[0].id, "app:gamma");
+
+        // Direct SQL mutation on the same connection invalidates via total_changes().
+        store1
+            .db
+            .execute("DELETE FROM entries WHERE id = 'app:gamma'", [])
+            .unwrap();
+        assert!(store1.search("gamma", 5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn replace_extension_entries_and_script_commands_prune_and_preserve_subtitles() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let ext = |id: &str, title: &str, sub: &str| Entry {
+            id: format!("ext:demo:{id}"),
+            kind: EntryKind::Extension,
+            title: title.into(),
+            subtitle: sub.into(),
+            target: format!("cmd:{id}"),
+        };
+        store
+            .replace_extension_entries(
+                "ext:demo:",
+                &[ext("one", "One", "Default One"), ext("two", "Two", "Default Two")],
+            )
+            .unwrap();
+        store
+            .update_extension_subtitle("ext:demo:one", Some("Custom One"), "Default One")
+            .unwrap();
+        store
+            .replace_extension_entries(
+                "ext:demo:",
+                &[ext("one", "One v2", "Default One"), ext("three", "Three", "Default Three")],
+            )
+            .unwrap();
+        assert_eq!(
+            store.get("ext:demo:one").unwrap().unwrap().subtitle,
+            "Custom One"
+        );
+        assert!(store.get("ext:demo:two").unwrap().is_none());
+        assert_eq!(
+            store.get("ext:demo:three").unwrap().unwrap().title,
+            "Three"
+        );
+
+        let scr = |id: &str, title: &str| Entry {
+            id: format!("script:{id}"),
+            kind: EntryKind::ScriptCommand,
+            title: title.into(),
+            subtitle: "Script".into(),
+            target: format!("/scripts/{id}.sh"),
+        };
+        store
+            .replace_script_commands("/scripts", &[scr("a", "A"), scr("b", "B")])
+            .unwrap();
+        store
+            .replace_script_commands("/scripts", &[scr("b", "B2"), scr("c", "C")])
+            .unwrap();
+        assert!(store.get("script:a").unwrap().is_none());
+        assert_eq!(store.get("script:b").unwrap().unwrap().title, "B2");
+        assert_eq!(store.get("script:c").unwrap().unwrap().title, "C");
     }
 }

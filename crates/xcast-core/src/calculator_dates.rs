@@ -157,7 +157,7 @@ fn eval_chinese_relative_date(
     apply_unit_delta(None, now_local, today, amount * sign, unit)
 }
 
-fn could_be_date_expression(trimmed: &str) -> bool {
+pub(crate) fn could_be_date_expression(trimmed: &str) -> bool {
     if trimmed.is_empty() || trimmed.len() > 256 {
         return false;
     }

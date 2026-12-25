@@ -19,7 +19,7 @@ pub struct LauncherPreference {
 
 impl Store {
     pub fn launcher_preferences(&self) -> Result<HashMap<String, LauncherPreference>> {
-        let mut statement = self.db.prepare("SELECT id, alias, hotkey, disabled FROM launcher_preferences")?;
+        let mut statement = self.db.prepare_cached("SELECT id, alias, hotkey, disabled FROM launcher_preferences")?;
         let rows = statement.query_map([], |row| Ok((row.get(0)?, LauncherPreference {
             alias: row.get(1)?, hotkey: row.get(2)?, disabled: row.get(3)?,
         })))?;
@@ -49,7 +49,7 @@ impl Store {
     pub fn launcher_usage(&self) -> Result<HashMap<String, LauncherUsage>> {
         let mut statement = self
             .db
-            .prepare("SELECT id, favorite, launches, last_used FROM launcher_usage")?;
+            .prepare_cached("SELECT id, favorite, launches, last_used FROM launcher_usage")?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get(0)?,

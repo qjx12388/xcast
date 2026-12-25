@@ -6,9 +6,42 @@ use crate::colors::{
     ColorSyntax, RgbaColor,
 };
 
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    let hb = haystack.as_bytes();
+    let nb = needle.as_bytes();
+    if nb.len() > hb.len() {
+        return false;
+    }
+    hb.windows(nb.len())
+        .any(|w| w.eq_ignore_ascii_case(nb))
+}
+
+fn starts_with_ascii_ci(haystack: &str, prefix: &str) -> bool {
+    haystack
+        .as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
+pub(crate) fn may_be_color_expression(input: &str) -> bool {
+    if input.bytes().any(|b| matches!(b, b'#' | b'(' | b'@')) {
+        return true;
+    }
+    [" to ", " in ", " as ", " vs ", " at "]
+        .into_iter()
+        .any(|sep| contains_ascii_ci(input, sep))
+        || ["contrast ", "invert ", "complement ", "mix "]
+            .into_iter()
+            .any(|prefix| starts_with_ascii_ci(input, prefix))
+}
+
 pub(crate) fn calculate(query: &str) -> Option<String> {
     let trimmed = query.trim();
-    if trimmed.is_empty() || trimmed.len() > 256 || trimmed.contains(['\n', '\r', ';']) {
+    if trimmed.is_empty()
+        || trimmed.len() > 256
+        || trimmed.contains(['\n', '\r', ';'])
+        || !may_be_color_expression(trimmed)
+    {
         return None;
     }
 
